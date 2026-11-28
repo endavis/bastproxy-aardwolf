@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795864182447,
+  "lastUpdate": 1795906309923,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -3951,6 +3951,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.992812138028035e-7",
             "extra": "mean: 6.133309720174994 usec\nrounds: 173011"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0080128d87dadd68c6e4e66fe9765575dcb552b0",
+          "message": "feat: give every Aardwolf table column and report label its full name (merges PR #218, addresses #217)\n\nAdd a long name to every abbreviated statdb and mapper table column\nthrough the core column `long` field, and spell out the statdb summary,\nshow_level and comparison labels (Ave Bonus, Blessing and Battle Learn\nTrains, /campaign, /global quest, Powerups). A test walks every declared\ntable so a new abbreviated column without a long name fails. Bump uv.lock\nto the core that has `long`. The plugin docs list the columns with their\nlong names.\n\nAddresses #217\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-28T22:51:17Z",
+          "tree_id": "3127cdcc5d3a1ec9bff48cebaf5238f4a9ce02ac",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/0080128d87dadd68c6e4e66fe9765575dcb552b0"
+        },
+        "date": 1795906309502,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3905579.3414781434,
+            "unit": "iter/sec",
+            "range": "stddev: 3.0506100249493264e-8",
+            "extra": "mean: 256.04395982428827 nsec\nrounds: 199721"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 218939.79834766046,
+            "unit": "iter/sec",
+            "range": "stddev: 4.208458941547561e-7",
+            "extra": "mean: 4.567465611766358 usec\nrounds: 113469"
           }
         ]
       }
