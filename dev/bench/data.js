@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795967728697,
+  "lastUpdate": 1795973684447,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4027,6 +4027,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 3.6913786175266385e-7",
             "extra": "mean: 3.4357455196766358 usec\nrounds: 150603"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "397c753bd8c4d9ed26447eefa61672d20e69abb3",
+          "message": "fix: read a typed cp or gq check that uses an abbreviation (merges PR #222, addresses #221)\n\nThe cp plugin had no watch on typed commands, so a check the player\ntyped (such as `cp c`) was never read and the mobs left kept the result\nof the plugin's own last check. cp now watches typed check and info\ncommands, accepting `cp` or `camp`..`campaign` with a prefix of `check`\nor `info`, in any case. The gq watch is now case-insensitive too.\n\nThe accepted abbreviations are not yet verified on the MUD.\n\nAddresses #221\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-29T17:34:10Z",
+          "tree_id": "2f3e4f1ec056963e1e8324eb5217280b1ca14558",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/397c753bd8c4d9ed26447eefa61672d20e69abb3"
+        },
+        "date": 1795973683698,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3918688.778174413,
+            "unit": "iter/sec",
+            "range": "stddev: 3.1867368353234155e-8",
+            "extra": "mean: 255.18739981843282 nsec\nrounds: 192419"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 216517.7450731165,
+            "unit": "iter/sec",
+            "range": "stddev: 5.958178591554226e-7",
+            "extra": "mean: 4.6185590915992 usec\nrounds: 113341"
           }
         ]
       }
