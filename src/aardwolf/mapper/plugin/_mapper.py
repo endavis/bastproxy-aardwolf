@@ -29,23 +29,32 @@ from ..libs import (
     API_EQ_ITEM_GET,
     API_EQ_ITEM_PUT,
     API_EQ_WORN_GET,
+    API_SKILL_IS_AFFECTED,
     CEXIT_COLUMNS,
     CEXIT_MAX_TIMEOUT,
     CEXIT_MIN_TIMEOUT,
     CEXIT_TEXT_COLUMNS,
     CEXIT_TIMEOUT,
+    DOOR_CLOSED_REGEX,
+    DOOR_LOCKED_KEY_REGEX,
+    DOOR_LOCKED_OTHER_REGEX,
+    DOOR_WARDS_REGEX,
     EVENT_DISCONNECT,
     EVENT_GMCP_AREA,
     EVENT_GMCP_ROOM,
     EVENT_MOVE_ROOM,
     EVENT_ROOM_MISMATCH,
+    EVENT_WALK_DONE,
     EVENT_WALK_FAILED,
+    EVENT_WALK_STEP,
     EXIT_TEXT_COLUMNS,
+    EXITS_REGEX,
     FLAG_NOPORTAL,
     FLAG_NORECALL,
     GMCP_LEVEL,
     GMCP_ROOM,
     GMCP_TIER,
+    GROUP_DOORS,
     HELD_WEARLOC,
     IMPORT_BATCH,
     IMPORT_SLICE,
@@ -59,8 +68,11 @@ from ..libs import (
     PORTAL_ITYPE,
     PORTAL_TEXT_COLUMNS,
     PORTAL_WEARLOC,
+    REFUSAL_BLOCKED,
+    REFUSAL_CLOSED,
     SEARCHES,
     SETTING_CEXIT_TIMEOUT,
+    SKILL_PASS_DOOR,
     TERRAIN_COLORS,
     WEB_ROUTE_ADD,
     WEB_ROUTE_REMOVE,
@@ -71,12 +83,15 @@ from ..libs import (
     area_arg,
     area_from_gmcp,
     area_link,
+    closed_directions,
     command_chunks,
     detail_matches,
+    door_direction,
     is_cexit,
     is_recall_command,
     mismatch_lines,
     movement_plan,
+    open_command,
     parse_command,
     portal_marker,
     portal_requirement,
@@ -144,6 +159,9 @@ class MapperPlugin(BasePlugin):
         self._pending_portal: tuple[int, int, int] | None = None
         self._portal_token = 0
         self._taken: _TakenPortal | None = None
+        self._closed: frozenset[str] = frozenset()
+        self._closed_at = 0
+        self._steps_sent = 0
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -161,6 +179,9 @@ class MapperPlugin(BasePlugin):
         )
         self._add_trigger("noportal", NOPORTAL_REGEX, self._trigger_noportal)
         self._add_trigger("norecall", NORECALL_REGEX, self._trigger_norecall)
+        self._add_door_triggers()
+        self._mapper_api("walk.step.register")(self.plugin_id, self._pre_step)
+        self._doors(self._walking())
         self._mapper_api("requirement.register")(self.plugin_id, self._requirement)
         self._mapper_api("movement.register")(self.plugin_id, self._movement)
         self._mapper_api("room.marker.register")(self.plugin_id, self._room_markers)
@@ -190,6 +211,8 @@ class MapperPlugin(BasePlugin):
         """Take the callbacks back from the mapper and stop a running import."""
         self._unload_token += 1
         self._cancel_walk()
+        self._doors(False)
+        self._mapper_api("walk.step.unregister")(self.plugin_id)
         self._mapper_api("requirement.unregister")(self.plugin_id)
         self._mapper_api("movement.unregister")(self.plugin_id)
         self._mapper_api("room.marker.unregister")(self.plugin_id)
@@ -224,9 +247,16 @@ class MapperPlugin(BasePlugin):
         """Write a debug line to the plugin log."""
         log_to(self.plugin_id, logging.DEBUG, message, *args)
 
-    def _add_trigger(self, name: str, regex: str, func: Callable[[], None]) -> None:
-        """Add a trigger and register its callback."""
-        result = self.api("plugins.core.triggers:trigger.add")(name, regex)
+    def _add_trigger(
+        self, name: str, regex: str, func: Callable[[], None], group: str | None = None
+    ) -> None:
+        """Add a trigger and register its callback; a trigger in a group is added off."""
+        if group is None:
+            result = self.api("plugins.core.triggers:trigger.add")(name, regex)
+        else:
+            result = self.api("plugins.core.triggers:trigger.add")(
+                name, regex, enabled=False, group=f"{self.plugin_id}.{group}"
+            )
         if not result.success:
             log_to(self.plugin_id, logging.ERROR, "could not add the %s trigger", name)
             return
@@ -295,12 +325,27 @@ class MapperPlugin(BasePlugin):
         self._current = None
         self._requested_areas.clear()
         self._cancel_walk()
+        self._forget_closed()
 
     @RegisterToEvent(event_name=EVENT_WALK_FAILED)
     def _eventcb_walk_failed(self) -> None:
         """The walk stopped or failed: drop the commands still waiting, put the portal back."""
         self._send_token += 1
         self._restore_portal()
+        self._doors(False)
+        self._forget_closed()
+
+    @RegisterToEvent(event_name=EVENT_WALK_DONE)
+    def _eventcb_walk_done(self) -> None:
+        """The walk is over: the door lines are no longer read."""
+        self._doors(False)
+        self._forget_closed()
+
+    @RegisterToEvent(event_name=EVENT_WALK_STEP)
+    def _eventcb_walk_step(self) -> None:
+        """A step was sent (or sent again): read the door lines, and age the exits line."""
+        self._steps_sent += 1
+        self._doors(True)
 
     @RegisterToEvent(event_name=EVENT_ROOM_MISMATCH)
     def _eventcb_room_mismatch(self) -> None:
@@ -313,8 +358,13 @@ class MapperPlugin(BasePlugin):
     # room flags
 
     def _trigger_noportal(self) -> None:
-        """The room does not allow portals; a portal being recorded is dropped."""
+        """The room does not allow portals; a portal being recorded is dropped.
+
+        A walk that is walking cannot use this step either, so it is told the step is blocked.
+        """
         self._set_flag(FLAG_NOPORTAL)
+        if self._walking():
+            self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
         pending = self._pending_portal
         if pending is not None:
             self._pending_portal = None
@@ -351,6 +401,82 @@ class MapperPlugin(BasePlugin):
             }
         )
         self._client([f"Mapper: room {uid} marked {flag}"])
+
+    # doors
+
+    def _add_door_triggers(self) -> None:
+        """Add the door triggers, off in their group, and the exits trigger, always on."""
+        for name, regex, func in (
+            ("door_closed", DOOR_CLOSED_REGEX, self._trigger_door_closed),
+            ("door_wards", DOOR_WARDS_REGEX, self._trigger_door_closed),
+            ("door_locked_key", DOOR_LOCKED_KEY_REGEX, self._trigger_door_blocked),
+            ("door_locked_other", DOOR_LOCKED_OTHER_REGEX, self._trigger_door_blocked),
+        ):
+            self._add_trigger(name, regex, func, group=GROUP_DOORS)
+        self._add_trigger("exits_tag", EXITS_REGEX, self._trigger_exits)
+
+    def _doors(self, flag: bool) -> None:
+        """Turn the door triggers on or off."""
+        self.api("plugins.core.triggers:group.toggle.enable")(
+            f"{self.plugin_id}.{GROUP_DOORS}", flag
+        )
+
+    def _walk_state(self) -> dict[str, Any]:
+        """Return the state of the core walk."""
+        state: dict[str, Any] = self._mapper_api("walk.get")() or {}
+        return state
+
+    def _walking(self) -> bool:
+        """Return True when the core mapper is walking."""
+        return self._walk_state().get("state") == "walking"
+
+    def _current_step(self) -> dict[str, Any] | None:
+        """Return the step the walk is waiting on, or None when it is not walking."""
+        state = self._walk_state()
+        steps = state.get("steps")
+        index = state.get("index")
+        if state.get("state") != "walking" or not isinstance(steps, list):
+            return None
+        if not isinstance(index, int) or not 0 <= index < len(steps):
+            return None
+        step: dict[str, Any] = steps[index]
+        return step
+
+    def _forget_closed(self) -> None:
+        """Forget the closed exits of the last exits line."""
+        self._closed = frozenset()
+
+    def _trigger_exits(self) -> None:
+        """Keep the closed exits of an exits line, and the count of steps sent when it came."""
+        self._closed = closed_directions(self._record().get("matches", {}).get("exits"))
+        self._closed_at = self._steps_sent
+
+    def _trigger_door_closed(self) -> None:
+        """A door stopped the step: have it opened and the step sent again, if it can be."""
+        direction = door_direction(self._current_step())
+        if direction is None:
+            self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
+            return
+        self._mapper_api("walk.refusal.set")(REFUSAL_CLOSED, open_command(direction))
+
+    def _trigger_door_blocked(self) -> None:
+        """A locked door stopped the step: it will not open, so the walk goes around."""
+        self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
+
+    def _pass_door(self) -> bool:
+        """Return True when the character walks through doors; False when skills is absent."""
+        if not self.api("libs.api:api.exists")(API_SKILL_IS_AFFECTED):
+            return False
+        return bool(self.api(API_SKILL_IS_AFFECTED)(SKILL_PASS_DOOR))
+
+    def _pre_step(self, step: dict[str, Any]) -> list[str]:
+        """Open the door of a step before the move, when the fresh exits line shows it closed."""
+        direction = door_direction(step)
+        if direction is None or self._closed_at != self._steps_sent:
+            return []
+        if direction not in self._closed or self._pass_door():
+            return []
+        return [open_command(direction)]
 
     # walking
 

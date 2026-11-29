@@ -15,10 +15,33 @@ EVENT_MOVE_ROOM = "ev_plugins.aardwolf.move_room"
 EVENT_ROOM_MISMATCH = "ev_plugins.client.mapper_room_mismatch"
 EVENT_DISCONNECT = "ev_libs.net.mud_muddisconnect"
 EVENT_WALK_FAILED = "ev_plugins.client.mapper_walk_failed"
+EVENT_WALK_STEP = "ev_plugins.client.mapper_walk_step"
+EVENT_WALK_DONE = "ev_plugins.client.mapper_walk_done"
 GMCP_ROOM = "room.info"
 GMCP_LEVEL = "char.status.level"
 GMCP_TIER = "char.base.tier"
 NOPORTAL_REGEX = r"^Magic walls bounce you back\.$"
+# door lines, read only while a walk is walking; the first two can be cleared by opening the door
+DOOR_CLOSED_REGEX = r"^The (?P<door>.+) is closed\.$"
+DOOR_WARDS_REGEX = r"^Magical wards around the (?P<door>.+) bounce you back\.$"
+DOOR_LOCKED_KEY_REGEX = r"^The (?P<door>.+) is locked and you do not have a key\.$"
+DOOR_LOCKED_OTHER_REGEX = r"^The (?P<door>.+) is locked from the other side\.$"
+# the exits tag, as in `{exits}[ Exits: (east) west ]`; a closed exit is in parentheses
+EXITS_REGEX = r"^\{exits\}\[ Exits: (?P<exits>.*?) ?\]$"
+GROUP_DOORS = "doors"
+REFUSAL_CLOSED = "closed"
+REFUSAL_BLOCKED = "blocked"
+# the skills plugin is a soft dependency, used by name and only when it exists
+API_SKILL_IS_AFFECTED = "plugins.aardwolf.skills:skill.is.affected"
+SKILL_PASS_DOOR = "pass door"  # nosec B105  # a skill name, not a password
+DIRECTION_LETTERS = {
+    "north": "n",
+    "south": "s",
+    "east": "e",
+    "west": "w",
+    "up": "u",
+    "down": "d",
+}
 NORECALL_REGEX = r"^You cannot (recall|return home) from this room\."
 # the direction of an exit from * that uses a portal item, followed by the item serial
 PORTAL_PREFIX = "eqportal:"
@@ -676,3 +699,36 @@ def table_view(
         place, kind = index[sort], kinds[sort]
         kept.sort(key=lambda row: _cell_key(row[place], kind), reverse=descending)
     return list(kept[offset : offset + count]), len(kept)
+
+
+def closed_directions(exits: object) -> frozenset[str]:
+    """Return the plain directions shown in parentheses in the text of an exits tag.
+
+    `(east) west` gives {"e"}. A word that is not a plain direction is ignored.
+    """
+    if not isinstance(exits, str):
+        return frozenset()
+    found: set[str] = set()
+    for match in re.finditer(r"\((?P<name>[^()\s]+)\)", exits):
+        letter = DIRECTION_LETTERS.get(match.group("name").lower())
+        if letter is not None:
+            found.add(letter)
+    return frozenset(found)
+
+
+def door_direction(step: Mapping[str, Any] | None) -> str | None:
+    """Return the direction of a walk step a door can be opened in, else None.
+
+    Only a plain direction from a real room counts; a custom exit or a portal does not.
+    """
+    if not step:
+        return None
+    direction = step.get("dir")
+    if direction in PLAIN_DIRECTIONS and step.get("fromuid") not in ANYWHERE:
+        return str(direction)
+    return None
+
+
+def open_command(direction: str) -> str:
+    """Return the command that opens the door in a plain direction."""
+    return f"open {direction}"
