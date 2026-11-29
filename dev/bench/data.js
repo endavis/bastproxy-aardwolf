@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795979757127,
+  "lastUpdate": 1795990048905,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4103,6 +4103,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.039299780155884e-7",
             "extra": "mean: 5.876783240896804 usec\nrounds: 175439"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "94b3c9f5f9f457f745c0cd0de1a777d33ba68528",
+          "message": "fix: a typed cp check or cp info hides its own output (merges PR #225, addresses #224)\n\n* fix: a typed cp check or cp info shows its output\n\nThe watches added in #222 turn on the check and info trigger groups for a\ntyped command too, and the triggers in those groups omitted their lines, so\nthe player saw nothing. The triggers no longer pass omit; a queued command is\nstill hidden by the mudcmds hide window. TriggerSpec.omit now only marks the\nlines that open that window.\n\nAddresses #224\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* test: cover a typed cp ch and correct the cp watch note\n\nAdd \"cp ch\" to the typed-check cases, and replace the docs note that\ncalled the cp_check watch not ported: #221 reads typed checks and info\nthrough watches, and #224 keeps their output visible.\n\nAddresses #224\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-29T22:06:57Z",
+          "tree_id": "a196b107378beeb6d443f9e4066c4cdb03c2ed84",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/94b3c9f5f9f457f745c0cd0de1a777d33ba68528"
+        },
+        "date": 1795990048320,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4172077.111954097,
+            "unit": "iter/sec",
+            "range": "stddev: 3.9499302717213097e-8",
+            "extra": "mean: 239.6887624954815 nsec\nrounds: 190913"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 215959.66773162008,
+            "unit": "iter/sec",
+            "range": "stddev: 5.432239912419878e-7",
+            "extra": "mean: 4.630494251559655 usec\nrounds: 113857"
           }
         ]
       }
