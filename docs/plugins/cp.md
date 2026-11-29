@@ -177,8 +177,9 @@ the count is 0 and the other fields are null.
 - **Echoes.** The `send.msg` echoes are gone; the plugin logs at debug level.
 - **Kill callback.** The plugin registers once for `mobk_kill` and uses a flag, instead of
   registering and unregistering a callback on every kill.
-- **Watch.** The `cp_check` watch is not ported. Its handler was commented out in the old plugin, and
-  enabling the `cpcheck` group on a typed `cp check` must not hide the output.
+- **Watch.** The old plugin's `cp_check` watch had its handler commented out. Here the `cp_check` and
+  `cp_info` watches read a typed check or info (#221), and the output stays visible: no check or
+  info trigger omits a line (#224).
 - **Hidden output.** The old plugin omitted the check lines but left the state line, the blank
   line and the prompt of a queued command visible; they are hidden now.
 - **Events.** `aard_cp_*` events are now `ev_plugins.aardwolf.cp_*`.

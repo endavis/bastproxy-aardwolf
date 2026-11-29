@@ -1416,7 +1416,7 @@ def test_typed_info_is_read_and_ends_cleanly(env: Env, command: str) -> None:
     assert [m["name"] for m in env.plugin.cp["mobs"]] == ["A rat", "A bat"]
 
 
-@pytest.mark.parametrize("command", ["cp c", "cp check", "camp ch"])
+@pytest.mark.parametrize("command", ["cp c", "cp ch", "cp check", "camp ch"])
 def test_typed_check_omits_no_line(env: Env, command: str) -> None:
     """A typed check shows its lines yet still marks the dead mob and raises the mobs left."""
     env.take_cp(RAT)
