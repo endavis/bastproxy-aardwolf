@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795973684447,
+  "lastUpdate": 1795979757127,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4065,6 +4065,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.958178591554226e-7",
             "extra": "mean: 4.6185590915992 usec\nrounds: 113341"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a8f419276121ef9758f379a2a445cf7541bbc21f",
+          "message": "feat: a walk opens a closed door or reports a blocked one (merges PR #223)\n\nThe mapper plugin watches Aardwolf's closed-door, magical-ward and\nlocked-door lines while a walk is walking and reports them to core\nthrough walk.refusal.set: closed (with open <dir>) or blocked. A\npre-step hook sends open <dir> before a move through a door the exits\ntag shows closed, unless the character is affected by pass door. Without\nexit tags, the refusal triggers alone handle doors. The plugin only\nsends open <dir>, never unlock, pick or key commands, and turns on no\nMUD option. Magic walls bounce you back also reports blocked (meaning\nunverified on the MUD).\n\nThe expected trigger and callback sets in test_after_load_registers and\ntest_refused_command_does_not_stop_load grow by the new names; nothing\nwas removed.\n\nAddresses endavis/bastproxy#892\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-29T19:15:17Z",
+          "tree_id": "b543543ac1281ac8ec57addba6eaba9fdd727f00",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/a8f419276121ef9758f379a2a445cf7541bbc21f"
+        },
+        "date": 1795979756216,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2979218.3248198596,
+            "unit": "iter/sec",
+            "range": "stddev: 4.2951005726998304e-8",
+            "extra": "mean: 335.6585154129198 nsec\nrounds: 194970"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 170161.11689145758,
+            "unit": "iter/sec",
+            "range": "stddev: 9.039299780155884e-7",
+            "extra": "mean: 5.876783240896804 usec\nrounds: 175439"
           }
         ]
       }
