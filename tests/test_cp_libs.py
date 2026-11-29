@@ -14,6 +14,8 @@ from aardwolf.cp.libs import (
     NEVER_REGEX,
     SUFFIX_COMP,
     TRIGGERS,
+    WATCH_CHECK_REGEX,
+    WATCH_INFO_REGEX,
     bonus_qp,
     cp_summary,
     info_mobs,
@@ -498,3 +500,36 @@ def test_cp_summary_clamps_the_time_left_at_zero() -> None:
     state = new_state(1000.0, 50)
     state["starttime"] = 1000.0
     assert cp_summary(state, 1000.0 + CP_DURATION + 500)["timeleft"] == 0
+
+
+_FIRST_WORDS = ["cp", "camp", "campa", "campai", "campaig", "campaign", "CP", "Campaign"]
+
+
+@pytest.mark.parametrize("first", _FIRST_WORDS)
+@pytest.mark.parametrize(
+    "second",
+    ["c", "ch", "che", "chec", "check", "CHECK"],  # codespell:ignore chec
+)
+def test_watch_check_regex_accepts_the_abbreviations(first: str, second: str) -> None:
+    """Every accepted form of a typed campaign check matches, with whitespace around it."""
+    assert re.match(WATCH_CHECK_REGEX, f"{first} {second}")
+    assert re.match(WATCH_CHECK_REGEX, f"  {first}  {second}  ")
+    assert not re.match(WATCH_INFO_REGEX, f"{first} {second}")
+
+
+@pytest.mark.parametrize("first", _FIRST_WORDS)
+@pytest.mark.parametrize("second", ["i", "in", "inf", "info", "INFO"])
+def test_watch_info_regex_accepts_the_abbreviations(first: str, second: str) -> None:
+    """Every accepted form of a typed campaign info matches."""
+    assert re.match(WATCH_INFO_REGEX, f"{first} {second}")
+    assert not re.match(WATCH_CHECK_REGEX, f"{first} {second}")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["cp", "cp history", "cpx c", "campaign checkx", "campaign infox", "cam c", "cp c x", "gq c"],
+)
+def test_watch_regexes_reject_other_commands(text: str) -> None:
+    """Other commands, other words and trailing text do not match."""
+    assert not re.match(WATCH_CHECK_REGEX, text)
+    assert not re.match(WATCH_INFO_REGEX, text)
