@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795906309923,
+  "lastUpdate": 1795967728697,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -3989,6 +3989,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.208458941547561e-7",
             "extra": "mean: 4.567465611766358 usec\nrounds: 113469"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "491014906631a755c8ab509f240a89cadf078e3e",
+          "message": "fix: mutation testing stops before any mutant on a test that parses the hunger source (merges PR #220, addresses #219)\n\nfix: skip the hunger source-parsing test under mutmut so the stats run passes (addresses #219)\n\nmutmut runs the selected tests against a trampolined copy of src/. The test\nthat parses hunger/plugin/_hunger.py with ast fails there, and -x stops the\nrun before any mutant is checked. Add a shared skip_under_mutmut marker\n(MUTANT_UNDER_TEST) and apply it to that test; document it in ci-cd-testing.\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-29T15:54:59Z",
+          "tree_id": "3a2b253bc8c267097db19b08953ed4375e1cb3e1",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/491014906631a755c8ab509f240a89cadf078e3e"
+        },
+        "date": 1795967728273,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5779818.711393868,
+            "unit": "iter/sec",
+            "range": "stddev: 1.2826573813748975e-8",
+            "extra": "mean: 173.01580723088784 nsec\nrounds: 59190"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 291057.6450650855,
+            "unit": "iter/sec",
+            "range": "stddev: 3.6913786175266385e-7",
+            "extra": "mean: 3.4357455196766358 usec\nrounds: 150603"
           }
         ]
       }
