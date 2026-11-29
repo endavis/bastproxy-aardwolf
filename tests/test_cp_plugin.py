@@ -396,10 +396,7 @@ def test_after_load_adds_events_type_and_triggers(env: Env) -> None:
     assert set(env.fake.types) == {CMDTYPE, CMDTYPE_INFO}
     assert set(env.fake.triggers) == {spec.name for spec in TRIGGERS}
     assert len(env.fake.triggers) == 26
-    omitted = {n for n, k in env.fake.kwargs.items() if k.get("omit")}
-    assert omitted == {s.name for s in TRIGGERS if s.omit}
-    assert {"cp_none", "cp_time", "cp_mob", "cp_scramble", "cp_info_mob", "cp_info_end"} <= omitted
-    assert "cp_info_cantake" not in omitted
+    assert not {n for n, k in env.fake.kwargs.items() if k.get("omit")}
     assert env.fake.kwargs["cp_info_mob"]["group"] == f"{PLUGIN_ID}.cpinfo"
     assert env.fake.kwargs["cp_info_mob"]["argtypes"] == {"count": int}
     assert env.fake.kwargs["cp_reward"]["argtypes"] == {"amount": int}
@@ -526,7 +523,7 @@ def test_check_output_raises_the_mobs(env: Env) -> None:
     assert env.fake.finished == [CMDTYPE_INFO, CMDTYPE]
     assert env.fake.group_on("cpin")
     assert not env.fake.group_on("cpcheck")
-    assert env.fake.omitted[-3:] == [RAT, BAT, TIME]
+    assert env.fake.omitted == []
 
 
 def test_second_check_raises_only_mobsleft(env: Env) -> None:
@@ -899,7 +896,7 @@ def assert_captured_campaign(fake: FakeApi, plugin: "CpPlugin") -> None:
     assert fake.started.count(CMDTYPE_INFO) == 1
     assert fake.finished == [CMDTYPE_INFO, CMDTYPE]
     assert not any(fake.group_on(group) for group in ("cpinfo", "cpcheck"))
-    assert set(info_lines(ALE, CAT)) <= set(fake.omitted)
+    assert not fake.omitted
 
 
 def test_load_mid_campaign_tracks_it_from_info(
@@ -991,7 +988,7 @@ def test_info_not_on_a_campaign_with_a_limit_line(env: Env) -> None:
     assert env.fake.finished == [CMDTYPE_INFO]
     assert not env.fake.group_on("cpinfo")
     assert env.fake.trigger_cbs[ALL_LINES_ID] == []
-    assert NONE in env.fake.omitted
+    assert NONE not in env.fake.omitted
     assert env.fake.events(EVENT_MOBSORIG) == []
 
 
@@ -1417,6 +1414,35 @@ def test_typed_info_is_read_and_ends_cleanly(env: Env, command: str) -> None:
     assert not env.fake.group_on("cpinfo")
     assert env.plugin.cp["completeby"]
     assert [m["name"] for m in env.plugin.cp["mobs"]] == ["A rat", "A bat"]
+
+
+@pytest.mark.parametrize("command", ["cp c", "cp check", "camp ch"])
+def test_typed_check_omits_no_line(env: Env, command: str) -> None:
+    """A typed check shows its lines yet still marks the dead mob and raises the mobs left."""
+    env.take_cp(RAT)
+    env.fake.feed("", PROMPT, prompt=False)
+    env.fake.feed(PROMPT, prompt=True)
+    env.fake.omitted.clear()
+    env.fake.hidden.clear()
+    before = len(env.fake.events(EVENT_MOBSLEFT))
+    env.fake.type_watch(command)
+    dead = RAT.replace("Sewers)", "Sewers - Dead)")
+    env.fake.feed(dead, TIME)
+    assert env.fake.omitted == []
+    assert env.fake.hidden == []
+    assert len(env.fake.events(EVENT_MOBSLEFT)) > before
+    assert bool(env.plugin.cp["mobsleft"][0]["mobdead"])
+
+
+@pytest.mark.parametrize("command", ["cp i", "cp info", "camp in"])
+def test_typed_info_omits_no_line(env: Env, command: str) -> None:
+    """A typed info shows its lines yet still reads the mobs."""
+    env.fake.type_watch(command)
+    lines = info_for(RAT, BAT)
+    env.fake.feed(*lines)
+    assert env.fake.omitted == []
+    assert [m["name"] for m in env.plugin.cp["mobs"]] == ["A rat", "A bat"]
+    assert env.fake.hidden == []
 
 
 def test_other_commands_do_not_trigger_the_cp_watches(env: Env) -> None:
