@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
+from mutmut_marker import skip_under_mutmut
 
 import aardwolf
 from aardwolf.hunger.libs import (
@@ -779,6 +780,7 @@ def test_never_travels_by_itself(env: Env) -> None:
     assert not [c for c in env.fake.calls if c[0] == "walk.start"]
 
 
+@skip_under_mutmut
 def test_walk_start_is_only_called_from_the_fill_command_chain() -> None:
     """The walk.start constant is used in one method, which only the fill command calls."""
     path = Path(aardwolf.__file__).resolve().parent / "hunger" / "plugin" / "_hunger.py"

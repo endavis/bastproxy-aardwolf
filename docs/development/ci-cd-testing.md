@@ -818,6 +818,12 @@ mutmut does not run all of `tests/`. It copies `src/`, `tests/`, `pyproject.toml
 
 `pytest_add_cli_args_test_selection` in `[tool.mutmut]` therefore lists only the tests that exercise `src/`. When you add a test file that imports the package, add it to that list. `tests/test_mutmut_config.py` fails until you do. It also fails if a listed file imports a module that mutmut does not copy, or no longer exists, and (a static scan, so a heuristic) if a listed file reads a repository file mutmut does not copy. A selected test that needs a data file gets it through `also_copy` in `[tool.mutmut]`, listing the narrowest directory that holds the file (#1272). mutmut 3.8 cannot copy a file entry whose parent directory it does not create, so a file under a subdirectory crashes the run before any test; a top-level file works, and `tests/test_mutmut_config.py` rejects the subdirectory case (#1275). The benchmarks in `tests/benchmarks/` are left out on purpose: they time the package and assert nothing, so they cannot kill a mutant.
 
+### Tests That Read the Call Stack or the Source
+
+mutmut runs the tests against a rewritten copy of `src/` in which every function is wrapped in a trampoline. A test that reads the call stack or the package source (for example by parsing a plugin module with `ast`) sees those wrappers, so it fails in mutmut's stats run. Since mutmut passes `-x`, the first such failure stops the run before any mutant is checked (#219).
+
+Such a test carries `@skip_under_mutmut`, the one shared marker in `tests/mutmut_marker.py` (imported as `from mutmut_marker import skip_under_mutmut`). It skips the test when `MUTANT_UNDER_TEST` is in the environment, a variable mutmut sets for its stats and mutant runs and that a normal `pytest` run does not have. Change nothing else in the test: its assertions stay as they are, and it still runs under `doit test`. Skipping only drops a test from mutmut's selection, so mutants that only that test could kill survive.
+
 ### Interpreting Results
 
 | Term | Meaning |
