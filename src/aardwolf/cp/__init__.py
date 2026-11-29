@@ -11,6 +11,7 @@ PLUGIN_DEPENDENCIES = [
     "plugins.core.events",
     "plugins.core.triggers",
     "plugins.core.mudcmds",
+    "plugins.core.watch",
     "plugins.core.commands",
     "plugins.core.utils",
     "plugins.core.web",

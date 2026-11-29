@@ -48,6 +48,10 @@ from ..libs import (
     SUFFIX_MOBSLEFT,
     SUFFIX_MOBSORIG,
     TRIGGERS,
+    WATCH_CHECK_NAME,
+    WATCH_CHECK_REGEX,
+    WATCH_INFO_NAME,
+    WATCH_INFO_REGEX,
     WEB_PROVIDER_ADD,
     WEB_PROVIDER_CHANGED,
     TriggerSpec,
@@ -120,6 +124,13 @@ class CpPlugin(BasePlugin):
             hide_start=INFO_HIDE_START,
             hide_max=HIDE_MAX_LINES + 1,
         )
+        # a command the client types is not queued, so the watch reads its output
+        self.api("plugins.core.watch:watch.add")(WATCH_CHECK_NAME, WATCH_CHECK_REGEX)
+        self.api("plugins.core.events:event.register")(
+            f"watch_{WATCH_CHECK_NAME}", self._watch_check
+        )
+        self.api("plugins.core.watch:watch.add")(WATCH_INFO_NAME, WATCH_INFO_REGEX)
+        self.api("plugins.core.events:event.register")(f"watch_{WATCH_INFO_NAME}", self._watch_info)
         callbacks = self._trigger_callbacks()
         for spec in TRIGGERS:
             if spec.name == NEW_TRIGGER:
@@ -261,10 +272,14 @@ class CpPlugin(BasePlugin):
 
     # the campaign check command
 
-    def _check_before(self) -> None:
-        """Before ``campaign check`` is sent: forget the mobs left and read the output."""
+    def _watch_check(self) -> None:
+        """A client typed ``campaign check``: forget the mobs left and read the output."""
         self.cp["mobsleft"] = []
         self._toggle_group(GROUP_CHECK, True)
+
+    def _check_before(self) -> None:
+        """Before ``campaign check`` is sent: forget the mobs left and read the output."""
+        self._watch_check()
         self.api("plugins.core.mudcmds:command.start")(CMDTYPE)
 
     def _check_after(self) -> None:
@@ -274,10 +289,14 @@ class CpPlugin(BasePlugin):
 
     # the campaign info command
 
-    def _info_before(self) -> None:
-        """Before ``campaign info`` is sent: forget the last values and read the output."""
+    def _watch_info(self) -> None:
+        """A client typed ``campaign info``: forget the last values and read the output."""
         self._info = {"mobs": []}
         self._toggle_group(GROUP_INFO, True)
+
+    def _info_before(self) -> None:
+        """Before ``campaign info`` is sent: forget the last values and read the output."""
+        self._watch_info()
         self.api("plugins.core.mudcmds:command.start")(CMDTYPE_INFO)
 
     def _info_after(self) -> None:
@@ -296,6 +315,9 @@ class CpPlugin(BasePlugin):
     def _finish_info(self) -> None:
         """The ``campaign info`` output is over."""
         self.api("plugins.core.mudcmds:command.finish")(CMDTYPE_INFO)
+        # a typed command is not current, so finish ran no after function; running it again
+        # after a queued one only turns the same groups off
+        self._info_after()
 
     def _apply_info(self) -> None:
         """Start a campaign from the info values, unless it is the one already tracked."""
@@ -405,6 +427,9 @@ class CpPlugin(BasePlugin):
         self._raise(SUFFIX_MOBSLEFT, self._mobsleft_payload())
         self._targets_changed()
         self.api("plugins.core.mudcmds:command.finish")(CMDTYPE)
+        # a typed check is not current, so finish ran no after function; running it again
+        # after a queued one only sets the same groups
+        self._check_after()
 
     def _trigger_mob(self) -> None:
         """A mob of the campaign, in the check output."""

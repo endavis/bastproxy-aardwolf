@@ -116,6 +116,8 @@ class FakeApi:
         self.gmcp: dict[str, Any] = dict(GMCP)
         self.events_added: dict[str, dict[str, Any]] = {}
         self.raised: list[tuple[str, dict[str, Any]]] = []
+        self.event_cbs: dict[str, list[Callable[..., Any]]] = {}
+        self.watches: dict[str, str] = {}
         self.triggers: dict[str, str] = {}
         self.kwargs: dict[str, dict[str, Any]] = {}
         self.trigger_cbs: dict[str, list[Callable[..., Any]]] = {}
@@ -145,7 +147,9 @@ class FakeApi:
         self.tables: list[tuple[str, list[dict[str, str]], list[dict[str, str]]]] = []
         self.table: dict[str, Callable[..., Any]] = {
             "plugins.core.events:event.add": self._event_add,
+            "plugins.core.events:event.register": self._event_register,
             "plugins.core.events:event.raise": self._event_raise,
+            "plugins.core.watch:watch.add": self._watch_add,
             "plugins.core.events:event.current.record.get": lambda: self.record,
             "plugins.core.triggers:trigger.add": self._trigger_add,
             "plugins.aardwolf.config:questmasters.get": lambda: list(self.questmasters),
@@ -190,6 +194,20 @@ class FakeApi:
 
     def _event_add(self, name: str, created_by: str, **kwargs: object) -> None:
         self.events_added[name] = kwargs
+
+    def _event_register(self, name: str, func: Callable[..., Any]) -> None:
+        self.event_cbs.setdefault(name, []).append(func)
+
+    def _watch_add(self, name: str, regex: str) -> bool:
+        self.watches[name] = regex
+        return True
+
+    def type_watch(self, command: str) -> None:
+        """A client types a command: call what is registered on the watch it matches."""
+        for name, regex in self.watches.items():
+            if re.match(regex, command.strip()):
+                for func in list(self.event_cbs.get(f"watch_{name}", [])):
+                    func()
 
     def _event_raise(self, name: str, event_args: dict[str, Any] | None = None) -> None:
         self.raised.append((name, event_args or {}))
@@ -368,6 +386,7 @@ def test_dependencies() -> None:
     assert "plugins.aardwolf.connect" in cp.PLUGIN_DEPENDENCIES
     assert "plugins.aardwolf.config" in cp.PLUGIN_DEPENDENCIES
     assert "plugins.core.web" in cp.PLUGIN_DEPENDENCIES
+    assert "plugins.core.watch" in cp.PLUGIN_DEPENDENCIES
     assert "plugins.aardwolf.mobk" not in cp.PLUGIN_DEPENDENCIES
 
 
@@ -1372,3 +1391,37 @@ def test_a_refused_provider_raises_nothing(monkeypatch: pytest.MonkeyPatch, tmp_
     fake.feed(NEW, *info_for(RAT), RAT, TIME)
     assert plugin.cp["oncp"]
     assert fake.provider_changes == []
+
+
+@pytest.mark.parametrize("command", ["cp c", "cp check", "camp ch", "Campaign CHECK", "  cp   c  "])
+def test_typed_check_is_read_and_marks_the_dead_mob(env: Env, command: str) -> None:
+    """A check the client types, abbreviated or not, updates the mobs left and the dead flag."""
+    env.take_cp(RAT)
+    assert env.plugin.cp["mobsleft"][0]["mobdead"] is False
+    env.fake.type_watch(command)
+    assert env.fake.group_on("cpcheck")
+    env.fake.feed(RAT.replace("Sewers)", "Sewers - Dead)"), TIME)
+    left = env.fake.events(EVENT_MOBSLEFT)[-1]["mobsleft"]
+    assert [(m["name"], m["mobdead"]) for m in left] == [("A rat", True)]
+    assert bool(env.plugin.cp["mobsleft"][0]["mobdead"])
+    assert env.fake.group_on("cpin")
+    assert not env.fake.group_on("cpcheck")
+
+
+@pytest.mark.parametrize("command", ["cp i", "cp info", "camp in", "CAMPAIGN INF"])
+def test_typed_info_is_read_and_ends_cleanly(env: Env, command: str) -> None:
+    """An info the client types reads the output and turns the info group off at its end."""
+    env.fake.type_watch(command)
+    assert env.fake.group_on("cpinfo")
+    env.fake.feed(*info_for(RAT, BAT))
+    assert not env.fake.group_on("cpinfo")
+    assert env.plugin.cp["completeby"]
+    assert [m["name"] for m in env.plugin.cp["mobs"]] == ["A rat", "A bat"]
+
+
+def test_other_commands_do_not_trigger_the_cp_watches(env: Env) -> None:
+    """A command that is not a check or an info leaves the groups off."""
+    for command in ("cp", "cp history", "cpx c", "campaign checkx", "cam c", "cp c x"):
+        env.fake.type_watch(command)
+    assert not env.fake.group_on("cpcheck")
+    assert not env.fake.group_on("cpinfo")

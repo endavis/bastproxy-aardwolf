@@ -2,10 +2,13 @@
 
 import re
 
+import pytest
+
 from aardwolf.gq.libs import (
     EVENTS,
     MOBSLEFT_PROVIDER_COLUMNS,
     TRIGGERS,
+    WATCH_REGEX,
     count_down,
     gq_summary,
     mobs_left_rows,
@@ -317,3 +320,19 @@ def test_gq_summary_when_joined() -> None:
     summary = gq_summary(state, [], 12)
     assert summary["extended"] is True
     assert summary["starttime"] is None
+
+
+@pytest.mark.parametrize("first", ["gq", "gqu", "gque", "gques", "gquest", "GQ", "GQuest"])
+@pytest.mark.parametrize(
+    "second",
+    ["c", "ch", "che", "chec", "check", "CHECK"],  # codespell:ignore chec
+)
+def test_watch_regex_accepts_the_abbreviations_in_any_case(first: str, second: str) -> None:
+    """Every accepted form of a typed gq check matches, whatever its case."""
+    assert re.match(WATCH_REGEX, f"{first} {second}")
+
+
+@pytest.mark.parametrize("text", ["gq", "gq info", "gq join", "cast c", "gqx c", "gq checkx"])
+def test_watch_regex_rejects_other_commands(text: str) -> None:
+    """Other commands and other words do not match."""
+    assert not re.match(WATCH_REGEX, text)

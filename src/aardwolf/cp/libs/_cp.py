@@ -32,6 +32,16 @@ CMDTYPE_INFO = "cpinfo"
 CMD_INFO = "campaign info"
 CMD_INFO_REGEX = "^campaign info$"
 
+# What a client may type for the two commands. UNVERIFIED on the MUD: the accepted forms are
+# `cp` or a prefix of `campaign` from `camp` up, then any prefix of `check` or of `info`,
+# case-insensitive, with nothing else on the line. This is the one place that defines them.
+_CAMPAIGN_WORD = "|".join(["cp", *("campaign"[:n] for n in range(8, 3, -1))])
+WATCH_CHECK_NAME = "cp_check"
+_CHECK_WORD = "c|ch|che|chec|check"  # codespell:ignore chec
+WATCH_CHECK_REGEX = rf"(?i)^\s*(?:{_CAMPAIGN_WORD})\s+(?:{_CHECK_WORD})\s*$"
+WATCH_INFO_NAME = "cp_info"
+WATCH_INFO_REGEX = rf"(?i)^\s*(?:{_CAMPAIGN_WORD})\s+(?:i|in|inf|info)\s*$"
+
 GROUP_CHECK = "cpcheck"
 GROUP_IN = "cpin"
 GROUP_REW = "cprew"

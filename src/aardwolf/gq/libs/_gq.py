@@ -27,7 +27,7 @@ CMD = "gq check"
 CMD_REGEX = "^gq check$"
 
 WATCH_NAME = "gq_check"
-WATCH_REGEX = r"^(gq|gqu|gque|gques|gquest) (c|ch|che|chec|check)$"  # codespell:ignore chec
+WATCH_REGEX = r"(?i)^(gq|gqu|gque|gques|gquest) (c|ch|che|chec|check)$"  # codespell:ignore chec
 
 GROUP_CHECK = "gqcheck"
 GROUP_IN = "gqin"
