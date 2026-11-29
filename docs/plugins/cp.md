@@ -41,7 +41,7 @@ refreshed by a new `campaign check`.
   player's tell or an emote of the same text never queues anything. With no
   questmasters the regex matches nothing, so no new campaign is recognised.
   The others sit in five groups, named `<plugin id>.<suffix>`: `cpcheck` (the output of
-  `campaign check`, omitted from the client), `cpinfo` (the output of `campaign info`, omitted,
+  `campaign check`), `cpinfo` (the output of `campaign info`,
   the may-take lines too when the info was queued), `cpin` (while on a campaign), `cprew` (the rewards) and `cpdone`
   (the line under the rewards).
 - **Campaign info.** Only the output of `campaign info` starts or replaces a campaign, so a faked
@@ -74,11 +74,11 @@ refreshed by a new `campaign check`.
   the state line (`You will have to level...`, `You may take a campaign...`, `You cannot take
   another campaign for ...`), `You have completed N campaigns today.`, blank lines and the prompt.
   The window is the `hide_output` option of the core mudcmds command types `cpcheck` and
-  `cpinfo`. It opens at the first line of the reply, which is any line an omitting trigger of the
-  group matches (`hide_start` is built from those triggers), and closes at the first prompt after
+  `cpinfo`. It opens at the first line of the reply, which is any line a trigger of the
+  group flagged `omit` matches (`hide_start` is built from those triggers), and closes at the first prompt after
   the plugin calls `command.finish`. The state triggers still fire on hidden lines, so `cantake`,
   need to level and `shtime` update. A `campaign check`, `cp check` or `campaign info` the player
-  types is shown in full, because mudcmds hides only the output of a command it sent. If the
+  types is shown in full, because mudcmds hides only the output of a command it sent. No cp trigger omits a line: the mudcmds hide window (the queued command only, never a typed one) hides the output, and the `omit` flag of a trigger spec only marks the lines that open it. If the
   command never finishes, the window ends at the cap (mudcmds counts the opening line, so the types
   pass `HIDE_MAX_LINES` + 1, which is 61) or at the command timeout, mudcmds logs a WARNING for the
   cap, and a disconnect ends it too. A finish on the prompt line itself, the info reply of a
@@ -177,8 +177,9 @@ the count is 0 and the other fields are null.
 - **Echoes.** The `send.msg` echoes are gone; the plugin logs at debug level.
 - **Kill callback.** The plugin registers once for `mobk_kill` and uses a flag, instead of
   registering and unregistering a callback on every kill.
-- **Watch.** The `cp_check` watch is not ported. Its handler was commented out in the old plugin, and
-  enabling the omitting `cpcheck` group on a typed `cp check` would hide the output.
+- **Watch.** The old plugin's `cp_check` watch had its handler commented out. Here the `cp_check` and
+  `cp_info` watches read a typed check or info (#221), and the output stays visible: no check or
+  info trigger omits a line (#224).
 - **Hidden output.** The old plugin omitted the check lines but left the state line, the blank
   line and the prompt of a queued command visible; they are hidden now.
 - **Events.** `aard_cp_*` events are now `ev_plugins.aardwolf.cp_*`.

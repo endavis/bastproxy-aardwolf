@@ -123,7 +123,12 @@ def new_campaign_regex(questmasters: Iterable[str]) -> str:
 
 
 class TriggerSpec(NamedTuple):
-    """A trigger the plugin adds: its name, regex, group suffix, state, omit and argtypes."""
+    """A trigger the plugin adds: its name, regex, group suffix, state, omit and argtypes.
+
+    No trigger omits its line: a typed ``cp check`` or ``cp info`` enables the groups through a
+    watch and must show its output. ``omit`` only marks the lines that open the mudcmds hide
+    window of a queued command (see ``_hide_start``); that window hides the output.
+    """
 
     name: str
     regex: str
@@ -328,7 +333,10 @@ TRIGGERS: tuple[TriggerSpec, ...] = (
 
 
 def _hide_start(group: str) -> str:
-    """Return one regex matching the first line of any omitted trigger of a group.
+    """Return one regex matching the first line of any omit-flagged trigger of a group.
+
+    These lines open the mudcmds hide window of a queued command, which hides the output. The
+    triggers themselves omit nothing, so a typed command is shown.
 
     The named groups become plain groups, so alternatives that share a group name still compile.
     """

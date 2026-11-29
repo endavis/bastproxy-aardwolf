@@ -426,6 +426,15 @@ def test_typed_check_clears_the_mobs_and_turns_the_group_on(env: Env, command: s
     assert env.fake.group_on("gqcheck")
 
 
+def test_typed_check_omits_no_line(env: Env) -> None:
+    """A typed gq check shows its output and still raises the mobs."""
+    env.fake.feed(DECLARED, JOINED)
+    env.fake.type_watch("gq check")
+    env.fake.feed(STARTED, RAT, BAT, WINS)
+    assert not any(k.get("omit") for k in env.fake.kwargs.values())
+    assert [m["name"] for m in env.plugin.gqinfo["mobs"]] == ["A rat", "A bat"]
+
+
 def test_other_commands_do_not_trigger_the_watch(env: Env) -> None:
     """A command that is not a check leaves the group off."""
     env.fake.type_watch("gq info")

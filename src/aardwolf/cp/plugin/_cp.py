@@ -212,8 +212,6 @@ class CpPlugin(BasePlugin):
         kwargs: dict[str, Any] = {"enabled": spec.enabled}
         if spec.group:
             kwargs["group"] = self._group(spec.group)
-        if spec.omit:
-            kwargs["omit"] = True
         if spec.argtypes:
             kwargs["argtypes"] = spec.argtypes
         result = self.api("plugins.core.triggers:trigger.add")(spec.name, spec.regex, **kwargs)
