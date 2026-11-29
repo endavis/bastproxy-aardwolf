@@ -7,7 +7,12 @@ import pytest
 
 from aardwolf.mapper.libs import (
     CEXIT_TEXT_COLUMNS,
+    DOOR_CLOSED_REGEX,
+    DOOR_LOCKED_KEY_REGEX,
+    DOOR_LOCKED_OTHER_REGEX,
+    DOOR_WARDS_REGEX,
     EXIT_TEXT_COLUMNS,
+    EXITS_REGEX,
     MAX_AREA_ARG,
     NORECALL_REGEX,
     PLACE_KINDS,
@@ -21,12 +26,15 @@ from aardwolf.mapper.libs import (
     area_arg,
     area_from_gmcp,
     area_link,
+    closed_directions,
     detail_matches,
+    door_direction,
     is_cexit,
     is_recall_command,
     mismatch_lines,
     movement_chunks,
     movement_plan,
+    open_command,
     parse_command,
     portal_marker,
     portal_requirement,
@@ -659,3 +667,61 @@ def test_terrain_colors_cover_known_terrains() -> None:
     for terrain, color in TERRAIN_COLORS.items():
         assert terrain == terrain.lower()
         assert re.fullmatch(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})", color), terrain
+
+
+# doors
+
+
+@pytest.mark.parametrize(
+    ("line", "closed"),
+    [
+        ("(east) west", {"e"}),
+        ("(north) (up) south", {"n", "u"}),
+        ("north south", set()),
+        ("(Down)", {"d"}),
+        ("(somewhere) east", set()),
+        ("", set()),
+    ],
+)
+def test_closed_directions(line: str, closed: set[str]) -> None:
+    """The directions in parentheses are the closed ones."""
+    assert closed_directions(line) == closed
+
+
+def test_closed_directions_needs_text() -> None:
+    """Anything but text gives nothing."""
+    assert closed_directions(None) == frozenset()
+
+
+def test_exits_regex_captures_the_exits() -> None:
+    """The exits tag line gives the text between the brackets."""
+    match = re.match(EXITS_REGEX, "{exits}[ Exits: (east) west ]")
+    assert match is not None
+    assert match.group("exits") == "(east) west"
+    assert re.match(EXITS_REGEX, "{exits}[ Exits: ]") is not None
+
+
+@pytest.mark.parametrize(
+    ("regex", "line", "door"),
+    [
+        (DOOR_CLOSED_REGEX, "The oak gate is closed.", "oak gate"),
+        (DOOR_WARDS_REGEX, "Magical wards around the oak gate bounce you back.", "oak gate"),
+        (DOOR_LOCKED_KEY_REGEX, "The oak gate is locked and you do not have a key.", "oak gate"),
+        (DOOR_LOCKED_OTHER_REGEX, "The oak gate is locked from the other side.", "oak gate"),
+    ],
+)
+def test_door_regexes(regex: str, line: str, door: str) -> None:
+    """Each door line matches and names the door; a different line does not."""
+    match = re.match(regex, line)
+    assert match is not None
+    assert match.group("door") == door
+    assert re.match(regex, "You open the oak gate.") is None
+
+
+def test_open_command_and_door_direction() -> None:
+    """Only a plain direction from a real room has a door to open."""
+    assert open_command("e") == "open e"
+    assert door_direction({"fromuid": "1", "dir": "e"}) == "e"
+    assert door_direction({"fromuid": "*", "dir": "e"}) is None
+    assert door_direction({"fromuid": "1", "dir": "enter gate"}) is None
+    assert door_direction(None) is None

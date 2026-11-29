@@ -16,6 +16,11 @@ from aardwolf.mapper.libs import (
     CEXIT_MAX_TIMEOUT,
     CEXIT_MIN_TIMEOUT,
     CEXIT_TIMEOUT,
+    DOOR_CLOSED_REGEX,
+    DOOR_LOCKED_KEY_REGEX,
+    DOOR_LOCKED_OTHER_REGEX,
+    DOOR_WARDS_REGEX,
+    EXITS_REGEX,
     NOPORTAL_REGEX,
     NORECALL_REGEX,
     PLACE_COLUMNS,
@@ -30,6 +35,8 @@ if TYPE_CHECKING:
 
 PLUGIN_ID = "plugins.aardwolf.mapper"
 MAPPER = "plugins.client.mapper"
+SKILLS_AFFECTED = "plugins.aardwolf.skills:skill.is.affected"
+DOORS_GROUP = f"{PLUGIN_ID}.doors"
 WEB = "plugins.core.web"
 ROOM_A: dict[str, Any] = {
     "num": 1234,
@@ -70,6 +77,15 @@ class FakeApi:
         self.host_accepts = True
         self.settings: dict[str, Any] = {}
         self.validators: dict[str, Callable[..., Any]] = {}
+        self.walk_state: dict[str, Any] = {"state": "idle", "steps": [], "index": 0}
+        self.refusals: list[tuple[str, str]] = []
+        self.groups: dict[str, bool] = {}
+        self.skills_present = False
+        self.pass_door = False
+
+    def _refusal(self, kind: str, command: str = "") -> bool:
+        self.refusals.append((kind, command))
+        return True
 
     def _route_add(
         self,
@@ -116,8 +132,16 @@ class FakeApi:
             f"{MAPPER}:terrain.color.register": self._register_extra("terrain"),
             f"{MAPPER}:terrain.color.unregister": lambda owner: None,
             "libs.api:api.exists": lambda name: (
-                (self.web and name.startswith(WEB)) or (self.eq.present and name in self.eq.table())
+                (self.web and name.startswith(WEB))
+                or (self.eq.present and name in self.eq.table())
+                or (self.skills_present and name == SKILLS_AFFECTED)
             ),
+            f"{MAPPER}:walk.step.register": self._register("step"),
+            f"{MAPPER}:walk.step.unregister": lambda owner: self.callbacks.pop("step", None),
+            f"{MAPPER}:walk.get": lambda: self.walk_state,
+            f"{MAPPER}:walk.refusal.set": self._refusal,
+            "plugins.core.triggers:group.toggle.enable": self.groups.__setitem__,
+            SKILLS_AFFECTED: lambda name: self.pass_door and name == "pass door",
             **self.eq.table(),
             f"{WEB}:web.route.add": self._route_add,
             f"{WEB}:web.route.remove": lambda owner: self.removed.append(owner),
@@ -248,9 +272,25 @@ def test_plugin_is_discovered(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 
 def test_after_load_registers(env: Env) -> None:
     """The triggers and both callbacks are set up."""
-    assert env.fake.trigger_adds == [("noportal", NOPORTAL_REGEX), ("norecall", NORECALL_REGEX)]
-    assert set(env.fake.trigger_regs) == {"noportal", "norecall"}
-    assert set(env.fake.callbacks) == {"requirement", "movement"}
+    assert env.fake.trigger_adds == [
+        ("noportal", NOPORTAL_REGEX),
+        ("norecall", NORECALL_REGEX),
+        ("door_closed", DOOR_CLOSED_REGEX),
+        ("door_wards", DOOR_WARDS_REGEX),
+        ("door_locked_key", DOOR_LOCKED_KEY_REGEX),
+        ("door_locked_other", DOOR_LOCKED_OTHER_REGEX),
+        ("exits_tag", EXITS_REGEX),
+    ]
+    assert set(env.fake.trigger_regs) == {
+        "noportal",
+        "norecall",
+        "door_closed",
+        "door_wards",
+        "door_locked_key",
+        "door_locked_other",
+        "exits_tag",
+    }
+    assert set(env.fake.callbacks) == {"requirement", "movement", "step"}
     assert set(env.fake.map_display) == {"marker", "terrain"}
 
 
@@ -297,8 +337,16 @@ def test_refused_command_does_not_stop_load(
     fake.host_accepts = False
     build(fake, [])
     assert fake.hosted == []
-    assert set(fake.trigger_regs) == {"noportal", "norecall"}
-    assert set(fake.callbacks) == {"requirement", "movement"}
+    assert set(fake.trigger_regs) == {
+        "noportal",
+        "norecall",
+        "door_closed",
+        "door_wards",
+        "door_locked_key",
+        "door_locked_other",
+        "exits_tag",
+    }
+    assert set(fake.callbacks) == {"requirement", "movement", "step"}
     assert fake.routes
 
 
@@ -1054,3 +1102,165 @@ def test_requirement_blocks_a_missing_item(env: Env) -> None:
     assert not callback({"serial": 7}, step)
     # a text portal does not need eq
     assert callback({"level": 50}, {"fromuid": "*", "dir": "hold 7;enter"})
+
+
+# doors
+
+STEP_E: dict[str, Any] = {"fromuid": "1", "dir": "e"}
+STEP_CUSTOM: dict[str, Any] = {"fromuid": "1", "dir": "enter gate"}
+STEP_PORTAL: dict[str, Any] = {"fromuid": "*", "dir": "eqportal:77"}
+
+
+def walking(env: Env, step: dict[str, Any]) -> None:
+    """The core mapper is walking, waiting on a step."""
+    env.fake.walk_state = {"state": "walking", "steps": [step], "index": 0}
+
+
+def exits_line(env: Env, text: str) -> None:
+    """The MUD shows an exits tag."""
+    env.fake.record = {"matches": {"exits": text}}
+    env.fake.trigger_regs["exits_tag"]()
+
+
+def pre_step(env: Env, step: dict[str, Any]) -> list[str]:
+    """Run the pre-step callback."""
+    commands: list[str] = env.fake.callbacks["step"](step)
+    return commands
+
+
+def test_door_group_is_off_until_a_walk_step(env: Env) -> None:
+    """The door triggers are added off, in the group, and the group follows the walk events."""
+    assert env.fake.groups == {DOORS_GROUP: False}
+    env.plugin._eventcb_walk_step()
+    assert env.fake.groups[DOORS_GROUP] is True
+    env.plugin._eventcb_walk_done()
+    assert env.fake.groups[DOORS_GROUP] is False
+    env.plugin._eventcb_walk_step()
+    env.plugin._eventcb_walk_failed()
+    assert env.fake.groups[DOORS_GROUP] is False
+
+
+def test_door_group_is_on_when_loaded_mid_walk(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A plugin loaded while a walk is walking reads the door lines at once."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    fake = FakeApi()
+    fake.walk_state = {"state": "walking", "steps": [STEP_E], "index": 0}
+    build(fake, [])
+    assert fake.groups == {DOORS_GROUP: True}
+
+
+def test_uninitialize_takes_the_step_callback_back(env: Env) -> None:
+    """Unloading removes the pre-step callback and turns the group off."""
+    env.plugin._eventcb_walk_step()
+    env.plugin._phook_uninitialize()
+    assert "step" not in env.fake.callbacks
+    assert env.fake.groups[DOORS_GROUP] is False
+
+
+@pytest.mark.parametrize("trigger", ["door_closed", "door_wards"])
+def test_closed_door_opens_and_retries(env: Env, trigger: str) -> None:
+    """A closed or warded door asks the walk to open it and send the step again."""
+    walking(env, STEP_E)
+    env.fake.trigger_regs[trigger]()
+    assert env.fake.refusals == [("closed", "open e")]
+
+
+@pytest.mark.parametrize("step", [STEP_CUSTOM, STEP_PORTAL])
+def test_closed_line_on_a_custom_or_portal_step_is_blocked(env: Env, step: dict[str, Any]) -> None:
+    """Only a plain direction is opened; anything else is reported blocked."""
+    walking(env, step)
+    env.fake.trigger_regs["door_closed"]()
+    assert env.fake.refusals == [("blocked", "")]
+
+
+@pytest.mark.parametrize("trigger", ["door_locked_key", "door_locked_other"])
+def test_locked_door_is_blocked_and_never_opened(env: Env, trigger: str) -> None:
+    """A locked door is blocked; the plugin sends no command of its own."""
+    walking(env, STEP_E)
+    env.fake.trigger_regs[trigger]()
+    assert env.fake.refusals == [("blocked", "")]
+    assert env.fake.mud == []
+
+
+def test_noportal_while_walking_is_blocked(env: Env) -> None:
+    """The noportal line also tells a walking walk its step is blocked, and still flags the room."""
+    env.move(ROOM_A)
+    env.fake.rooms["1234"] = {"uid": "1234", "name": "A Room", "area": "aylor", "flags": []}
+    walking(env, STEP_PORTAL)
+    env.fake.trigger_regs["noportal"]()
+    assert env.fake.refusals == [("blocked", "")]
+    assert env.sent == [["Mapper: room 1234 marked noportal"]]
+
+
+def test_noportal_when_not_walking_reports_nothing(env: Env) -> None:
+    """Outside a walk the noportal line only flags the room."""
+    env.fake.trigger_regs["noportal"]()
+    assert env.fake.refusals == []
+
+
+def test_pre_step_opens_a_closed_exit(env: Env) -> None:
+    """A fresh exits line with the direction in parentheses gives an open before the move."""
+    exits_line(env, "(east) west")
+    assert pre_step(env, STEP_E) == ["open e"]
+
+
+def test_pre_step_leaves_an_open_exit(env: Env) -> None:
+    """A direction not in parentheses, or not listed, gets no open."""
+    exits_line(env, "(north) east")
+    assert pre_step(env, STEP_E) == []
+    exits_line(env, "(north)")
+    assert pre_step(env, STEP_E) == []
+
+
+def test_pre_step_with_pass_door_opens_nothing(env: Env) -> None:
+    """A character under pass door walks through, so nothing is opened."""
+    env.fake.skills_present = True
+    env.fake.pass_door = True
+    exits_line(env, "(east)")
+    assert pre_step(env, STEP_E) == []
+    env.fake.pass_door = False
+    assert pre_step(env, STEP_E) == ["open e"]
+
+
+def test_pre_step_without_the_skills_plugin_opens(env: Env) -> None:
+    """With no skills plugin the character is taken as not under pass door."""
+    env.fake.pass_door = True
+    exits_line(env, "(east)")
+    assert pre_step(env, STEP_E) == ["open e"]
+
+
+def test_pre_step_ignores_a_stale_exits_line(env: Env) -> None:
+    """Once a step has been sent since the exits line, the line is not trusted."""
+    exits_line(env, "(east)")
+    env.plugin._eventcb_walk_step()
+    assert pre_step(env, STEP_E) == []
+    exits_line(env, "(east)")
+    assert pre_step(env, STEP_E) == ["open e"]
+
+
+@pytest.mark.parametrize("step", [STEP_CUSTOM, STEP_PORTAL])
+def test_pre_step_only_for_plain_directions(env: Env, step: dict[str, Any]) -> None:
+    """A custom exit or a portal step is never opened."""
+    exits_line(env, "(east)")
+    assert pre_step(env, step) == []
+
+
+def test_tags_off_refusal_triggers_alone_handle_a_door(env: Env) -> None:
+    """With no exits line the step goes out unopened, and the closed line then opens it."""
+    walking(env, STEP_E)
+    assert pre_step(env, STEP_E) == []
+    env.fake.trigger_regs["door_closed"]()
+    assert env.fake.refusals == [("closed", "open e")]
+    assert env.fake.mud == []
+
+
+def test_disconnect_and_walk_end_forget_the_closed_set(env: Env) -> None:
+    """The closed exits are dropped when the walk ends or the MUD disconnects."""
+    exits_line(env, "(east)")
+    env.plugin._eventcb_disconnect()
+    assert pre_step(env, STEP_E) == []
+    exits_line(env, "(east)")
+    env.plugin._eventcb_walk_done()
+    assert pre_step(env, STEP_E) == []

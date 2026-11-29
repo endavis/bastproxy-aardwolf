@@ -50,6 +50,20 @@ core `plugins.client.mapper`, so loading it loads them too.
 - **Room flags.** `Magic walls bounce you back.` marks the current room `noportal`, and
   `You cannot recall from this room.` or `You cannot return home from this room.` marks it
   `norecall`; text after the period does not matter. The stored flags are kept when the room is added again. The client gets a line.
+  While a walk is walking, the `noportal` line also tells the walk its step is blocked, so the walk
+  goes around; what that line means is not yet confirmed on the MUD.
+- **Doors.** While a walk is walking, these lines are read (their triggers are on only then):
+  `The <door> is closed.` and `Magical wards around the <door> bounce you back.` ask the core walk
+  to open the door and send the step again (`walk.refusal.set` with `closed` and `open <dir>`);
+  `The <door> is locked and you do not have a key.` and `The <door> is locked from the other side.`
+  report the step `blocked`, and the walk goes around. The plugin only ever sends `open <dir>`, for
+  a plain direction from a real room; a closed line on a custom exit or a portal step is `blocked`.
+  It never sends unlock, pick or key commands. When the exits tag line
+  `{exits}[ Exits: (east) west ]` is on, an exit in parentheses is closed, and a step through it is
+  preceded by `open <dir>` (the pre-step callback), unless the character is under `pass door`
+  (asked from the skills plugin by name; without it the character counts as not affected). The
+  exits line counts only until the next step is sent, so a late line never causes a wrong `open`.
+  The plugin turns on no MUD option: with the tag off, the refusal lines alone handle the doors.
 - **Requirement.** An exit requirement is `{"level": n, "tier": t}`, each key optional. The exit is
   allowed when the character tier, from GMCP `char.base.tier`, is at least `tier` and the level, from
   `char.status.level`, is at least `level`. For an exit from `*` or `**` (a portal or an
@@ -162,6 +176,9 @@ mapper's stable fallback colour.
 - `|` is the proxy command separator and cannot be part of a custom exit or portal command; use
   `;`. Quote words with an apostrophe.
 - `goto` and the `walk_step` event report only the commands before the first wait of a step.
+- Doors: a locked door the pre-step had already tried to open costs one retry before the walk
+  goes around. The exits tag has to be on in the MUD (option or tag) for the early `open`; the
+  plugin does not turn it on. The door lines are unverified against the live MUD.
 - A blind character may see the noportal and norecall lines differently; the old MUSHclient plugin
   checked for blindness first, this one does not.
 - If the core mapper is reloaded without this plugin, the callbacks are lost until the plugin is
@@ -305,7 +322,9 @@ The setting is read each time `cexit` runs, so a change needs no reload.
 | `ev_libs.net.mud_gmcp_room.area` | store the area the MUD sent |
 | `ev_plugins.client.mapper_room_mismatch` | tell the client about a contradicting room |
 | `ev_libs.net.mud_muddisconnect` | forget the room, the pending areas and waiting commands |
-| `ev_plugins.client.mapper_walk_failed` | drop the commands still waiting after a wait |
+| `ev_plugins.client.mapper_walk_failed` | drop the commands still waiting after a wait; stop reading door lines |
+| `ev_plugins.client.mapper_walk_step` | start reading door lines; age the exits line |
+| `ev_plugins.client.mapper_walk_done` | stop reading door lines |
 
 ## Changes from the old plugin
 
