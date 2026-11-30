@@ -15,6 +15,7 @@ from aardwolf._libs.eventu import own_event, own_events
 
 from ..libs import (
     ACTION_EVENTS,
+    CURRENT_HINTS,
     EVENT_GMCP_QUEST,
     EVENTS,
     PROVIDER_CURRENT,
@@ -53,12 +54,15 @@ class QuestPlugin(BasePlugin):
     def _add_web_providers(self) -> None:
         """Offer the current quest as a web data provider."""
         self._web_providers = set()
-        if self.api(WEB_PROVIDER_ADD)(self.plugin_id, PROVIDER_CURRENT, self._provider_current):
+        if self.api(WEB_PROVIDER_ADD)(
+            self.plugin_id, PROVIDER_CURRENT, self._provider_current, hints=CURRENT_HINTS
+        ):
             self._web_providers.add(PROVIDER_CURRENT)
 
-    def _provider_current(self) -> dict[str, Any]:
-        """The current quest: target, area, room, end, time left and outcome."""
-        return quest_current(self.quest, self._now())
+    def _provider_current(self) -> dict[str, Any] | None:
+        """The current quest, or None when no quest is active so clients show the empty text."""
+        current = quest_current(self.quest, self._now())
+        return current if current["active"] else None
 
     def _provider_changed(self, name: str) -> None:
         """Tell the web plugin a provider changed, when it was accepted."""

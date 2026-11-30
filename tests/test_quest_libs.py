@@ -1,9 +1,18 @@
 """Tests for the pure helpers of the quest plugin."""
 
 import copy
+from pathlib import Path
 from typing import Any
 
-from aardwolf.quest.libs import ACTION_EVENTS, EVENTS, quest_current, start_state
+import pytest
+
+from aardwolf.quest.libs import (
+    ACTION_EVENTS,
+    CURRENT_HINTS,
+    EVENTS,
+    quest_current,
+    start_state,
+)
 
 
 def test_start_state_maps_the_message() -> None:
@@ -130,3 +139,25 @@ def test_quest_current_without_a_timer() -> None:
     assert current["active"] is True
     assert current["endtime"] is None
     assert current["timeleft"] is None
+
+
+def test_current_hints_pass_the_core_check_unchanged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Core accepts the hints as they are."""
+    # importing bastproxy raises unless BASTPROXY_HOME is an existing directory
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    from bastproxy.plugins.core.web.libs._store import read_hints
+
+    assert read_hints(CURRENT_HINTS) == CURRENT_HINTS
+
+
+def test_current_hints_name_keys_of_an_active_quest() -> None:
+    """Every field and countdown name is a key of the snapshot, and the end is epoch seconds."""
+    data = {"action": "start", "targ": "a rat", "area": "Sewers", "room": "Dark Hall", "timer": 30}
+    current = quest_current(start_state(data, 5000.0, 10), 5100.0)
+    assert current["active"] is True
+    names = [field["name"] for field in CURRENT_HINTS["fields"]]
+    assert set(names) <= set(current)
+    assert set(CURRENT_HINTS["countdown"]) <= set(names)
+    assert current["endtime"] == 5000.0 + 30 * 60

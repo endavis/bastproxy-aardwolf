@@ -2,6 +2,7 @@
 
 from ._quest import (
     ACTION_EVENTS,
+    CURRENT_HINTS,
     EVENT_GMCP_QUEST,
     EVENTS,
     PROVIDER_CURRENT,
@@ -13,6 +14,7 @@ from ._quest import (
 
 __all__ = [
     "ACTION_EVENTS",
+    "CURRENT_HINTS",
     "EVENTS",
     "EVENT_GMCP_QUEST",
     "PROVIDER_CURRENT",

@@ -21,6 +21,19 @@ ACTION_EVENTS: dict[str, str] = {
 WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
 WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
 PROVIDER_CURRENT = "current"
+# display hints for socket clients; timeleft and the flags stay in the snapshot, unlisted
+CURRENT_HINTS: dict[str, Any] = {
+    "title": "Quest",
+    "fields": [
+        {"name": "target", "label": "Target"},
+        {"name": "area", "label": "Area"},
+        {"name": "room", "label": "Room"},
+        {"name": "endtime", "label": "Time left"},
+    ],
+    "countdown": ["endtime"],
+    "open_on_change": True,
+    "empty": "No quest",
+}
 
 _STATE_KEYS = {
     "starttime": "the time the quest started, in seconds since the epoch",

@@ -11,6 +11,7 @@ from event_keys import assert_raised_described
 from statdb_support import make_db
 
 import aardwolf
+from aardwolf.quest.libs import CURRENT_HINTS
 from aardwolf.quest.libs import EVENTS as SUFFIX_EVENTS
 
 if TYPE_CHECKING:
@@ -42,6 +43,7 @@ class FakeApi:
         self.providers: dict[
             str, tuple[Callable[[], Any], list[dict[str, str]] | None, str, Any]
         ] = {}
+        self.hints: dict[str, dict[str, Any] | None] = {}
         self.provider_changes: list[tuple[str, str]] = []
 
     def __call__(self, name: str) -> Callable[..., Any]:
@@ -64,10 +66,13 @@ class FakeApi:
         columns: list[dict[str, str]] | None = None,
         kind: str = "json",
         event: str | None = None,
+        title: str | None = None,
+        hints: dict[str, Any] | None = None,
     ) -> str | None:
         """Record a web.provider.add call; return the topic, or None when refused."""
         if not self.provider_ok:
             return None
+        self.hints[name] = hints
         self.providers[name] = (snapshot, columns, kind, event)
         return f"{owner}.{name}"
 
@@ -340,7 +345,8 @@ def test_web_provider_is_registered(env: Env) -> None:
     """The current quest is a json provider with no event."""
     snapshot, columns, kind, event = env.fake.providers["current"]
     assert (columns, kind, event) == (None, "json", None)
-    assert snapshot()["active"] is False
+    assert snapshot() is None
+    assert env.fake.hints["current"] == CURRENT_HINTS
 
 
 def test_web_snapshot_follows_the_quest(env: Env) -> None:
@@ -353,8 +359,7 @@ def test_web_snapshot_follows_the_quest(env: Env) -> None:
     env.send({"action": "killed"})
     assert env.fake.providers["current"][0]()["killed"] is True
     env.send(COMP)
-    current = env.fake.providers["current"][0]()
-    assert (current["active"], current["complete"]) == (False, True)
+    assert env.fake.providers["current"][0]() is None
 
 
 @pytest.mark.parametrize(
@@ -380,8 +385,27 @@ def test_a_failed_quest_is_reported(env: Env) -> None:
     """A fail makes the quest not active and failed."""
     env.send(START)
     env.send({"action": "fail"})
+    assert env.fake.providers["current"][0]() is None
+
+
+@pytest.mark.parametrize("data", [COMP, {"action": "fail"}, {"action": "timeout"}])
+def test_snapshot_is_none_after_a_quest_ends(env: Env, data: dict[str, Any]) -> None:
+    """A completed, failed or timed out quest gives no snapshot, so clients show empty."""
+    env.send(START)
+    assert env.fake.providers["current"][0]() is not None
+    env.send(data)
+    assert env.fake.providers["current"][0]() is None
+
+
+def test_a_new_quest_after_a_completed_one_gives_a_snapshot(env: Env) -> None:
+    """The snapshot comes back when another quest starts."""
+    env.send(START)
+    env.send(COMP)
+    assert env.fake.providers["current"][0]() is None
+    env.send(START)
     current = env.fake.providers["current"][0]()
-    assert (current["active"], current["failed"], current["complete"]) == (False, True, False)
+    assert current is not None
+    assert current["target"] == "a rat"
 
 
 @pytest.mark.parametrize("data", ["text", None, {"action": "bogus"}, {"action": 5}, {}])
