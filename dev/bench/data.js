@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796038882265,
+  "lastUpdate": 1796054111121,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4179,6 +4179,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000010016847461566484",
             "extra": "mean: 5.781595607494939 usec\nrounds: 179212"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c3c62bae62de0057bbcf955cbe53e0968030c076",
+          "message": "chore: synchronize with pyproject-template c414996 (merges PR #232, addresses #231)\n\nSyncs the following template improvements (f641847...c414996):\n- endavis/pyproject-template#1314, #1317, #1318 (placeholder-free CHANGELOG; doc tests skip root CHANGELOG.md)\n- endavis/pyproject-template#1320 (heredoc hint when a data heredoc body trips a hook block)\n- endavis/pyproject-template#1322, #1331 (CI test durations, job timeouts, JUnit artifacts, run summary, cache logging)\n- endavis/pyproject-template#1324 (load the dangerous-command hook once per test module)\n- endavis/pyproject-template#1328 (implement-issue branch-update procedure, scoped --force rule)\n- endavis/pyproject-template#1332, #1348 (ci-triage skill and doit ci_timings)\n- endavis/pyproject-template#1338 (Dependabot runs Monday 00:01 UTC)\n- endavis/pyproject-template#1345, #1350 (doit test sizes and divides xdist workers; ADR-9032)\n- endavis/pyproject-template#1346 (doit cleanup removes read-only files on Windows)\n- endavis/pyproject-template#1347 (template-sync: minor bumps in sync, majors via Dependabot)\n- endavis/pyproject-template#1349 (coverage job may need jobs besides setup)\n- dev-dependency floor bumps; cyclonedx-bom >=9.0.0 matches the lock from #229\n\nAlso resets CHANGELOG.md to an empty Unreleased section per the\nconsumer note for #1313, and records c414996 as the sync point.\n\nAddresses #231\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sfDPSKXSDeDRHWmsx4\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-30T15:54:26Z",
+          "tree_id": "65aba97887338c484356c46327d3971608c5a38a",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/c3c62bae62de0057bbcf955cbe53e0968030c076"
+        },
+        "date": 1796054110185,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3025964.5415711193,
+            "unit": "iter/sec",
+            "range": "stddev: 4.7670726034664826e-8",
+            "extra": "mean: 330.47313881635483 nsec\nrounds: 195810"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 168034.4260457315,
+            "unit": "iter/sec",
+            "range": "stddev: 8.429964274718234e-7",
+            "extra": "mean: 5.95116145859209 usec\nrounds: 174887"
           }
         ]
       }
