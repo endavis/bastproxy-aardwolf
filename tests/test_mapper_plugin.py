@@ -84,6 +84,8 @@ class FakeApi:
         self.pass_door = False
         self.paths: dict[tuple[str, str], dict[str, Any]] = {}
         self.walk_starts: list[tuple[str, bool, bool]] = []
+        self.extra: dict[str, Callable[..., Any]] = {}
+        self.exits: dict[str, list[dict[str, Any]]] = {}
 
     def _room_list(self, area: str | None = None, **kwargs: object) -> list[dict[str, Any]]:
         return [r for r in self.rooms.values() if area is None or r.get("area") == area]
@@ -152,6 +154,9 @@ class FakeApi:
             f"{MAPPER}:walk.get": lambda: self.walk_state,
             f"{MAPPER}:walk.refusal.set": self._refusal,
             f"{MAPPER}:room.list": self._room_list,
+            f"{MAPPER}:exit.list": lambda uid: self.exits.get(uid, []),
+            f"{MAPPER}:exit.extra.register": self._register_extra_exit,
+            f"{MAPPER}:exit.extra.unregister": lambda owner: self.extra.pop(owner, None),
             f"{MAPPER}:path.get": lambda start, target, **kw: self.paths.get((start, target)),
             f"{MAPPER}:walk.start": self._walk_start,
             "plugins.core.triggers:group.toggle.enable": self.groups.__setitem__,
@@ -170,6 +175,9 @@ class FakeApi:
             ),
         }
         return record if name in table else table[name]
+
+    def _register_extra_exit(self, owner: str, factory: Callable[..., Any]) -> None:
+        self.extra[owner] = factory
 
     def _host_add(self, host_id: str, func: Callable[..., Any]) -> bool:
         if not self.host_accepts:

@@ -43,7 +43,9 @@ from ..libs import (
     EVENT_DISCONNECT,
     EVENT_GMCP_AREA,
     EVENT_GMCP_ROOM,
+    EVENT_MAP_CHANGED,
     EVENT_MOVE_ROOM,
+    EVENT_ROOM_CHANGED,
     EVENT_ROOM_MISMATCH,
     EVENT_WALK_DONE,
     EVENT_WALK_FAILED,
@@ -87,6 +89,7 @@ from ..libs import (
     WEB_ROUTE_ADD,
     WEB_ROUTE_REMOVE,
     Cell,
+    ContinentIndex,
     MushDbError,
     MushMap,
     PortalStep,
@@ -94,8 +97,10 @@ from ..libs import (
     area_arg,
     area_from_gmcp,
     area_link,
+    assumed_exits,
     closed_directions,
     command_chunks,
+    continent_room,
     detail_matches,
     door_direction,
     first_positional,
@@ -206,6 +211,10 @@ class MapperPlugin(BasePlugin):
         self._grid_token = 0
         self._grid_trigger = False
         self._pending_walk: tuple[str, bool] | None = None
+        self._continent = ContinentIndex()
+        self._continent_loaded = False
+        self._refusal_trigger = False
+        self._assumed_token = 0
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -231,6 +240,7 @@ class MapperPlugin(BasePlugin):
         self._mapper_api("room.marker.register")(self.plugin_id, self._room_markers)
         self._mapper_api("exit.preference.register")(self.plugin_id, self._exit_preferred)
         self._mapper_api("terrain.color.register")(self.plugin_id, dict(TERRAIN_COLORS))
+        self._mapper_api("exit.extra.register")(self.plugin_id, self._continent_factory)
         info = self._gmcp(GMCP_ROOM)
         if room_uid(info) is not None:
             self._process_room(info)
@@ -263,6 +273,8 @@ class MapperPlugin(BasePlugin):
         self._mapper_api("room.marker.unregister")(self.plugin_id)
         self._mapper_api("exit.preference.unregister")(self.plugin_id)
         self._mapper_api("terrain.color.unregister")(self.plugin_id)
+        self._mapper_api("exit.extra.unregister")(self.plugin_id)
+        self._continent_reset()
         if self.api("libs.api:api.exists")(WEB_ROUTE_REMOVE):
             self.api(WEB_ROUTE_REMOVE)(self.plugin_id)
 
@@ -378,10 +390,81 @@ class MapperPlugin(BasePlugin):
         self._forget_closed()
         self._exits_seen = False
 
+    # assumed continent exits
+
+    def _continent_reset(self) -> None:
+        """Drop the continent index; the next search reads the map again."""
+        self._continent = ContinentIndex()
+        self._continent_loaded = False
+
+    def _continent_load(self) -> None:
+        """Read the stored continent rooms and their exits into the index, once."""
+        self._continent = ContinentIndex()
+        for room in self._mapper_api("room.list")() or []:
+            found = continent_room(room)
+            if found is not None:
+                exits = self._mapper_api("exit.list")(str(found.uid)) or []
+                self._continent.set_room(found, self._exit_map(exits))
+        self._continent_loaded = True
+
+    @staticmethod
+    def _exit_map(exits: object) -> dict[str, str]:
+        """Return a list of exit dicts as direction to touid."""
+        if not isinstance(exits, list):
+            return {}
+        return {
+            str(e["dir"]): str(e.get("touid", "-1"))
+            for e in exits
+            if isinstance(e, dict) and "dir" in e
+        }
+
+    def _continent_factory(self, request: dict[str, Any]) -> Callable[[str], Any] | None:
+        """Give the path search a provider of assumed exits, from a snapshot taken here."""
+        if not self._continent_loaded:
+            self._continent_load()
+        snapshot = self._continent.snapshot()
+        if not snapshot.grids:
+            return None
+        return lambda uid: assumed_exits(snapshot, uid)
+
+    @RegisterToEvent(event_name=EVENT_ROOM_CHANGED)
+    def _eventcb_room_changed(self) -> None:
+        """A room was stored or updated: keep the index in step, once it is loaded."""
+        uid = self._record().get("uid")
+        if not self._continent_loaded or not isinstance(uid, str):
+            return
+        room = self._mapper_api("room.get")(uid)
+        found = continent_room(room)
+        if found is None:
+            self._continent.discard(uid)
+            return
+        self._continent.set_room(found, self._exit_map((room or {}).get("exits")))
+
+    @RegisterToEvent(event_name=EVENT_MAP_CHANGED)
+    def _eventcb_map_changed(self) -> None:
+        """A batch changed the map: read it again on the next search."""
+        self._continent_reset()
+
+    def _trigger_walk_refused(self) -> None:
+        """The MUD refused a move: an assumed step is blocked, any other step is left alone."""
+        step = self._current_step()
+        if step is not None and step.get("assumed"):
+            self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
+
+    async def _assumed_timeout(self, token: int) -> None:
+        """Report an assumed step the MUD did not answer in time as blocked."""
+        await asyncio.sleep(GRID_MOVE_TIMEOUT)
+        if token != self._assumed_token:
+            return
+        step = self._current_step()
+        if step is not None and step.get("assumed"):
+            self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
+
     @RegisterToEvent(event_name=EVENT_WALK_FAILED)
     def _eventcb_walk_failed(self) -> None:
         """The walk stopped or failed: drop the commands still waiting, put the portal back."""
         self._send_token += 1
+        self._assumed_token += 1
         self._restore_portal()
         self._doors(False)
         record = self._record()
@@ -393,6 +476,7 @@ class MapperPlugin(BasePlugin):
     @RegisterToEvent(event_name=EVENT_WALK_DONE)
     def _eventcb_walk_done(self) -> None:
         """The walk is over: the door lines are no longer read."""
+        self._assumed_token += 1
         self._pending_walk = None
         self._doors(False)
 
@@ -401,6 +485,12 @@ class MapperPlugin(BasePlugin):
         """A step was sent (or sent again): read the door lines, and age the exits line."""
         self._steps_sent += 1
         self._pending_walk = None
+        self._assumed_token += 1
+        step = self._record().get("step")
+        if isinstance(step, dict) and step.get("assumed"):
+            self.api("libs.asynch:task.add")(
+                self._assumed_timeout(self._assumed_token), f"{self.plugin_id}:assumed"
+            )
         self._doors(True)
 
     @RegisterToEvent(event_name=EVENT_ROOM_MISMATCH)
@@ -472,7 +562,12 @@ class MapperPlugin(BasePlugin):
         self._add_trigger("exits_tag", EXITS_REGEX, self._trigger_exits)
 
     def _doors(self, flag: bool) -> None:
-        """Turn the door triggers on or off."""
+        """Turn the door triggers on or off; the refusal trigger is added on first use."""
+        if flag and not self._refusal_trigger:
+            self._add_trigger(
+                "walk_refused", GRID_REFUSAL_REGEX, self._trigger_walk_refused, GROUP_DOORS
+            )
+            self._refusal_trigger = True
         self.api("plugins.core.triggers:group.toggle.enable")(
             f"{self.plugin_id}.{GROUP_DOORS}", flag
         )
@@ -601,6 +696,7 @@ class MapperPlugin(BasePlugin):
         self._pending_portal = None
         self._taken = None
         self._pending_walk = None
+        self._assumed_token += 1
         self._grid_cancel()
 
     def _mud(self, commands: list[str]) -> None:

@@ -170,10 +170,43 @@ mapper's stable fallback colour.
 | `hills` | `#8f9f5f` | `lava` | `#ff4500` |
 | `inside` | `#c8b89a` | `jungle` | `#006400` |
 
+### Assumed continent exits
+
+The plugin registers an assumed-exit factory with the core mapper (`exit.extra.register`) on
+load and removes it on unload. On each search the core calls it, so `path.get`, `goto`, `walkto`,
+`next` and a reroute can cross continent cells the character never visited. Nothing is stored:
+the assumed exits exist only inside the search, and the steps they give carry `assumed`.
+
+- **Formula uids.** A continent area numbers its cells `base + y * width + x`. The plugin derives
+  `base` and `width` from the stored continent rooms of the area (no table): the room with the
+  lowest uid is the reference, the first room on another row gives the width, and every stored
+  room of the area must fit. The stored columns must also be narrower than the width.
+- **Skipped areas.** An area is skipped (no assumed exits, the fallback below still applies) when
+  its rooms are all on one row, a room is off the formula, the width is not a positive whole
+  number, or its uid span overlaps that of another accepted area (both are skipped).
+- **Bounds.** The cells are the bounding box of the stored continent rooms of the area, so no uid
+  outside the known grid is invented. A route that needs a cell outside the box is not found.
+- **Stored rooms.** From a stored room an assumed exit is offered only in a direction whose stored
+  exit leads to `-1` (unexplored), so a stored exit is never duplicated. From a cell that is not
+  stored, `n`, `s`, `e` and `w` are offered to the neighbouring formula uids.
+- **Impassable cells.** A heuristic: an unstored cell in the box next to a stored continent room
+  that has at least one plain `n`, `s`, `e` or `w` exit but none toward that cell is never
+  offered, since Aardwolf lists every exit of a room.
+- **Refusal.** A refusal line (`Alas, you cannot go that way.`) while the current step is an
+  assumed one is reported to the core as `blocked`, so the walk goes around. An assumed step with
+  no arrival within 5 seconds is reported blocked as well. An arrival on another room is blocked
+  and rerouted by the core. The refusal trigger is added on the first step of a walk.
+- **Index.** The continent rooms and their exits are read once, on the first search, and kept in
+  memory. `ev_plugins.client.mapper_room_changed` updates one room, and
+  `ev_plugins.client.mapper_map_changed` (a batch import) drops the index so the next search reads
+  the map again. Removing a room or an area, and adding or removing an exit, raise no event, so
+  the index can be stale until a reload; the core still reads the live map for stored rooms.
+
 ### Walking across unvisited continent cells
 
-When `walkto` or `next` reports `no path` and the character stands on a continent cell, the
-plugin tries a grid fallback. A continent room has map coordinates, and a path the character has
+The assumed exits above let the core search find most of these routes. The grid fallback stays
+for the rest: skipped areas and routes that need cells outside the box. When `walkto` or `next`
+reports `no path` and the character stands on a continent cell, the plugin tries it. A continent room has map coordinates, and a path the character has
 never walked has no stored exits, so the plugin sends plain `n`, `s`, `e` and `w` moves toward a
 stored room that does lead on, then hands over to the core walk.
 
@@ -197,6 +230,9 @@ stored room that does lead on, then hands over to the core walk.
 
 ### Limitations
 
+- The assumed exits depend on the width derived from the stored rooms, so an area with rooms on
+  one row only gets none. The impassable-cell rule is a heuristic, and the water and no-boat
+  refusal lines are unknown (they end as a timeout).
 - The grid fallback is unverified against the live MUD: the refusal line is the one text it
   reads, the water and no-boat refusals are unknown (they end as a timeout), and the y direction
   (south as `y + 1`) is assumed from the core map convention. Arriving on the cell opposite the
@@ -364,8 +400,10 @@ The setting is read each time `cexit` runs, so a change needs no reload.
 | `ev_plugins.client.mapper_room_mismatch` | tell the client about a contradicting room |
 | `ev_libs.net.mud_muddisconnect` | forget the room, the pending areas and waiting commands |
 | `ev_plugins.client.mapper_walk_failed` | drop the commands still waiting after a wait; stop reading door lines; start the grid fallback after a `no path` of `walkto` or `next` |
-| `ev_plugins.client.mapper_walk_step` | start reading door lines; age the exits line |
+| `ev_plugins.client.mapper_walk_step` | start reading door lines; age the exits line; time out an assumed step |
 | `ev_plugins.client.mapper_walk_done` | stop reading door lines |
+| `ev_plugins.client.mapper_room_changed` | update the assumed continent exit index |
+| `ev_plugins.client.mapper_map_changed` | drop the assumed continent exit index |
 | `ev_plugins.core.commands_args_modify` | read, never changed: see which walk command ran, and whether `-n` was given |
 
 ## Changes from the old plugin
