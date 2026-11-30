@@ -75,8 +75,14 @@ provider, so a page updates without polling.
 `current` is json with `active` (true from the start message until the quest is completed or
 fails), `target`, `area`, `room`, `starttime`, `endtime` (the start plus the timer of the start
 message, null when the timer is unknown), `timeleft` (seconds, only while active, never below 0),
-`killed`, `complete` and `failed`. With no quest the text and time fields are null and the flags
-are false. The provider changes on every quest message the plugin handles.
+`killed`, `complete` and `failed`. The snapshot is `null` unless a quest is active, so a client
+shows the empty text after a complete, fail or timeout as well as before any quest. The provider
+changes on every quest message the plugin handles.
+
+The provider registers display hints for socket clients (`CURRENT_HINTS`): the title `Quest`, the
+fields Target, Area, Room and Time left (`target`, `area`, `room`, `endtime`), a countdown on
+`endtime` (epoch seconds), `open_on_change` true and the empty text `No quest`. `timeleft` and the
+flags stay in the snapshot but the hints do not list them, so a client does not show them.
 
 ## From the old plugin
 
