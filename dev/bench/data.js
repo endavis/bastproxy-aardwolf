@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795990048905,
+  "lastUpdate": 1796038882265,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4141,6 +4141,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.432239912419878e-7",
             "extra": "mean: 4.630494251559655 usec\nrounds: 113857"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "2628f90ff66630e39d744a002b2f99200fdeff80",
+          "message": "chore(deps): Bump cyclonedx-bom from 8.0.1 to 9.0.0 (merges PR #229)\n\nBumps [cyclonedx-bom](https://github.com/CycloneDX/cyclonedx-python) from 8.0.1 to 9.0.0.\n- [Release notes](https://github.com/CycloneDX/cyclonedx-python/releases)\n- [Changelog](https://github.com/CycloneDX/cyclonedx-python/blob/main/CHANGELOG.md)\n- [Commits](https://github.com/CycloneDX/cyclonedx-python/compare/v8.0.1...v9.0.0)\n\n---\nupdated-dependencies:\n- dependency-name: cyclonedx-bom\n  dependency-version: 9.0.0\n  dependency-type: direct:production\n  update-type: version-update:semver-major\n...\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+          "timestamp": "2026-11-30T11:40:37Z",
+          "tree_id": "7da25dbf0295558077ab7e7004a096fbb136263a",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/2628f90ff66630e39d744a002b2f99200fdeff80"
+        },
+        "date": 1796038881313,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3097225.989613128,
+            "unit": "iter/sec",
+            "range": "stddev: 5.175173606223555e-8",
+            "extra": "mean: 322.86956242573353 nsec\nrounds: 199641"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 172962.63313602487,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000010016847461566484",
+            "extra": "mean: 5.781595607494939 usec\nrounds: 179212"
           }
         ]
       }
