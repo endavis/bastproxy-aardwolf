@@ -5,7 +5,7 @@ import logging
 import sqlite3
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +39,7 @@ from ..libs import (
     DOOR_LOCKED_KEY_REGEX,
     DOOR_LOCKED_OTHER_REGEX,
     DOOR_WARDS_REGEX,
+    EVENT_ARGS_MODIFY,
     EVENT_DISCONNECT,
     EVENT_GMCP_AREA,
     EVENT_GMCP_ROOM,
@@ -54,7 +55,16 @@ from ..libs import (
     GMCP_LEVEL,
     GMCP_ROOM,
     GMCP_TIER,
+    GRID_CANCEL_COMMANDS,
+    GRID_CANDIDATES,
+    GRID_GOTO_COMMAND,
+    GRID_MAX_RESTARTS,
+    GRID_MOVE_TIMEOUT,
+    GRID_REFUSAL_REGEX,
+    GRID_SLACK,
+    GRID_WATCHED_COMMANDS,
     GROUP_DOORS,
+    GROUP_GRID,
     HELD_WEARLOC,
     IMPORT_BATCH,
     IMPORT_SLICE,
@@ -76,6 +86,7 @@ from ..libs import (
     TERRAIN_COLORS,
     WEB_ROUTE_ADD,
     WEB_ROUTE_REMOVE,
+    Cell,
     MushDbError,
     MushMap,
     PortalStep,
@@ -87,11 +98,18 @@ from ..libs import (
     command_chunks,
     detail_matches,
     door_direction,
+    first_positional,
+    grid_cell,
     is_cexit,
     is_recall_command,
+    manhattan,
     mismatch_lines,
     movement_plan,
+    nearest_cells,
+    next_grid_move,
+    noportals_arg,
     open_command,
+    opposite_cell,
     parse_command,
     portal_marker,
     portal_requirement,
@@ -108,6 +126,7 @@ from ..libs import (
     room_markers,
     room_uid,
     serial_arg,
+    step_cell,
     table_data,
     table_view,
     to_int,
@@ -143,6 +162,26 @@ class _TakenPortal:
     previous: dict[str, int | None]
 
 
+@dataclass
+class _GridWalk:
+    """A grid fallback leg: plain moves on the continent toward a stored connecting room.
+
+    ``goals`` holds the connecting rooms still to try, the one being walked to first. The moves
+    are sent, never stored as exits.
+    """
+
+    target: str
+    area: str
+    portals: bool
+    cell: Cell
+    goals: list[tuple[str, Cell]]
+    refused: set[tuple[Cell, str]] = field(default_factory=set)
+    restarts: int = 0
+    moves: int = 0
+    budget: int = 0
+    sent: str | None = None
+
+
 class MapperPlugin(BasePlugin):
     """Give the core mapper the rooms, areas and walking rules of Aardwolf."""
 
@@ -162,6 +201,10 @@ class MapperPlugin(BasePlugin):
         self._closed: frozenset[str] = frozenset()
         self._closed_at = 0
         self._steps_sent = 0
+        self._grid: _GridWalk | None = None
+        self._grid_token = 0
+        self._grid_trigger = False
+        self._pending_walk: tuple[str, bool] | None = None
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -276,6 +319,7 @@ class MapperPlugin(BasePlugin):
         self._mapper_api("room.current.set")(uid)
         self._current = uid
         self._check_area(info.get("zone"))
+        self._grid_arrived(uid, info)
 
     def _store_room(self, uid: str, info: dict[str, Any]) -> None:
         """Add the room to the mapper, keeping the flags it already has."""
@@ -334,10 +378,16 @@ class MapperPlugin(BasePlugin):
         self._restore_portal()
         self._doors(False)
         self._forget_closed()
+        record = self._record()
+        pending, self._pending_walk = self._pending_walk, None
+        target = record.get("target")
+        if pending is not None and record.get("reason") == "no path" and target:
+            self._grid_begin(str(target), not pending[1])
 
     @RegisterToEvent(event_name=EVENT_WALK_DONE)
     def _eventcb_walk_done(self) -> None:
         """The walk is over: the door lines are no longer read."""
+        self._pending_walk = None
         self._doors(False)
         self._forget_closed()
 
@@ -345,6 +395,7 @@ class MapperPlugin(BasePlugin):
     def _eventcb_walk_step(self) -> None:
         """A step was sent (or sent again): read the door lines, and age the exits line."""
         self._steps_sent += 1
+        self._pending_walk = None
         self._doors(True)
 
     @RegisterToEvent(event_name=EVENT_ROOM_MISMATCH)
@@ -537,6 +588,8 @@ class MapperPlugin(BasePlugin):
         self._portal_token += 1
         self._pending_portal = None
         self._taken = None
+        self._pending_walk = None
+        self._grid_cancel()
 
     def _mud(self, commands: list[str]) -> None:
         """Send commands to the MUD."""
@@ -570,6 +623,235 @@ class MapperPlugin(BasePlugin):
                     return
             if commands:
                 self._mud(commands)
+
+    # continent grid
+
+    @RegisterToEvent(event_name=EVENT_ARGS_MODIFY)
+    def _eventcb_args_modify(self) -> None:
+        """Watch the walk commands of the core mapper; the event is read, never changed.
+
+        A walk command cancels a grid leg. ``walkto`` and ``next`` are remembered, with
+        whether ``-n`` was given, so a ``no path`` from them starts the grid fallback;
+        ``goto`` may get a hint.
+        """
+        record = self._record()
+        command = record.get("command")
+        if record.get("plugin_id") != MAPPER:
+            return
+        if command not in (*GRID_CANCEL_COMMANDS, GRID_GOTO_COMMAND):
+            return
+        args = str(record.get("args") or "")
+        self._pending_walk = None
+        if command in GRID_CANCEL_COMMANDS:
+            self._grid_cancel()
+        if command in GRID_WATCHED_COMMANDS:
+            self._pending_walk = (str(command), noportals_arg(args))
+        elif command == GRID_GOTO_COMMAND:
+            self._goto_hint(first_positional(args))
+
+    def _current_cell(self) -> tuple[Cell, str] | None:
+        """Return the cell and area of the current room when it is a continent cell."""
+        room = self._known_room(self._current)
+        cell = grid_cell(room)
+        if room is None or cell is None or not isinstance(room.get("area"), str):
+            return None
+        return cell, str(room["area"])
+
+    def _goto_hint(self, target: str | None) -> None:
+        """Queue a check that tells the user to use walkto when goto has no path to give."""
+        if not target or target == self._current or self._current_cell() is None:
+            return
+        self._grid_cancel()
+        self.api("libs.asynch:task.add")(
+            self._goto_check(target, self._current, self._grid_token), f"{self.plugin_id}:grid"
+        )
+
+    async def _goto_check(self, target: str, start: str | None, token: int) -> None:
+        """Say so when there is no stored path to target, unless the character moved."""
+        await asyncio.sleep(0)
+        if token != self._grid_token or self._current != start or start is None:
+            return
+        if self._mapper_api("path.get")(start, target) is None:
+            self._client(
+                [f"Mapper: no stored path to {target}; walkto {target} tries grid moves from here"]
+            )
+
+    def _grid_begin(self, target: str, portals: bool) -> None:
+        """Start the grid fallback for a walk that found no path, from a continent cell."""
+        here = self._current_cell()
+        if here is None or target == self._current:
+            return
+        self._grid_cancel()
+        self.api("libs.asynch:task.add")(
+            self._grid_search(target, portals, self._current, self._grid_token),
+            f"{self.plugin_id}:grid",
+        )
+
+    async def _grid_search(self, target: str, portals: bool, start: str | None, token: int) -> None:
+        """Pick the connecting rooms to walk toward, then start the first leg."""
+        here = self._current_cell()
+        if here is None or start is None:
+            return
+        cell, area = here
+        goals: list[tuple[str, Cell]] = []
+        target_room = self._known_room(target)
+        target_cell = grid_cell(target_room)
+        if target_room is not None and target_cell is not None and target_room.get("area") == area:
+            goals.append((target, target_cell))
+        else:
+            rooms: list[dict[str, Any]] = self._mapper_api("room.list")(area=area) or []
+            cells = {str(room.get("uid")): grid_cell(room) for room in rooms}
+            for uid in nearest_cells(rooms, cell, GRID_CANDIDATES):
+                await asyncio.sleep(0)
+                if token != self._grid_token or self._current != start:
+                    return
+                path = self._mapper_api("path.get")(uid, target, portals=portals, recalls=portals)
+                found = cells.get(uid)
+                if path is not None and found is not None:
+                    goals.append((uid, found))
+        if token != self._grid_token or self._current != start:
+            return
+        if not goals:
+            self._client([f"Mapper: no path to {target}, and no stored room near here leads to it"])
+            return
+        self._grid = _GridWalk(target, area, portals, cell, goals)
+        self._grid_trigger_set(True)
+        self._client([f"Mapper: no stored path to {target}; trying grid moves from here"])
+        self._grid_aim()
+        self._grid_next()
+
+    def _grid_trigger_set(self, flag: bool) -> None:
+        """Turn the refusal trigger on for a leg and off after it; it is added on first use."""
+        if not self._grid_trigger:
+            if not flag:
+                return
+            self._add_trigger("grid_refused", GRID_REFUSAL_REGEX, self._trigger_grid, GROUP_GRID)
+            self._grid_trigger = True
+        self.api("plugins.core.triggers:group.toggle.enable")(
+            f"{self.plugin_id}.{GROUP_GRID}", flag
+        )
+
+    def _grid_aim(self) -> None:
+        """Set the move budget for the goal being walked to."""
+        grid = self._grid
+        if grid is None:
+            return
+        grid.moves = 0
+        grid.budget = 2 * manhattan(grid.cell, grid.goals[0][1]) + GRID_SLACK
+
+    def _grid_next(self) -> None:
+        """Send the next move toward the goal, or move on to the next goal, or stop."""
+        grid = self._grid
+        while grid is not None:
+            goal = grid.goals[0][1]
+            if grid.cell == goal:
+                self._grid_handoff()
+                return
+            if grid.moves >= grid.budget:
+                self._grid_stop("the move budget ran out")
+                return
+            direction = next_grid_move(grid.cell, goal, grid.refused)
+            if direction is not None:
+                self._grid_send(grid, direction)
+                return
+            grid.goals.pop(0)
+            if not grid.goals:
+                self._grid_stop("every move toward the connecting rooms was refused")
+                return
+            self._grid_aim()
+
+    def _grid_send(self, grid: _GridWalk, direction: str) -> None:
+        """Send one grid move and start its timeout."""
+        grid.sent = direction
+        grid.moves += 1
+        self._grid_token += 1
+        self._mud([direction])
+        self.api("libs.asynch:task.add")(
+            self._grid_timeout(self._grid_token), f"{self.plugin_id}:grid"
+        )
+
+    async def _grid_timeout(self, token: int) -> None:
+        """Count a move the MUD did not answer in time as refused."""
+        await asyncio.sleep(GRID_MOVE_TIMEOUT)
+        grid = self._grid
+        if token != self._grid_token or grid is None or grid.sent is None:
+            return
+        self._grid_refused()
+
+    def _trigger_grid(self) -> None:
+        """The MUD refused the grid move that was just sent."""
+        grid = self._grid
+        if grid is not None and grid.sent is not None:
+            self._grid_refused()
+
+    def _grid_refused(self) -> None:
+        """Remember the refused move and try another."""
+        grid = self._grid
+        if grid is None or grid.sent is None:
+            return
+        grid.refused.add((grid.cell, grid.sent))
+        grid.sent = None
+        self._grid_token += 1
+        self._grid_next()
+
+    def _grid_arrived(self, uid: str, info: dict[str, Any]) -> None:
+        """Read the room a grid move led to: go on, restart, hand over or stop."""
+        grid = self._grid
+        if grid is None or grid.sent is None:
+            return
+        direction, grid.sent = grid.sent, None
+        self._grid_token += 1
+        stored = room_from_gmcp(info, "", [])
+        cell = grid_cell(stored)
+        if cell is None or stored.get("area") != grid.area:
+            self._grid_handoff()
+            return
+        if cell == opposite_cell(grid.cell, direction):
+            self._grid_stop("grid direction mismatch")
+            return
+        expected = step_cell(grid.cell, direction)
+        grid.cell = cell
+        if uid == grid.goals[0][0] or cell == grid.goals[0][1]:
+            self._grid_handoff()
+            return
+        if cell != expected:
+            grid.restarts += 1
+            if grid.restarts > GRID_MAX_RESTARTS:
+                self._grid_stop("too many unexpected arrivals")
+                return
+            self._grid_aim()
+        self._grid_next()
+
+    def _grid_end(self) -> _GridWalk | None:
+        """Drop the grid leg and stop reading its refusals; return what was running."""
+        grid, self._grid = self._grid, None
+        self._grid_token += 1
+        if grid is not None:
+            self._grid_trigger_set(False)
+        return grid
+
+    def _grid_cancel(self) -> None:
+        """Cancel a grid leg or a search for one, without a word."""
+        self._grid_end()
+
+    def _grid_stop(self, reason: str) -> None:
+        """Stop the grid leg and tell the client why."""
+        grid = self._grid_end()
+        if grid is not None:
+            self._client([f"Mapper: the grid walk to {grid.target} stopped: {reason}"])
+
+    def _grid_handoff(self) -> None:
+        """Hand the walk over to the core mapper from where the character stands."""
+        grid = self._grid_end()
+        if grid is None:
+            return
+        started = self._mapper_api("walk.start")(
+            grid.target, portals=grid.portals, recalls=grid.portals
+        )
+        if started:
+            self._client([f"Mapper: the grid moves are done; walking to {grid.target}"])
+        else:
+            self._client([f"Mapper: could not start the walk to {grid.target}"])
 
     # portal items
 
