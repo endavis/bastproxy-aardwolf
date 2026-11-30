@@ -64,6 +64,14 @@ core `plugins.client.mapper`, so loading it loads them too.
   (asked from the skills plugin by name; without it the character counts as not affected). The
   exits line counts only until the next step is sent, so a late line never causes a wrong `open`.
   The plugin turns on no MUD option: with the tag off, the refusal lines alone handle the doors.
+  The pre-step runs for each step of a `goto` too, which raises no `walk_step`: the `open` is
+  sent only for a step that starts in the room the character is in, so `w, w` from a room showing
+  `(west)` sends `open w` once. The closed exits stay while a walk ends and are forgotten on a
+  disconnect, or on a room change that no exits line came before.
+- **Custom exits first on a tie.** The plugin registers an exit preference with the core mapper:
+  when a plain exit and a custom exit (`cexit`) reach a room at the same cost, the path uses the
+  custom exit, whichever was stored first. A cheaper plain exit still wins. Portals and recalls
+  are not custom exits.
 - **Requirement.** An exit requirement is `{"level": n, "tier": t}`, each key optional. The exit is
   allowed when the character tier, from GMCP `char.base.tier`, is at least `tier` and the level, from
   `char.status.level`, is at least `level`. For an exit from `*` or `**` (a portal or an
@@ -209,6 +217,9 @@ stored room that does lead on, then hands over to the core walk.
 - Doors: a locked door the pre-step had already tried to open costs one retry before the walk
   goes around. The exits tag has to be on in the MUD (option or tag) for the early `open`; the
   plugin does not turn it on. The door lines are unverified against the live MUD.
+- The early `open` assumes the exits line arrives before the room's GMCP move; this is not
+  verified on the live MUD. If it came after, the first step would get no `open` and the closed
+  line would handle the door.
 - A blind character may see the noportal and norecall lines differently; the old MUSHclient plugin
   checked for blindness first, this one does not.
 - If the core mapper is reloaded without this plugin, the callbacks are lost until the plugin is

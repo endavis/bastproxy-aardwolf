@@ -138,6 +138,8 @@ class FakeApi:
             f"{MAPPER}:movement.unregister": lambda owner: None,
             f"{MAPPER}:room.marker.register": self._register_extra("marker"),
             f"{MAPPER}:room.marker.unregister": lambda owner: None,
+            f"{MAPPER}:exit.preference.register": self._register("preference"),
+            f"{MAPPER}:exit.preference.unregister": lambda owner: None,
             f"{MAPPER}:terrain.color.register": self._register_extra("terrain"),
             f"{MAPPER}:terrain.color.unregister": lambda owner: None,
             "libs.api:api.exists": lambda name: (
@@ -302,7 +304,7 @@ def test_after_load_registers(env: Env) -> None:
         "door_locked_other",
         "exits_tag",
     }
-    assert set(env.fake.callbacks) == {"requirement", "movement", "step"}
+    assert set(env.fake.callbacks) == {"requirement", "movement", "step", "preference"}
     assert set(env.fake.map_display) == {"marker", "terrain"}
 
 
@@ -358,7 +360,7 @@ def test_refused_command_does_not_stop_load(
         "door_locked_other",
         "exits_tag",
     }
-    assert set(fake.callbacks) == {"requirement", "movement", "step"}
+    assert set(fake.callbacks) == {"requirement", "movement", "step", "preference"}
     assert fake.routes
 
 
@@ -561,6 +563,7 @@ def test_uninitialize(env: Env) -> None:
     assert env.fake.called(f"{MAPPER}:movement.unregister") == [(PLUGIN_ID,)]
     assert env.fake.called(f"{MAPPER}:room.marker.unregister") == [(PLUGIN_ID,)]
     assert env.fake.called(f"{MAPPER}:terrain.color.unregister") == [(PLUGIN_ID,)]
+    assert env.fake.called(f"{MAPPER}:exit.preference.unregister") == [(PLUGIN_ID,)]
 
 
 CEXIT = "open north;wait(2);north"
@@ -1128,6 +1131,11 @@ def walking(env: Env, step: dict[str, Any]) -> None:
     env.fake.walk_state = {"state": "walking", "steps": [step], "index": 0}
 
 
+def stand(env: Env, uid: str = "1") -> None:
+    """The character is in a room, with its exits line (if any) still to come."""
+    env.plugin._current = uid
+
+
 def exits_line(env: Env, text: str) -> None:
     """The MUD shows an exits tag."""
     env.fake.record = {"matches": {"exits": text}}
@@ -1214,12 +1222,14 @@ def test_noportal_when_not_walking_reports_nothing(env: Env) -> None:
 
 def test_pre_step_opens_a_closed_exit(env: Env) -> None:
     """A fresh exits line with the direction in parentheses gives an open before the move."""
+    stand(env)
     exits_line(env, "(east) west")
     assert pre_step(env, STEP_E) == ["open e"]
 
 
 def test_pre_step_leaves_an_open_exit(env: Env) -> None:
     """A direction not in parentheses, or not listed, gets no open."""
+    stand(env)
     exits_line(env, "(north) east")
     assert pre_step(env, STEP_E) == []
     exits_line(env, "(north)")
@@ -1228,6 +1238,7 @@ def test_pre_step_leaves_an_open_exit(env: Env) -> None:
 
 def test_pre_step_with_pass_door_opens_nothing(env: Env) -> None:
     """A character under pass door walks through, so nothing is opened."""
+    stand(env)
     env.fake.skills_present = True
     env.fake.pass_door = True
     exits_line(env, "(east)")
@@ -1238,6 +1249,7 @@ def test_pre_step_with_pass_door_opens_nothing(env: Env) -> None:
 
 def test_pre_step_without_the_skills_plugin_opens(env: Env) -> None:
     """With no skills plugin the character is taken as not under pass door."""
+    stand(env)
     env.fake.pass_door = True
     exits_line(env, "(east)")
     assert pre_step(env, STEP_E) == ["open e"]
@@ -1245,6 +1257,7 @@ def test_pre_step_without_the_skills_plugin_opens(env: Env) -> None:
 
 def test_pre_step_ignores_a_stale_exits_line(env: Env) -> None:
     """Once a step has been sent since the exits line, the line is not trusted."""
+    stand(env)
     exits_line(env, "(east)")
     env.plugin._eventcb_walk_step()
     assert pre_step(env, STEP_E) == []
@@ -1255,6 +1268,7 @@ def test_pre_step_ignores_a_stale_exits_line(env: Env) -> None:
 @pytest.mark.parametrize("step", [STEP_CUSTOM, STEP_PORTAL])
 def test_pre_step_only_for_plain_directions(env: Env, step: dict[str, Any]) -> None:
     """A custom exit or a portal step is never opened."""
+    stand(env)
     exits_line(env, "(east)")
     assert pre_step(env, step) == []
 
@@ -1268,11 +1282,87 @@ def test_tags_off_refusal_triggers_alone_handle_a_door(env: Env) -> None:
     assert env.fake.mud == []
 
 
-def test_disconnect_and_walk_end_forget_the_closed_set(env: Env) -> None:
-    """The closed exits are dropped when the walk ends or the MUD disconnects."""
-    exits_line(env, "(east)")
-    env.plugin._eventcb_disconnect()
-    assert pre_step(env, STEP_E) == []
+def test_walk_end_keeps_and_disconnect_forgets_the_closed_set(env: Env) -> None:
+    """The current room's closed exits stay when a walk ends, and go with a disconnect."""
+    stand(env)
     exits_line(env, "(east)")
     env.plugin._eventcb_walk_done()
+    assert pre_step(env, STEP_E) == ["open e"]
+    env.plugin._eventcb_walk_failed()
+    assert pre_step(env, STEP_E) == ["open e"]
+    env.plugin._eventcb_disconnect()
+    stand(env)
     assert pre_step(env, STEP_E) == []
+
+
+def test_pre_step_from_another_room_opens_nothing(env: Env) -> None:
+    """A step that starts in a room other than the current one gets no open."""
+    stand(env, "2")
+    exits_line(env, "(east)")
+    assert pre_step(env, STEP_E) == []
+
+
+def test_goto_asks_each_step_and_opens_only_the_first(env: Env) -> None:
+    """Without a walk_step, w, w from a room showing (west) sends open w once."""
+    stand(env)
+    exits_line(env, "(west)")
+    first = {"fromuid": "1", "dir": "w"}
+    second = {"fromuid": "2", "dir": "w"}
+    assert [pre_step(env, first), pre_step(env, second)] == [["open w"], []]
+
+
+def test_goto_through_pass_door_opens_nothing(env: Env) -> None:
+    """Under pass door neither step of a goto is opened."""
+    env.fake.skills_present = True
+    env.fake.pass_door = True
+    stand(env)
+    exits_line(env, "(west)")
+    first = {"fromuid": "1", "dir": "w"}
+    second = {"fromuid": "2", "dir": "w"}
+    assert [pre_step(env, first), pre_step(env, second)] == [[], []]
+
+
+def test_step_asked_during_the_room_change_sees_the_new_room(env: Env) -> None:
+    """Core runs the pre-step inside room.current.set; the plugin's room is already new."""
+    seen: list[list[str]] = []
+    set_current = env.fake._set_current
+
+    def set_and_ask(uid: str) -> None:
+        set_current(uid)
+        seen.append(pre_step(env, {"fromuid": uid, "dir": "e"}))
+
+    env.fake._set_current = set_and_ask  # type: ignore[method-assign]
+    exits_line(env, "(east)")
+    env.move(ROOM_A)
+    assert seen == [["open e"]]
+
+
+def test_room_change_without_an_exits_line_forgets_the_closed_set(env: Env) -> None:
+    """A closed set belongs to the room whose exits line came; a room with no line has none."""
+    exits_line(env, "(east)")
+    env.move(ROOM_A)
+    env.move(ROOM_B)
+    assert pre_step(env, {"fromuid": "1235", "dir": "e"}) == []
+
+
+def test_room_change_with_an_exits_line_keeps_the_closed_set(env: Env) -> None:
+    """An exits line before the room change is kept for that room."""
+    exits_line(env, "(east)")
+    env.move(ROOM_A)
+    assert pre_step(env, {"fromuid": "1234", "dir": "e"}) == ["open e"]
+
+
+@pytest.mark.parametrize(
+    ("exit_dict", "expected"),
+    [
+        ({"fromuid": "1", "dir": "open door;jump"}, True),
+        ({"fromuid": "1", "dir": "e"}, False),
+        ({"fromuid": "*", "dir": "recall"}, False),
+        ({"fromuid": "**", "dir": "eqportal:7"}, False),
+    ],
+)
+def test_preference_callback_prefers_only_a_cexit(
+    env: Env, exit_dict: dict[str, Any], expected: bool
+) -> None:
+    """Only a custom exit wins a tie of equal cost."""
+    assert env.fake.callbacks["preference"](exit_dict) is expected

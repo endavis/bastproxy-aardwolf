@@ -28,7 +28,9 @@ def graph_from(fake: FakeMapper) -> "MapGraph":
     return graph
 
 
-def find(mapper: Env, start: str, target: str) -> list[dict[str, Any]] | None:
+def find(
+    mapper: Env, start: str, target: str, *, prefer: bool = False
+) -> list[dict[str, Any]] | None:
     """Return the dict steps of the cheapest path, using the adapter's requirement check."""
     from bastproxy.plugins.client.mapper.libs._graph import Exit, find_path
 
@@ -37,7 +39,17 @@ def find(mapper: Env, start: str, target: str) -> list[dict[str, Any]] | None:
             return True
         return mapper.plugin._requirement(exit_.requirement, exit_.to_dict())
 
-    result = find_path(graph_from(mapper.fake), start, target, max_depth=50, allowed=allowed)
+    def preferred(exit_: Exit) -> bool:
+        return bool(mapper.plugin._exit_preferred(exit_.to_dict()))
+
+    result = find_path(
+        graph_from(mapper.fake),
+        start,
+        target,
+        max_depth=50,
+        allowed=allowed,
+        preferred=preferred if prefer else None,
+    )
     return None if result is None else [step.to_dict() for step in result.steps]
 
 
@@ -150,3 +162,36 @@ def test_blocked_room_walks_out_first(world: Env) -> None:
     assert steps[0]["dir"] == "w"
     del world.fake.exits[("5", "w")]
     assert find(world, "5", "4") is None
+
+
+def add_tie(world: Env, cexit_first: bool, cexit_cost: int = 1, plain_cost: int = 1) -> None:
+    """Rooms 1 and 5 joined by a plain exit and a cexit, stored in the given order."""
+    pair = [("e", plain_cost), ("open door;jump", cexit_cost)]
+    for direction, cost in pair[::-1] if cexit_first else pair:
+        world.fake.exit_add("1", direction, "5", cost)
+
+
+def test_tie_goes_to_the_cexit_whichever_is_stored_first(world: Env) -> None:
+    """At equal cost the cexit wins when preferred, plain stored first or not."""
+    for cexit_first in (False, True):
+        world.fake.exits.clear()
+        add_tie(world, cexit_first)
+        steps = find(world, "1", "5", prefer=True)
+        assert steps is not None
+        assert [s["dir"] for s in steps] == ["open door;jump"]
+
+
+def test_tie_without_the_preference_keeps_the_stored_order(world: Env) -> None:
+    """Without the preference the plain exit stored first wins."""
+    add_tie(world, cexit_first=False)
+    steps = find(world, "1", "5")
+    assert steps is not None
+    assert [s["dir"] for s in steps] == ["e"]
+
+
+def test_cheaper_plain_exit_beats_a_costlier_cexit(world: Env) -> None:
+    """The preference only breaks ties of cost."""
+    add_tie(world, cexit_first=True, cexit_cost=3, plain_cost=1)
+    steps = find(world, "1", "5", prefer=True)
+    assert steps is not None
+    assert [s["dir"] for s in steps] == ["e"]
