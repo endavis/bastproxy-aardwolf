@@ -388,6 +388,7 @@ def test_is_cexit() -> None:
     assert not is_cexit({"fromuid": "1", "dir": "n"})
     assert not is_cexit({"fromuid": "*", "dir": "enter"})
     assert not is_cexit({"fromuid": "**", "dir": "recall"})
+    assert not is_cexit({"fromuid": "**", "dir": "eqportal:7"})
 
 
 def test_is_recall_command() -> None:

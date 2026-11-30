@@ -201,6 +201,7 @@ class MapperPlugin(BasePlugin):
         self._closed: frozenset[str] = frozenset()
         self._closed_at = 0
         self._steps_sent = 0
+        self._exits_seen = False
         self._grid: _GridWalk | None = None
         self._grid_token = 0
         self._grid_trigger = False
@@ -228,6 +229,7 @@ class MapperPlugin(BasePlugin):
         self._mapper_api("requirement.register")(self.plugin_id, self._requirement)
         self._mapper_api("movement.register")(self.plugin_id, self._movement)
         self._mapper_api("room.marker.register")(self.plugin_id, self._room_markers)
+        self._mapper_api("exit.preference.register")(self.plugin_id, self._exit_preferred)
         self._mapper_api("terrain.color.register")(self.plugin_id, dict(TERRAIN_COLORS))
         info = self._gmcp(GMCP_ROOM)
         if room_uid(info) is not None:
@@ -259,6 +261,7 @@ class MapperPlugin(BasePlugin):
         self._mapper_api("requirement.unregister")(self.plugin_id)
         self._mapper_api("movement.unregister")(self.plugin_id)
         self._mapper_api("room.marker.unregister")(self.plugin_id)
+        self._mapper_api("exit.preference.unregister")(self.plugin_id)
         self._mapper_api("terrain.color.unregister")(self.plugin_id)
         if self.api("libs.api:api.exists")(WEB_ROUTE_REMOVE):
             self.api(WEB_ROUTE_REMOVE)(self.plugin_id)
@@ -316,8 +319,11 @@ class MapperPlugin(BasePlugin):
         self._finish_cexit(uid)
         self._finish_portal(uid)
         self._restore_portal()
-        self._mapper_api("room.current.set")(uid)
+        if not self._exits_seen:
+            self._forget_closed()
+        self._exits_seen = False
         self._current = uid
+        self._mapper_api("room.current.set")(uid)
         self._check_area(info.get("zone"))
         self._grid_arrived(uid, info)
 
@@ -370,6 +376,7 @@ class MapperPlugin(BasePlugin):
         self._requested_areas.clear()
         self._cancel_walk()
         self._forget_closed()
+        self._exits_seen = False
 
     @RegisterToEvent(event_name=EVENT_WALK_FAILED)
     def _eventcb_walk_failed(self) -> None:
@@ -377,7 +384,6 @@ class MapperPlugin(BasePlugin):
         self._send_token += 1
         self._restore_portal()
         self._doors(False)
-        self._forget_closed()
         record = self._record()
         pending, self._pending_walk = self._pending_walk, None
         target = record.get("target")
@@ -389,7 +395,6 @@ class MapperPlugin(BasePlugin):
         """The walk is over: the door lines are no longer read."""
         self._pending_walk = None
         self._doors(False)
-        self._forget_closed()
 
     @RegisterToEvent(event_name=EVENT_WALK_STEP)
     def _eventcb_walk_step(self) -> None:
@@ -501,6 +506,7 @@ class MapperPlugin(BasePlugin):
         """Keep the closed exits of an exits line, and the count of steps sent when it came."""
         self._closed = closed_directions(self._record().get("matches", {}).get("exits"))
         self._closed_at = self._steps_sent
+        self._exits_seen = True
 
     def _trigger_door_closed(self) -> None:
         """A door stopped the step: have it opened and the step sent again, if it can be."""
@@ -524,6 +530,8 @@ class MapperPlugin(BasePlugin):
         """Open the door of a step before the move, when the fresh exits line shows it closed."""
         direction = door_direction(step)
         if direction is None or self._closed_at != self._steps_sent:
+            return []
+        if step.get("fromuid") != self._current:
             return []
         if direction not in self._closed or self._pass_door():
             return []
@@ -554,6 +562,10 @@ class MapperPlugin(BasePlugin):
     def _room_markers(self, room: dict[str, Any]) -> list[str]:
         """Return the markers the core mapper draws in a room's box."""
         return room_markers(room)
+
+    def _exit_preferred(self, exit_dict: dict[str, Any]) -> bool:
+        """Say whether an exit wins a tie of equal cost: a custom exit does."""
+        return is_cexit(exit_dict)
 
     def _movement(self, steps: list[dict[str, Any]]) -> list[str]:
         """Turn walk steps into commands; the commands after a wait are sent later."""
