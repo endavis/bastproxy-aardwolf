@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796067051174,
+  "lastUpdate": 1796071009854,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4293,6 +4293,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000030244703632563746",
             "extra": "mean: 3.701320967317144 usec\nrounds: 150830"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "93153af5a38cd799763c974ef9e4981d3557a691",
+          "message": "feat: supply assumed continent grid exits to the core path search (merges PR #236, addresses #235)\n\nRegister a continent provider with exit.extra.register on load and\nunregister it on unload. The provider derives each continent area's\nwidth, base and bounds from the stored rooms, skips areas that do not\nfit uid = base + y * width + x, and returns assumed n/s/e/w exits whose\ntouid is the neighbour's formula uid. Nothing assumed is stored. A\nrefused or unanswered assumed step is reported blocked so core reroutes.\nThe #230 grid walk stays for areas the provider skips. Bump the\nbastproxy pin to include PR #906. Document the provider in\ndocs/plugins/mapper.md.\n\nAddresses #235\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-30T20:36:07Z",
+          "tree_id": "d50e22a2438740cb3addaee811312fdbdc30112c",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/93153af5a38cd799763c974ef9e4981d3557a691"
+        },
+        "date": 1796071008892,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3126190.3428328363,
+            "unit": "iter/sec",
+            "range": "stddev: 4.230799450181861e-8",
+            "extra": "mean: 319.87815530574426 nsec\nrounds: 194213"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 165342.80279013922,
+            "unit": "iter/sec",
+            "range": "stddev: 8.891915605958766e-7",
+            "extra": "mean: 6.048040695604069 usec\nrounds: 171763"
           }
         ]
       }
