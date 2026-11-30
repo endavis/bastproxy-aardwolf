@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796054111121,
+  "lastUpdate": 1796063001111,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4217,6 +4217,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 8.429964274718234e-7",
             "extra": "mean: 5.95116145859209 usec\nrounds: 174887"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "74ed1c5a7c08544104892f343920f5d71d458eaf",
+          "message": "feat: walk continent grids by coordinates when core finds no path (merges PR #233, addresses #230)\n\nWhen core's walkto or next fails with \"no path\" from a continent cell,\nsend plain grid moves one at a time toward a nearby stored connecting\nroom, checking each arrival's coordinates, then hand over to core's\nwalk.start. goto from a continent cell with no path now suggests walkto.\nGrid moves are sent, never stored as exits. Refused moves try the other\naxis, then the next candidate, then stop with a reason.\n\nAddresses #230\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-30T18:21:51Z",
+          "tree_id": "b923c1ad5e92cab4d4f646cf7a55e2df58d2089f",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/74ed1c5a7c08544104892f343920f5d71d458eaf"
+        },
+        "date": 1796063000140,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3838344.0037232796,
+            "unit": "iter/sec",
+            "range": "stddev: 3.1853698410409894e-8",
+            "extra": "mean: 260.5290195537392 nsec\nrounds: 197746"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 218472.0883563759,
+            "unit": "iter/sec",
+            "range": "stddev: 4.3588060449309047e-7",
+            "extra": "mean: 4.577243745520392 usec\nrounds: 114117"
           }
         ]
       }
