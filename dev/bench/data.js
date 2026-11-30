@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796071009854,
+  "lastUpdate": 1796073052316,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4331,6 +4331,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 8.891915605958766e-7",
             "extra": "mean: 6.048040695604069 usec\nrounds: 171763"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "42a5f2ee963bbcb8cf293c71e37f3c4e6bc550f8",
+          "message": "feat: give the quest web provider display hints (merges PR #238, addresses #237)\n\n* feat: give the quest web provider display hints\n\nThe current-quest web provider now registers with the core hints\n(title, fields, countdown on the epoch end time, open_on_change, empty)\nso a webclient window can show the quest without raw field names. The\nprovider returns None unless a quest is active, so the empty text shows\nbefore a quest and after it completes, fails or times out. quest_current\nis unchanged. Bumps the bastproxy pin to include core PR #908.\n\nThree plugin tests that asserted the old web snapshot now assert None;\nnew tests cover the hints and the end-of-quest snapshots.\n\nAddresses #237\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: import core inside the quest hints test\n\nThe quest libs test imported read_hints from core at module level.\nImporting bastproxy raises unless BASTPROXY_HOME is set, so collection\nfailed in CI and broke later imports of the package. The test now sets\nBASTPROXY_HOME to tmp_path and imports inside the test, as the other\nplugin tests do.\n\nAddresses #237\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-30T21:10:08Z",
+          "tree_id": "68a8dadde33efb0326fcc7f4511b7179273a04d7",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/42a5f2ee963bbcb8cf293c71e37f3c4e6bc550f8"
+        },
+        "date": 1796073051440,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3797028.0868273815,
+            "unit": "iter/sec",
+            "range": "stddev: 3.2409130610969356e-8",
+            "extra": "mean: 263.36386698565434 nsec\nrounds: 195046"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 219091.76423639266,
+            "unit": "iter/sec",
+            "range": "stddev: 4.859090319050687e-7",
+            "extra": "mean: 4.564297537542459 usec\nrounds: 112448"
           }
         ]
       }
