@@ -1,9 +1,10 @@
 """Tests for the pure helpers of the quest plugin."""
 
 import copy
+from pathlib import Path
 from typing import Any
 
-from bastproxy.plugins.core.web.libs._store import read_hints
+import pytest
 
 from aardwolf.quest.libs import (
     ACTION_EVENTS,
@@ -140,8 +141,14 @@ def test_quest_current_without_a_timer() -> None:
     assert current["timeleft"] is None
 
 
-def test_current_hints_pass_the_core_check_unchanged() -> None:
+def test_current_hints_pass_the_core_check_unchanged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Core accepts the hints as they are."""
+    # importing bastproxy raises unless BASTPROXY_HOME is an existing directory
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    from bastproxy.plugins.core.web.libs._store import read_hints
+
     assert read_hints(CURRENT_HINTS) == CURRENT_HINTS
 
 
