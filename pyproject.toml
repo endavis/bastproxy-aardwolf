@@ -341,6 +341,7 @@ pytest_add_cli_args_test_selection = [
     "tests/test_level_plugin.py",
     "tests/test_libs_own_plugin_id.py",
     "tests/test_mapper_commands.py",
+    "tests/test_mapper_continent.py",
     "tests/test_mapper_grid.py",
     "tests/test_mapper_libs.py",
     "tests/test_mapper_mush.py",
