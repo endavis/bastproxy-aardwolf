@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796063001111,
+  "lastUpdate": 1796067051174,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4255,6 +4255,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.3588060449309047e-7",
             "extra": "mean: 4.577243745520392 usec\nrounds: 114117"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "166287188123c11b55a52dc9b90eee0cd4aee50f",
+          "message": "feat: prefer cexits on a tie and open only the current room's door (merges PR #234)\n\nfeat: prefer custom exits on a tie and open a goto door in the current room\n\nThe mapper plugin registers exit.preference.register with a callback\nthat marks custom exits (is_cexit) as preferred, so on an equal cost\nthe path search takes the cexit over a plain exit to the same room.\nThe callback is unregistered on unload.\n\nThe pre-step callback now opens a closed door only for a step that\nleaves the room the character stands in, since goto asks it for every\nstep. The plugin sets its current room before room.current.set so a\nwalk step sees the arriving room. A walk ending no longer drops the\ncurrent room's closed set; a room change with no exits line since the\nlast one does. The exits line arriving before the room's GMCP move is\nunverified on the MUD and noted under Limitations.\n\ntest_disconnect_and_walk_end_forget_the_closed_set is replaced by a\ntest that a walk end keeps the closed set and a disconnect forgets it.\nThe expected callback sets in the load and unload tests grow by\npreference; nothing was removed. The bastproxy pin in uv.lock moves to\ncore 8059f0f0.\n\nAddresses endavis/bastproxy#896\nAddresses endavis/bastproxy#895\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-11-30T19:30:11Z",
+          "tree_id": "6556190d44f0ae39e040e02ae244f460b91464f3",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/166287188123c11b55a52dc9b90eee0cd4aee50f"
+        },
+        "date": 1796067050841,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5657821.748754993,
+            "unit": "iter/sec",
+            "range": "stddev: 4.497664457864543e-8",
+            "extra": "mean: 176.74646611481714 nsec\nrounds: 59436"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 270173.8133034265,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000030244703632563746",
+            "extra": "mean: 3.701320967317144 usec\nrounds: 150830"
           }
         ]
       }
