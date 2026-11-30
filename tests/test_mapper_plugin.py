@@ -82,6 +82,15 @@ class FakeApi:
         self.groups: dict[str, bool] = {}
         self.skills_present = False
         self.pass_door = False
+        self.paths: dict[tuple[str, str], dict[str, Any]] = {}
+        self.walk_starts: list[tuple[str, bool, bool]] = []
+
+    def _room_list(self, area: str | None = None, **kwargs: object) -> list[dict[str, Any]]:
+        return [r for r in self.rooms.values() if area is None or r.get("area") == area]
+
+    def _walk_start(self, target: str, portals: bool = True, recalls: bool = True) -> bool:
+        self.walk_starts.append((target, portals, recalls))
+        return True
 
     def _refusal(self, kind: str, command: str = "") -> bool:
         self.refusals.append((kind, command))
@@ -140,6 +149,9 @@ class FakeApi:
             f"{MAPPER}:walk.step.unregister": lambda owner: self.callbacks.pop("step", None),
             f"{MAPPER}:walk.get": lambda: self.walk_state,
             f"{MAPPER}:walk.refusal.set": self._refusal,
+            f"{MAPPER}:room.list": self._room_list,
+            f"{MAPPER}:path.get": lambda start, target, **kw: self.paths.get((start, target)),
+            f"{MAPPER}:walk.start": self._walk_start,
             "plugins.core.triggers:group.toggle.enable": self.groups.__setitem__,
             SKILLS_AFFECTED: lambda name: self.pass_door and name == "pass door",
             **self.eq.table(),

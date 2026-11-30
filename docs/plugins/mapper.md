@@ -162,7 +162,37 @@ mapper's stable fallback colour.
 | `hills` | `#8f9f5f` | `lava` | `#ff4500` |
 | `inside` | `#c8b89a` | `jungle` | `#006400` |
 
+### Walking across unvisited continent cells
+
+When `walkto` or `next` reports `no path` and the character stands on a continent cell, the
+plugin tries a grid fallback. A continent room has map coordinates, and a path the character has
+never walked has no stored exits, so the plugin sends plain `n`, `s`, `e` and `w` moves toward a
+stored room that does lead on, then hands over to the core walk.
+
+- The target is the stored room with a cell that is nearest by grid distance, among at most 5
+  candidates, that has a stored path to the target (`path.get`, from that room). A target that is
+  itself a room of the same continent is the only candidate and needs no search.
+- Each move goes toward the goal cell, x before y. A refused move (the line `Alas, you cannot go
+  that way.`, or no new room within 5 seconds) is remembered for that cell, so the other axis is
+  tried, then the next candidate, then the leg stops and says why.
+- An arrival off the expected cell restarts toward the same goal from there, up to 5 times. Each
+  goal has a move budget of twice its distance plus 10. A room that is not a cell of this
+  continent hands the walk over from there. At the goal cell the plugin calls `walk.start`, with
+  portals and recalls off when `-n` was given.
+- The moves are sent and never stored as exits. A new `walkto`, `next`, `goto`, `resume` or `stop`,
+  a disconnect or an unload cancels the leg.
+- `goto` has no event on `no path`; from a continent cell with no stored path, the plugin adds a
+  line telling you to use `walkto`.
+- Only `walkto` and `next` start the fallback, not another caller of `walk.start`, `resume` or
+  the hand-over itself. The plugin reads the command's arguments through
+  `commands_args_modify` without changing them.
+
 ### Limitations
+
+- The grid fallback is unverified against the live MUD: the refusal line is the one text it
+  reads, the water and no-boat refusals are unknown (they end as a timeout), and the y direction
+  (south as `y + 1`) is assumed from the core map convention. Arriving on the cell opposite the
+  expected one stops the leg with `grid direction mismatch`.
 
 - Portal items: the wear slots (`portal` and `hold`), that `enter` alone takes the worn portal, and the lines
   Aardwolf prints when it refuses a portal are still to be confirmed against the live MUD. Only the
@@ -322,9 +352,10 @@ The setting is read each time `cexit` runs, so a change needs no reload.
 | `ev_libs.net.mud_gmcp_room.area` | store the area the MUD sent |
 | `ev_plugins.client.mapper_room_mismatch` | tell the client about a contradicting room |
 | `ev_libs.net.mud_muddisconnect` | forget the room, the pending areas and waiting commands |
-| `ev_plugins.client.mapper_walk_failed` | drop the commands still waiting after a wait; stop reading door lines |
+| `ev_plugins.client.mapper_walk_failed` | drop the commands still waiting after a wait; stop reading door lines; start the grid fallback after a `no path` of `walkto` or `next` |
 | `ev_plugins.client.mapper_walk_step` | start reading door lines; age the exits line |
 | `ev_plugins.client.mapper_walk_done` | stop reading door lines |
+| `ev_plugins.core.commands_args_modify` | read, never changed: see which walk command ran, and whether `-n` was given |
 
 ## Changes from the old plugin
 
