@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796073052316,
+  "lastUpdate": 1796202958109,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4369,6 +4369,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.859090319050687e-7",
             "extra": "mean: 4.564297537542459 usec\nrounds: 112448"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a21f868b529f61150ae5b9810e9eec005b2b3797",
+          "message": "feat: send the quest window as a structured view (merges PR #241, addresses #240)\n\nThe quest provider now registers as a view provider and builds its\nsnapshot with core's ViewBuilder: target, area, room and the time left\nas a countdown span, with Aardwolf colours. No active quest still gives\nNone, so the window shows the empty text and auto-hides. The hints keep\ntitle, open_on_change and empty; fields and countdown are dropped.\n\nBumps the locked bastproxy to 06a06fc2, which adds views and the\ncountdown span.\n\nAddresses #240\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-02T09:15:16Z",
+          "tree_id": "9370df5590010da0bdd26a8033c07108087c5ca7",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/a21f868b529f61150ae5b9810e9eec005b2b3797"
+        },
+        "date": 1796202957427,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5012226.703793033,
+            "unit": "iter/sec",
+            "range": "stddev: 1.9806876984465628e-8",
+            "extra": "mean: 199.51212486922108 nsec\nrounds: 52615"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 270002.66788210435,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000012101112020366374",
+            "extra": "mean: 3.7036671076029744 usec\nrounds: 142878"
           }
         ]
       }
