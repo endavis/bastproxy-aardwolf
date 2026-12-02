@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796243266080,
+  "lastUpdate": 1796244397855,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4597,6 +4597,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000013833606875083337",
             "extra": "mean: 6.036561319161072 usec\nrounds: 176992"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "dc4136445d08f641255ba1109fedf311c103f65a",
+          "message": "feat: show the campaign window as a structured view (merges PR #254, addresses #252)\n\naardwolf.cp.summary is now a view provider: on a campaign it shows the\nmobs-left header, a mob table with dead mobs dimmed, and a footer with an\nauto-format countdown to the campaign end and the level; off a campaign it\nstays visible with a line saying whether a campaign can be taken. The\nmobsleft table provider is unchanged. The limit lines and level gain now\nraise a summary change.\n\nAddresses #252\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-02T20:45:35Z",
+          "tree_id": "bfe9fc172db003b8a951ddb1c567447748df8246",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/dc4136445d08f641255ba1109fedf311c103f65a"
+        },
+        "date": 1796244395728,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2929104.450473108,
+            "unit": "iter/sec",
+            "range": "stddev: 6.173620118778417e-8",
+            "extra": "mean: 341.4012770485123 nsec\nrounds: 191976"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 170135.65093207516,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000012038530941780081",
+            "extra": "mean: 5.8776628797173105 usec\nrounds: 178859"
           }
         ]
       }
