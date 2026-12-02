@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796220908682,
+  "lastUpdate": 1796224999250,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4521,6 +4521,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 8.656836849839331e-7",
             "extra": "mean: 5.749585145585802 usec\nrounds: 183151"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d194050b9c4dea3c3b6205f2be537c17c6137c31",
+          "message": "feat: quest warning event and the between-quest states in the quest window (merges PR #250, addresses #247, #249)\n\n* feat: raise a quest warning event when the quest is about to run out of time\n\nThe quest plugin now handles the comm.quest warning message\n({\"action\": \"warning\", \"time\": 5}, see\nhttps://www.aardwolf.com/wiki/index.php/Clients/GMCP). It raises\nev_plugins.aardwolf.quest_warning with the message's action and time, and\nrefreshes the saved quest's end time to now plus the minutes left, as the\nstatus sync does. With no active saved quest it raises the event and\nchanges nothing else.\n\nAddresses #247. Lands in the same pull request as #249.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: show the wait for the next quest and when a quest is available in the quest window\n\nThe quest window now stays visible between quests, as the old bastmush quest\nminiwindow did. After comp, fail, timeout or a status reply with wait, it shows\n\"Next quest:\" with a countdown to the time the next quest can be taken. After\nready or a status reply of ready, it shows \"You can quest again!\" in black on\nred. Starting a quest replaces either state, and the snapshot is only empty\nwhen nothing is known. Message meanings are from\nhttps://www.aardwolf.com/wiki/index.php/Clients/GMCP (comm.quest).\n\nThe state is saved in the quest state under between and nextquest, so it\nsurvives a proxy restart, and neither key appears in any event payload. A ready\nmessage that arrives while a stale quest is still saved ends it as\noutcome_unknown, as the status sync already does.\n\nExisting tests that asserted an empty snapshot after a quest ended now assert\nthe waiting or available view.\n\nAddresses #249.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-02T15:22:36Z",
+          "tree_id": "13a193c30f021525741809e1374651af1c52fc5b",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/d194050b9c4dea3c3b6205f2be537c17c6137c31"
+        },
+        "date": 1796224998531,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3049927.2296420415,
+            "unit": "iter/sec",
+            "range": "stddev: 4.741277119927765e-8",
+            "extra": "mean: 327.8766753124684 nsec\nrounds: 200000"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 172480.16898375086,
+            "unit": "iter/sec",
+            "range": "stddev: 9.629928675607572e-7",
+            "extra": "mean: 5.7977679746719675 usec\nrounds: 180963"
           }
         ]
       }
