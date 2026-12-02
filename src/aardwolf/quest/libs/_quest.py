@@ -86,6 +86,12 @@ EVENTS: dict[str, dict[str, Any]] = {
             "action": "the GMCP action, status",
             "status": "the status of the quest, as the MUD reports it",
             "wait": "the minutes until the next quest can be taken, from the status message",
+            "targ": "the name of the quest target mob, as in the status message",
+            "room": "the name of the room of the quest target, as in the status message",
+            "area": "the name of the area of the quest target, as in the status message",
+            "time": "a time value the MUD sends in the status message during a quest",
+            "timer": "the minutes remaining on the quest, from the status message",
+            "target": "killed when the quest target is dead, from the status message",
         },
     },
     "reset": {
