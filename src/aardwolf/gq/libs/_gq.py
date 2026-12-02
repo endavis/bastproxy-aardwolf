@@ -1,7 +1,7 @@
 """Constants, regexes and state helpers of the gq plugin. No bastproxy imports."""
 
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol
 
 from aardwolf._libs import aardu
 
@@ -40,6 +40,12 @@ PROVIDER_MOBSLEFT = "mobsleft"
 PROVIDER_SUMMARY = "summary"
 PROVIDER_MOBSLEFT_TITLE = "GQ Mobs Left"
 PROVIDER_SUMMARY_TITLE = "Global Quest"
+# display hints for socket clients; the window opens when a gquest is declared and hides after
+SUMMARY_HINTS: dict[str, Any] = {
+    "title": PROVIDER_SUMMARY_TITLE,
+    "open_on_change": True,
+    "empty": "No global quest",
+}
 # the columns of the mobsleft web provider; a row has one cell per column, in this order
 MOBSLEFT_PROVIDER_COLUMNS: list[dict[str, str]] = [
     {"name": "name", "label": "Mob", "type": "text"},
@@ -348,3 +354,84 @@ def gq_summary(
         "extended": bool(state.get("extended")),
         "mobsleft": sum(int(mob.get("num", 1)) for mob in mobsleft),
     }
+
+
+class _ViewBuilder(Protocol):
+    """The part of the core ViewBuilder the gquest view uses."""
+
+    def text(self, *lines: str) -> dict[str, Any]:
+        """A text node."""
+        ...
+
+    def column(self, _id: str, _header: str, _align: str | None = None) -> dict[str, Any]:
+        """A table column."""
+        ...
+
+    def row(self, *cells: str) -> dict[str, Any]:
+        """A table row."""
+        ...
+
+    def table(self, columns: list[dict[str, Any]], rows: list[dict[str, Any]]) -> dict[str, Any]:
+        """A table node."""
+        ...
+
+    def view(self, *body: Mapping[str, Any]) -> dict[str, Any]:
+        """The root of a view."""
+        ...
+
+
+def _escape(value: object) -> str:
+    """Return MUD text with its ``@`` doubled so it cannot add colour codes."""
+    return str(value).replace("@", "@@")
+
+
+def _levels(levels: tuple[Any, Any] | None) -> str:
+    """Return ``, levels 10 to 60`` for a known range, else an empty string."""
+    if levels is None or levels[0] is None or levels[1] is None:
+        return ""
+    return f", levels {_escape(levels[0])} to {_escape(levels[1])}"
+
+
+def build_gq_view(
+    builder: _ViewBuilder,
+    *,
+    declared: Mapping[int, tuple[Any, Any] | None],
+    joined: int,
+    started: bool,
+    extended: bool,
+    mobsleft: Iterable[Mapping[str, Any]],
+) -> dict[str, Any] | None:
+    """Return the global quest window as a view, or None when nothing is declared or joined.
+
+    ``builder`` is a core ``ViewBuilder``, passed in so this module imports nothing. ``declared``
+    maps each declared gquest number to its level range, or None when unknown; ``joined`` is -1
+    when no gquest is joined. Joined and started shows the mobs-left header, an extended-time
+    marker and a table of the mobs left (count, mob, location), the data of ``mobs_left_rows``.
+    The MUD's text is escaped so it cannot add colour codes.
+    """
+    if joined >= 0 and started:
+        mobs = list(mobsleft)
+        total = sum(int(mob.get("num", 1)) for mob in mobs)
+        header = f"@YGQuest mobs left: @w{total}"
+        if extended:
+            header += " @R(extended time)"
+        body = [builder.text(header)]
+        if mobs:
+            columns = [
+                builder.column("count", "Count", "right"),
+                builder.column("mob", "Mob"),
+                builder.column("location", "Location"),
+            ]
+            rows = [
+                builder.row(str(num), _escape(name), _escape(location))
+                for name, location, num in mobs_left_rows(mobs, True)
+            ]
+            body.append(builder.table(columns, rows))
+        return builder.view(*body)
+    if joined >= 0:
+        return builder.view(builder.text(f"@YJoined GQuest {joined}, waiting for it to start"))
+    if declared:
+        lines = ["@GGQuest Available"]
+        lines += [f"@wGQuest {num}{_levels(levels)}" for num, levels in sorted(declared.items())]
+        return builder.view(builder.text(*lines))
+    return None

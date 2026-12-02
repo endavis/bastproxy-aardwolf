@@ -17,6 +17,7 @@ from aardwolf._libs.aardu import actual_level
 from aardwolf.gq.libs import (
     CMDTYPE,
     MOBSLEFT_PROVIDER_COLUMNS,
+    SUMMARY_HINTS,
     TRIGGERS,
 )
 from aardwolf.gq.libs import EVENTS as SUFFIX_EVENTS
@@ -102,6 +103,7 @@ class FakeApi:
         self.add_ok = True
         self.provider_ok = True
         self.provider_titles: dict[str, str | None] = {}
+        self.hints: dict[str, dict[str, Any] | None] = {}
         self.providers: dict[
             str, tuple[Callable[[], Any], list[dict[str, str]] | None, str, Any]
         ] = {}
@@ -132,12 +134,19 @@ class FakeApi:
             "libs.net.protocols:gmcp.value.get": self.gmcp.get,
             "plugins.core.web:web.provider.add": self._provider_add,
             "plugins.core.web:web.provider.changed.raise": self._provider_changed,
+            "plugins.core.colors:colorcode.to.spans": self._to_spans,
             "libs.api:character.is.active": lambda: self.active,
         }
 
     def __call__(self, name: str) -> Callable[..., Any]:
         """Return the fake for an API name; an unknown name is a KeyError."""
         return self.table[name]
+
+    @staticmethod
+    def _to_spans(text: str) -> list[dict[str, Any]]:
+        """A converter that drops the colour codes, turns ``@@`` into ``@``, gives one span."""
+        plain = re.sub(r"@@|@x\d{1,3}|@[a-zA-Z]", lambda m: "@" if m.group() == "@@" else "", text)
+        return [{"text": plain, "fg": None, "bg": None, "bold": False}]
 
     def _provider_add(
         self,
@@ -148,10 +157,12 @@ class FakeApi:
         kind: str = "json",
         event: str | None = None,
         title: str | None = None,
+        hints: dict[str, Any] | None = None,
     ) -> str | None:
         """Record a web.provider.add call; return the topic, or None when refused."""
         if not self.provider_ok:
             return None
+        self.hints[name] = hints
         self.providers[name] = (snapshot, columns, kind, event)
         self.provider_titles[name] = title
         return f"{owner}.{name}"
@@ -921,35 +932,55 @@ def provider_changes(env: Env) -> list[tuple[str, str]]:
 BOTH = [(PLUGIN_ID, "mobsleft"), (PLUGIN_ID, "summary")]
 
 
+def view_text(view: dict[str, Any]) -> str:
+    """The text of every text line and table cell of a view, joined."""
+    parts: list[str] = []
+    for node in view["body"]:
+        if node["type"] == "text":
+            parts += [span["text"] for line in node["lines"] for span in line["spans"]]
+        else:
+            parts += [s["text"] for row in node["rows"] for cell in row["cells"] for s in cell]
+    return " ".join(parts)
+
+
+def view_rows(view: dict[str, Any]) -> list[list[str]]:
+    """The cell texts of the rows of the table of a view."""
+    return [
+        ["".join(span["text"] for span in cell) for cell in row["cells"]]
+        for row in view["body"][1]["rows"]
+    ]
+
+
 def test_web_providers_are_registered(env: Env) -> None:
-    """The mobs left are a table of the three columns and the summary is json, with no event."""
+    """The mobs left are a table of the three columns and the summary is a view, with no event."""
     providers = env.fake.providers
     assert set(providers) == {"mobsleft", "summary"}
     _, columns, kind, event = providers["mobsleft"]
     assert (columns, kind, event) == (MOBSLEFT_PROVIDER_COLUMNS, "table", None)
     _, columns, kind, event = providers["summary"]
-    assert (columns, kind, event) == (None, "json", None)
+    assert (columns, kind, event) == (None, "view", None)
+    assert env.fake.hints["summary"] == SUMMARY_HINTS
 
 
 def test_web_snapshots_when_not_joined(env: Env) -> None:
     """Not joined, the table is empty and the summary says so."""
     assert env.fake.providers["mobsleft"][0]() == []
-    assert env.fake.providers["summary"][0]()["joined"] is False
+    assert env.fake.providers["summary"][0]() is None
 
 
 def test_web_snapshots_when_joined(env: Env) -> None:
     """The rows have the kills left, and the summary has the number and the sum."""
     env.join(RAT, BAT)
     assert env.fake.providers["mobsleft"][0]() == [["A rat", "Sewers", 2], ["A bat", "Cave", 1]]
-    summary = env.fake.providers["summary"][0]()
-    assert summary["joined"] is True
-    assert summary["gqnum"] == 12
-    assert summary["level"] == LEVEL
-    assert summary["starttime"] == NOW
-    assert summary["extended"] is False
-    assert summary["mobsleft"] == 3
-    assert "endtime" not in summary
-    assert "timeleft" not in summary
+    from bastproxy.libs.webview import validate_view
+
+    view = env.fake.providers["summary"][0]()
+    validate_view(view)
+    assert "GQuest mobs left: 3" in view_text(view)
+    assert "(extended time)" not in view_text(view)
+    table = view["body"][1]
+    assert [column["id"] for column in table["columns"]] == ["count", "mob", "location"]
+    assert view_rows(view) == [["2", "A rat", "Sewers"], ["1", "A bat", "Cave"]]
 
 
 def test_joining_and_the_check_raise_changes(env: Env) -> None:
@@ -988,7 +1019,7 @@ def test_extended_time_raises_the_summary(env: Env) -> None:
     assert provider_changes(env) == []
     env.fake.feed(EXTENDED)
     assert provider_changes(env) == [(PLUGIN_ID, "summary")]
-    assert env.fake.providers["summary"][0]()["extended"] is True
+    assert "(extended time)" in view_text(env.fake.providers["summary"][0]())
 
 
 def test_leaving_and_not_started_raise_changes(env: Env) -> None:
@@ -997,7 +1028,7 @@ def test_leaving_and_not_started_raise_changes(env: Env) -> None:
     env.fake.provider_changes.clear()
     env.fake.feed(QUIT)
     assert set(provider_changes(env)) == set(BOTH)
-    assert env.fake.providers["summary"][0]()["joined"] is False
+    assert env.fake.providers["summary"][0]() is None
     env.join(RAT)
     env.fake.provider_changes.clear()
     env.win()
@@ -1025,3 +1056,67 @@ def test_a_refused_provider_raises_nothing(monkeypatch: pytest.MonkeyPatch, tmp_
 def test_web_providers_register_with_titles(env: Env) -> None:
     """Each provider is offered with its title, so clients can label it."""
     assert env.fake.provider_titles == {"mobsleft": "GQ Mobs Left", "summary": "Global Quest"}
+
+
+def test_summary_view_follows_the_gquest_states(env: Env) -> None:
+    """Declared, joined, started and gone give the available, waiting and mobs views, then None."""
+    from bastproxy.libs.webview import validate_view
+
+    snapshot = env.fake.providers["summary"][0]
+    assert snapshot() is None
+    env.fake.feed(DECLARED)
+    available = snapshot()
+    validate_view(available)
+    assert "GQuest Available" in view_text(available)
+    assert "GQuest 12, levels 10 to 60" in view_text(available)
+    env.fake.feed(JOINED)
+    waiting = snapshot()
+    validate_view(waiting)
+    assert "Joined GQuest 12, waiting for it to start" in view_text(waiting)
+    assert "mobs left" not in view_text(waiting)
+    env.fake.feed(STARTED, RAT, BAT, WINS)
+    started = snapshot()
+    validate_view(started)
+    assert "GQuest mobs left: 3" in view_text(started)
+    env.fake.feed(QUIT)
+    assert snapshot() is None
+
+
+def test_summary_view_changes_when_declared_and_cancelled(env: Env) -> None:
+    """A declaration and a cancellation of a gquest not joined raise the summary only."""
+    env.fake.feed(DECLARED)
+    assert (PLUGIN_ID, "summary") in provider_changes(env)
+    env.fake.provider_changes.clear()
+    env.fake.feed(CANCELLED)
+    assert provider_changes(env)
+    assert set(provider_changes(env)) == {(PLUGIN_ID, "summary")}
+    assert env.fake.providers["summary"][0]() is None
+
+
+def test_summary_view_follows_a_kill(env: Env) -> None:
+    """Killing a target lowers the count and the table, and the last kill empties the table."""
+    env.join(RAT, BAT)
+    env.fake.feed(DEAD)
+    env.kill("A rat")
+    view = env.fake.providers["summary"][0]()
+    assert "GQuest mobs left: 2" in view_text(view)
+    assert view_rows(view) == [["1", "A rat", "Sewers"], ["1", "A bat", "Cave"]]
+    for name in ("A rat", "A bat"):
+        env.fake.feed(DEAD)
+        env.kill(name)
+    view = env.fake.providers["summary"][0]()
+    assert "GQuest mobs left: 0" in view_text(view)
+    assert len(view["body"]) == 1
+
+
+def test_summary_view_escapes_mud_text(env: Env) -> None:
+    """An @ in a mob name or location survives the colour converter as a plain @."""
+    env.join("You still have to kill 1 * A @rat (Sew@ers)")
+    assert view_rows(env.fake.providers["summary"][0]()) == [["1", "A @rat", "Sew@ers"]]
+
+
+def test_mobsleft_table_is_unchanged_by_the_view(env: Env) -> None:
+    """The mobsleft provider still serves its rows while the summary is a view."""
+    env.join(RAT, BAT)
+    assert env.fake.providers["mobsleft"][0]() == [["A rat", "Sewers", 2], ["A bat", "Cave", 1]]
+    assert env.fake.providers["mobsleft"][2] == "table"
