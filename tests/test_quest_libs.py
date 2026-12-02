@@ -2,7 +2,7 @@
 
 import copy
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -10,9 +10,13 @@ from aardwolf.quest.libs import (
     ACTION_EVENTS,
     CURRENT_HINTS,
     EVENTS,
+    build_current_view,
     quest_current,
     start_state,
 )
+
+if TYPE_CHECKING:
+    from bastproxy.libs.webview import ViewBuilder
 
 
 def test_start_state_maps_the_message() -> None:
@@ -153,11 +157,87 @@ def test_current_hints_pass_the_core_check_unchanged(
 
 
 def test_current_hints_name_keys_of_an_active_quest() -> None:
-    """Every field and countdown name is a key of the snapshot, and the end is epoch seconds."""
+    """The hints keep only the window options, and the end is epoch seconds."""
     data = {"action": "start", "targ": "a rat", "area": "Sewers", "room": "Dark Hall", "timer": 30}
     current = quest_current(start_state(data, 5000.0, 10), 5100.0)
     assert current["active"] is True
-    names = [field["name"] for field in CURRENT_HINTS["fields"]]
-    assert set(names) <= set(current)
-    assert set(CURRENT_HINTS["countdown"]) <= set(names)
+    assert set(CURRENT_HINTS) == {"title", "open_on_change", "empty"}
     assert current["endtime"] == 5000.0 + 30 * 60
+
+
+def make_builder(seen: list[str] | None = None) -> "ViewBuilder":
+    """A core ViewBuilder with a converter that gives one span per text."""
+    from bastproxy.libs.webview import ViewBuilder
+
+    def to_spans(text: str) -> list[dict[str, Any]]:
+        if seen is not None:
+            seen.append(text)
+        return [{"text": text, "fg": None, "bg": None, "bold": False}]
+
+    return ViewBuilder(to_spans)
+
+
+def view_texts(view: dict[str, Any]) -> list[str]:
+    """The text of every span of the view."""
+    return [s["text"] for line in view["body"][0]["lines"] for s in line["spans"]]
+
+
+def active(**changes: object) -> dict[str, Any]:
+    """An active quest of made-up data."""
+    data = {"action": "start", "targ": "a rat", "area": "Sewers", "room": "Dark Hall", "timer": 30}
+    current = quest_current(start_state(data, 5000.0, 10), 5100.0)
+    current.update(changes)
+    return current
+
+
+def test_view_shows_the_quest_with_a_countdown(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The view is valid, shows the fields and counts down to the end time."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    from bastproxy.libs.webview import validate_view
+
+    view = build_current_view(make_builder(), active())
+    validate_view(view)
+    joined = " ".join(view_texts(view))
+    assert "a rat" in joined
+    assert "Sewers" in joined
+    assert "Dark Hall" in joined
+    ends = [
+        s["countdown"]
+        for line in view["body"][0]["lines"]
+        for s in line["spans"]
+        if "countdown" in s
+    ]
+    assert ends == [5000.0 + 30 * 60]
+
+
+def test_view_without_an_end_time_has_no_countdown(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """With no timer the time left is a dash."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    from bastproxy.libs.webview import validate_view
+
+    view = build_current_view(make_builder(), active(endtime=None, timeleft=None))
+    validate_view(view)
+    assert not any("countdown" in s for line in view["body"][0]["lines"] for s in line["spans"])
+    assert "@w-" in view_texts(view)
+
+
+def test_view_shows_a_killed_target(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A killed target adds a note."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    killed = " ".join(view_texts(build_current_view(make_builder(), active(killed=True))))
+    assert "Target killed" in killed
+    assert "Target killed" not in " ".join(view_texts(build_current_view(make_builder(), active())))
+
+
+def test_view_escapes_the_mud_text(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """An @ in the target, area or room is doubled so it adds no colour."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    seen: list[str] = []
+    build_current_view(make_builder(seen), active(target="@Rbad", area="@gA", room="x@y"))
+    assert "@YTarget: @w@@Rbad" in seen
+    assert "@YArea: @w@@gA" in seen
+    assert "@YRoom: @wx@@y" in seen

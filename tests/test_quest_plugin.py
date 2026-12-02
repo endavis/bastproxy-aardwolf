@@ -55,8 +55,14 @@ class FakeApi:
             "libs.net.protocols:gmcp.value.get": self.gmcp.get,
             "plugins.core.web:web.provider.add": self._provider_add,
             "plugins.core.web:web.provider.changed.raise": self._provider_changed,
+            "plugins.core.colors:colorcode.to.spans": self._to_spans,
         }
         return table[name]
+
+    @staticmethod
+    def _to_spans(text: str) -> list[dict[str, Any]]:
+        """A converter that gives one default span for the text."""
+        return [{"text": text, "fg": None, "bg": None, "bold": False}]
 
     def _provider_add(
         self,
@@ -342,22 +348,36 @@ CHANGED = [(PLUGIN_ID, "current")]
 
 
 def test_web_provider_is_registered(env: Env) -> None:
-    """The current quest is a json provider with no event."""
+    """The current quest is a view provider with no event."""
     snapshot, columns, kind, event = env.fake.providers["current"]
-    assert (columns, kind, event) == (None, "json", None)
+    assert (columns, kind, event) == (None, "view", None)
     assert snapshot() is None
     assert env.fake.hints["current"] == CURRENT_HINTS
 
 
+def view_spans(view: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every span of the text lines of a view."""
+    return [span for line in view["body"][0]["lines"] for span in line["spans"]]
+
+
 def test_web_snapshot_follows_the_quest(env: Env) -> None:
-    """The snapshot has the target after the start, then the kill and the completion."""
+    """The snapshot is a view with the target after the start, then the kill, then none."""
+    from bastproxy.libs.webview import validate_view
+
     env.send(START)
     current = env.fake.providers["current"][0]()
-    assert current["active"] is True
-    assert (current["target"], current["area"], current["room"]) == ("a rat", "Sewers", "Dark Hall")
-    assert current["timeleft"] == 30 * 60
+    validate_view(current)
+    text = " ".join(span["text"] for span in view_spans(current))
+    assert "a rat" in text
+    assert "Sewers" in text
+    assert "Dark Hall" in text
+    assert "Target killed" not in text
+    countdowns = [span for span in view_spans(current) if "countdown" in span]
+    assert [span["countdown"] for span in countdowns] == [NOW + 30 * 60]
     env.send({"action": "killed"})
-    assert env.fake.providers["current"][0]()["killed"] is True
+    killed = env.fake.providers["current"][0]()
+    validate_view(killed)
+    assert "Target killed" in " ".join(span["text"] for span in view_spans(killed))
     env.send(COMP)
     assert env.fake.providers["current"][0]() is None
 
@@ -404,8 +424,15 @@ def test_a_new_quest_after_a_completed_one_gives_a_snapshot(env: Env) -> None:
     assert env.fake.providers["current"][0]() is None
     env.send(START)
     current = env.fake.providers["current"][0]()
-    assert current is not None
-    assert current["target"] == "a rat"
+    from bastproxy.libs.webview import validate_view
+
+    validate_view(current)
+    text = " ".join(span["text"] for span in view_spans(current))
+    assert "a rat" in text
+    assert "Sewers" in text
+    assert "Dark Hall" in text
+    countdowns = [span for span in view_spans(current) if "countdown" in span]
+    assert [span["countdown"] for span in countdowns] == [NOW + 30 * 60]
 
 
 @pytest.mark.parametrize("data", ["text", None, {"action": "bogus"}, {"action": 5}, {}])

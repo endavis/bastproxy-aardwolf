@@ -7,6 +7,7 @@ from typing import Any
 
 from bastproxy.libs.logger import log_to
 from bastproxy.libs.persistentdict import PersistentDict
+from bastproxy.libs.webview import ViewBuilder
 from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.events import RegisterToEvent
 
@@ -21,6 +22,7 @@ from ..libs import (
     PROVIDER_CURRENT,
     WEB_PROVIDER_ADD,
     WEB_PROVIDER_CHANGED,
+    build_current_view,
     quest_current,
     start_state,
 )
@@ -55,14 +57,21 @@ class QuestPlugin(BasePlugin):
         """Offer the current quest as a web data provider."""
         self._web_providers = set()
         if self.api(WEB_PROVIDER_ADD)(
-            self.plugin_id, PROVIDER_CURRENT, self._provider_current, hints=CURRENT_HINTS
+            self.plugin_id,
+            PROVIDER_CURRENT,
+            self._provider_current,
+            kind="view",
+            hints=CURRENT_HINTS,
         ):
             self._web_providers.add(PROVIDER_CURRENT)
 
     def _provider_current(self) -> dict[str, Any] | None:
         """The current quest, or None when no quest is active so clients show the empty text."""
         current = quest_current(self.quest, self._now())
-        return current if current["active"] else None
+        if not current["active"]:
+            return None
+        builder = ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans"))
+        return build_current_view(builder, current)
 
     def _provider_changed(self, name: str) -> None:
         """Tell the web plugin a provider changed, when it was accepted."""

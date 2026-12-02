@@ -8,6 +8,7 @@ from ._quest import (
     PROVIDER_CURRENT,
     WEB_PROVIDER_ADD,
     WEB_PROVIDER_CHANGED,
+    build_current_view,
     quest_current,
     start_state,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "PROVIDER_CURRENT",
     "WEB_PROVIDER_ADD",
     "WEB_PROVIDER_CHANGED",
+    "build_current_view",
     "quest_current",
     "start_state",
 ]
