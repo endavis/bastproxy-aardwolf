@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796219140678,
+  "lastUpdate": 1796220908682,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4483,6 +4483,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.138274406592661e-7",
             "extra": "mean: 3.7882832125423116 usec\nrounds: 141844"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "45804e86cc78c933a769860b62dfe276d8814f20",
+          "message": "feat: sync the saved quest with the MUD's quest status message (merges PR #248, addresses #245)\n\nA GMCP comm.quest status message now updates the saved quest state, so a\nquest that ended or started while the proxy was down shows correctly in\nthe quest window. Message meanings follow\nhttps://www.aardwolf.com/wiki/index.php/Clients/GMCP.\n\n- an active status for a new target starts a fresh state; the same target\n  refreshes the end time without resetting the start time or level\n- a missing target never overwrites the saved target, room or area\n- a killed status sets the killed time once\n- a ready status ends a saved active quest as outcome unknown, without\n  comp or failed events, so statistics are not misled\n\nThe connect plugin already requests the quest status after connecting.\n\nAddresses #245\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-02T14:14:30Z",
+          "tree_id": "d8db9dbe893be3b541207f2e14e7d7465a6831f7",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/45804e86cc78c933a769860b62dfe276d8814f20"
+        },
+        "date": 1796220907883,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2985599.0610489976,
+            "unit": "iter/sec",
+            "range": "stddev: 8.6767136884914e-8",
+            "extra": "mean: 334.9411557118616 nsec\nrounds: 199243"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 173925.5919651424,
+            "unit": "iter/sec",
+            "range": "stddev: 8.656836849839331e-7",
+            "extra": "mean: 5.749585145585802 usec\nrounds: 183151"
           }
         ]
       }
