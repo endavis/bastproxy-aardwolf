@@ -8,6 +8,7 @@ from typing import Any
 
 from bastproxy.libs.logger import get_logger, log_to
 from bastproxy.libs.persistentdict import PersistentDict
+from bastproxy.libs.webview import ViewBuilder
 from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.events import RegisterToEvent
 
@@ -40,14 +41,15 @@ from ..libs import (
     SUFFIX_NOTAVAILABLE,
     SUFFIX_STARTED,
     SUFFIX_WON,
+    SUMMARY_HINTS,
     TRIGGERS,
     WATCH_NAME,
     WATCH_REGEX,
     WEB_PROVIDER_ADD,
     WEB_PROVIDER_CHANGED,
     TriggerSpec,
+    build_gq_view,
     count_down,
-    gq_summary,
     mobs_left_rows,
     name_has_several_locations,
     new_mob,
@@ -70,6 +72,8 @@ class GqPlugin(BasePlugin):
         self.track = PersistentDict(self.plugin_id, directory / "gqmobsleft.txt", "c")
         # the declared and started gquests are global MUD state: kept in memory only
         self._declared: set[int] = set()
+        # the level range of each declared gquest, from its declaration
+        self._levels: dict[int, tuple[Any, Any]] = {}
         self._started: set[int] = set()
         self._groups_ready: set[str] = set()
         # True after a gquest mob died, until the mobk kill event for it arrives
@@ -116,7 +120,12 @@ class GqPlugin(BasePlugin):
         ):
             self._web_providers.add(PROVIDER_MOBSLEFT)
         if add(
-            self.plugin_id, PROVIDER_SUMMARY, self._provider_summary, title=PROVIDER_SUMMARY_TITLE
+            self.plugin_id,
+            PROVIDER_SUMMARY,
+            self._provider_summary,
+            kind="view",
+            title=PROVIDER_SUMMARY_TITLE,
+            hints=SUMMARY_HINTS,
         ):
             self._web_providers.add(PROVIDER_SUMMARY)
 
@@ -124,9 +133,20 @@ class GqPlugin(BasePlugin):
         """The mobs left of the gquest, one row each."""
         return mobs_left_rows(self._mobsleft(), self._joined() != _NOT_JOINED)
 
-    def _provider_summary(self) -> dict[str, Any]:
-        """The number, level, start and kills left of the gquest joined."""
-        return gq_summary(self.gqinfo, self._mobsleft(), self._joined())
+    def _provider_summary(self) -> dict[str, Any] | None:
+        """The global quest window as a view, or None (empty text) when nothing is on."""
+        joined = self._joined()
+        started = joined != _NOT_JOINED and (
+            joined in self._started or bool(self.gqinfo.get("starttime"))
+        )
+        return build_gq_view(
+            ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans")),
+            declared={num: self._levels.get(num) for num in self._declared},
+            joined=joined,
+            started=started,
+            extended=bool(self.gqinfo.get("extended")),
+            mobsleft=self._mobsleft(),
+        )
 
     def _provider_changed(self, name: str) -> None:
         """Tell the web plugin a provider changed, when it was accepted."""
@@ -284,7 +304,9 @@ class GqPlugin(BasePlugin):
     def _forget(self, gqnum: int) -> None:
         """Take a gquest off the declared and the started ones."""
         self._declared.discard(gqnum)
+        self._levels.pop(gqnum, None)
         self._started.discard(gqnum)
+        self._provider_changed(PROVIDER_SUMMARY)
 
     def _reset_quietly(self) -> None:
         """Leave the gquest: new state, nothing joined, every group off, no events."""
@@ -329,6 +351,8 @@ class GqPlugin(BasePlugin):
         matches = self._matches()
         gqnum = int(matches["gqnum"])
         self._declared.add(gqnum)
+        self._levels[gqnum] = (matches.get("lowlev"), matches.get("highlev"))
+        self._provider_changed(PROVIDER_SUMMARY)
         self._raise(
             SUFFIX_DECLARED,
             {

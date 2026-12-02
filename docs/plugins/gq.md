@@ -99,7 +99,7 @@ provider, so a page updates without polling.
 | Topic | Page path | Kind |
 | :--- | :--- | :--- |
 | `aardwolf.gq.mobsleft` | `/data/aardwolf/gq/mobsleft` | table |
-| `aardwolf.gq.summary` | `/data/aardwolf/gq/summary` | json |
+| `aardwolf.gq.summary` | `/data/aardwolf/gq/summary` | view |
 
 `mobsleft` has one row for each target mob and these columns:
 
@@ -111,11 +111,19 @@ provider, so a page updates without polling.
 
 The table is empty when no global quest is joined. Every label is a whole word, so the columns have no separate full name.
 
-`summary` is json with `joined`, `gqnum`, `level` (the total level when it was joined),
-`starttime`, `extended` (true in extended time) and `mobsleft` (the sum of the kills left). The
-plugin does not know when a global quest ends, so the summary has no end time and no time left.
-When no global quest is joined `joined` and `extended` are false, the count is 0 and the other
-fields are null.
+`summary` is a view (see the quest window) that shows the whole global quest window, with the title
+"Global Quest". It opens on its own when a global quest is declared and shows "No global quest"
+(the snapshot is `None`) when none is declared or joined:
+
+- declared, not joined: `GQuest Available`, then one line per declared global quest with its
+  number and level range;
+- joined, not started: `Joined GQuest <num>, waiting for it to start`;
+- started: the header `GQuest mobs left: <N>`, with `(extended time)` after it in extended time,
+  and a table of the mobs left with the columns count (right-aligned), mob and location, from the
+  same data as `mobsleft`. The table is left out until the check output has been read.
+
+The plugin does not know when a global quest ends, so the window has no countdown. The mob names
+and locations are escaped, so MUD text cannot add colour codes.
 
 ## Changes from the old plugin
 
