@@ -31,6 +31,7 @@ WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
 WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
 MUD_CONNECTION_API = "plugins.core.proxy:mud.connection.get"
 SESSION_PROVIDER = "session"
+SESSION_PROVIDER_TITLE = "Session Stats"
 
 NO_DB = "The stats database is not available"
 

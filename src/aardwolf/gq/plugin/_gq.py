@@ -27,7 +27,9 @@ from ..libs import (
     GROUP_REW,
     MOBSLEFT_PROVIDER_COLUMNS,
     PROVIDER_MOBSLEFT,
+    PROVIDER_MOBSLEFT_TITLE,
     PROVIDER_SUMMARY,
+    PROVIDER_SUMMARY_TITLE,
     SUFFIX_AVAILABLE,
     SUFFIX_CANCELLED,
     SUFFIX_COMPLETED,
@@ -110,9 +112,12 @@ class GqPlugin(BasePlugin):
             self._provider_mobsleft,
             MOBSLEFT_PROVIDER_COLUMNS,
             "table",
+            title=PROVIDER_MOBSLEFT_TITLE,
         ):
             self._web_providers.add(PROVIDER_MOBSLEFT)
-        if add(self.plugin_id, PROVIDER_SUMMARY, self._provider_summary):
+        if add(
+            self.plugin_id, PROVIDER_SUMMARY, self._provider_summary, title=PROVIDER_SUMMARY_TITLE
+        ):
             self._web_providers.add(PROVIDER_SUMMARY)
 
     def _provider_mobsleft(self) -> list[list[Any]]:

@@ -32,6 +32,7 @@ from ..libs import (
     MIGRATIONS,
     MILESTONES_PROVIDER,
     MILESTONES_PROVIDER_LIMIT,
+    MILESTONES_PROVIDER_TITLE,
     SETTING_CHART_AREAS,
     SETTING_CHART_DAYS,
     SETTING_CHART_LEVELS,
@@ -542,6 +543,7 @@ class StatdbPlugin(BasePlugin):
             self._provider_milestones,
             page.route_columns(),
             "table",
+            title=MILESTONES_PROVIDER_TITLE,
         ):
             self._web_providers.add(MILESTONES_PROVIDER)
 

@@ -30,6 +30,7 @@ EVENTS_GMCP_VITALS = tuple(
     f"ev_libs.net.mud_gmcp_char.{package}" for package in ("vitals", "maxstats", "status", "base")
 )
 VITALS_PROVIDER = "vitals"
+VITALS_PROVIDER_TITLE = "Vitals"
 VITALS_FIELDS: dict[str, str] = {
     "hp": "char.vitals.hp",
     "maxhp": "char.maxstats.maxhp",
@@ -104,7 +105,7 @@ class ConnectPlugin(BasePlugin):
         """Offer the character vitals as a web data provider; a refusal is logged."""
         self._vitals_offered = set()
         add = self.api("plugins.core.web:web.provider.add")
-        if add(self.plugin_id, VITALS_PROVIDER, self._provider_vitals):
+        if add(self.plugin_id, VITALS_PROVIDER, self._provider_vitals, title=VITALS_PROVIDER_TITLE):
             self._vitals_offered.add(VITALS_PROVIDER)
 
     def _provider_vitals(self) -> dict[str, Any]:

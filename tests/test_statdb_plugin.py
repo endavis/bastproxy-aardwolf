@@ -49,6 +49,7 @@ class FakeApi:
         ] = []
         self.route_paths: bool = True
         self.provider_ok = True
+        self.provider_titles: dict[str, str | None] = {}
         self.providers: dict[
             str, tuple[Callable[..., Any], list[dict[str, str]] | None, str, str | None]
         ] = {}
@@ -118,11 +119,13 @@ class FakeApi:
         columns: list[dict[str, str]] | None = None,
         kind: str = "json",
         event: str | None = None,
+        title: str | None = None,
     ) -> str | None:
         """Record a web.provider.add call; return the topic, or None when refused."""
         if not self.provider_ok:
             return None
         self.providers[name] = (snapshot, columns, kind, event)
+        self.provider_titles[name] = title
         return f"{owner}.{name}"
 
     def _provider_changed(self, owner: str, name: str) -> bool:
@@ -1277,3 +1280,9 @@ def test_the_real_route_table_accepts_the_route_and_the_provider(env: Env) -> No
     snapshot, columns, kind, event = env.fake.providers["milestones"]
     topic = table.add_provider(PLUGIN_ID, "milestones", snapshot, columns, kind, event, str)
     assert topic == "aardwolf.statdb.milestones"
+
+
+def test_milestones_provider_registers_with_a_title(env: Env) -> None:
+    """The milestones provider is offered with its title."""
+    _load_providers(env)
+    assert env.fake.provider_titles == {"milestones": "Milestones"}

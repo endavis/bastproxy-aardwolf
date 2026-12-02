@@ -663,6 +663,7 @@ def read_milestone_rows(path: Path, names: Sequence[str]) -> list[dict[str, Any]
 
 
 MILESTONES_PROVIDER = "milestones"
+MILESTONES_PROVIDER_TITLE = "Milestones"
 MILESTONES_PROVIDER_LIMIT = 200
 
 
