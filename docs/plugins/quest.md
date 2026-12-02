@@ -60,6 +60,10 @@ The plugin registers to `ev_libs.net.mud_gmcp_comm.quest` and reads the `action`
   quest. The provider changes after every status message. A quest synced from a status is not
   highlighted by scanh until the next quest start, as scanh highlights from `quest_start`. The
   proxy already sends `request quest` after connecting, so a quest running on connect is synced.
+- **warning.** Raises `quest_warning` with a copy of the message (`action`, `time`, the minutes
+  left; <https://www.aardwolf.com/wiki/index.php/Clients/GMCP>, comm.quest). With an active saved
+  quest and a numeric `time`, the saved end moves to now plus `time` minutes (only `stimer`
+  changes). With no active quest nothing is saved. The provider changes after every warning.
 - **reset.** Raises `quest_reset` with no data.
 - **Other input.** A message that is not a dict, has no `action` or has an unknown one raises
   nothing. Every message is logged at debug level.
@@ -76,6 +80,7 @@ The plugin registers to `ev_libs.net.mud_gmcp_comm.quest` and reads the `action`
 | `ev_plugins.aardwolf.quest_comp` | the state keys plus the keys of the GMCP comp message: `action`, `qp`, `double`, `daily`, `totqp`, `gold`, `tierqp`, `mccp`, `lucky`, `opk`, `hardcore`, `tp`, `trains`, `pracs`, `completed` (quests completed) and `wait` (minutes until the next quest) |
 | `ev_plugins.aardwolf.quest_failed` | the state keys, with `failed` 1 |
 | `ev_plugins.aardwolf.quest_status` | `action` of the GMCP status message plus its `status`, or `wait` (minutes until the next quest can be taken), and during a quest `targ`, `room`, `area`, `timer`, `time` and `target` |
+| `ev_plugins.aardwolf.quest_warning` | `action` and `time` (minutes left on the quest) |
 | `ev_plugins.aardwolf.quest_reset` | none |
 
 Every payload is a plain dict copy; changing it does not change the saved state.

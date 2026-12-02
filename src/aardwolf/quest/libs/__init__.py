@@ -12,6 +12,7 @@ from ._quest import (
     quest_current,
     start_state,
     status_state,
+    warning_state,
 )
 
 __all__ = [
@@ -26,4 +27,5 @@ __all__ = [
     "quest_current",
     "start_state",
     "status_state",
+    "warning_state",
 ]

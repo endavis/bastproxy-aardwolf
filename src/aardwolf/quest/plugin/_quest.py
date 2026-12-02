@@ -26,6 +26,7 @@ from ..libs import (
     quest_current,
     start_state,
     status_state,
+    warning_state,
 )
 
 
@@ -118,6 +119,12 @@ class QuestPlugin(BasePlugin):
             payload = copy.deepcopy(dict(self.quest))
         elif action == "status":
             new = status_state(self.quest, data, self._now(), self._level())
+            if new is not None:
+                self.quest.clear()
+                self.quest.update(new)
+            payload = copy.deepcopy(data)
+        elif action == "warning":
+            new = warning_state(self.quest, data, self._now())
             if new is not None:
                 self.quest.clear()
                 self.quest.update(new)

@@ -49,7 +49,16 @@ def test_start_state_defaults_and_does_not_mutate() -> None:
 def test_every_action_event_is_declared() -> None:
     """Each event an action raises has an entry."""
     assert set(ACTION_EVENTS.values()) == set(EVENTS)
-    assert set(EVENTS) == {"ready", "start", "killed", "comp", "failed", "status", "reset"}
+    assert set(EVENTS) == {
+        "ready",
+        "start",
+        "killed",
+        "comp",
+        "failed",
+        "status",
+        "reset",
+        "warning",
+    }
     assert ACTION_EVENTS["fail"] == ACTION_EVENTS["timeout"]
 
 
@@ -388,3 +397,62 @@ def test_status_state_does_not_change_its_arguments() -> None:
     status_state(state, data, 9.0, 5)
     status_state(state, {"status": "ready"}, 9.0, 5)
     assert (state, data) == (state_before, data_before)
+
+
+def test_warning_state_moves_the_end() -> None:
+    """A warning with minutes left makes the end now plus the minutes."""
+    from aardwolf.quest.libs import warning_state
+
+    new = warning_state(_saved(), {"action": "warning", "time": 5}, 1600.0)
+    assert new is not None
+    assert new["starttime"] == 1000.0
+    assert new["starttime"] + new["stimer"] * 60 == 1600.0 + 5 * 60
+    assert {k: v for k, v in new.items() if k != "stimer"} == {
+        k: v for k, v in _saved().items() if k != "stimer"
+    }
+
+
+def test_warning_state_killed_quest_moves_the_end() -> None:
+    """A quest whose target is killed is still active and gets the new end."""
+    from aardwolf.quest.libs import warning_state
+
+    new = warning_state(_saved(killedtime=1100.0), {"action": "warning", "time": 2}, 1300.0)
+    assert new is not None
+    assert new["killedtime"] == 1100.0
+    assert new["starttime"] + new["stimer"] * 60 == 1300.0 + 2 * 60
+
+
+def test_warning_state_without_a_quest_is_none() -> None:
+    """No saved quest, or a finished one, changes nothing."""
+    from aardwolf.quest.libs import warning_state
+
+    data = {"action": "warning", "time": 5}
+    assert warning_state({}, data, 1600.0) is None
+    assert warning_state(_saved(finishtime=1500.0), data, 1600.0) is None
+    assert warning_state(_saved(failed=1), data, 1600.0) is None
+
+
+@pytest.mark.parametrize(
+    "data", [{"action": "warning"}, {"time": "5"}, {"time": True}, {"time": None}]
+)
+def test_warning_state_without_numeric_time_is_none(data: dict[str, Any]) -> None:
+    """A missing, text or bool time changes nothing."""
+    from aardwolf.quest.libs import warning_state
+
+    assert warning_state(_saved(), data, 1600.0) is None
+
+
+def test_warning_state_does_not_change_its_arguments() -> None:
+    """The saved state and the message are left as they were."""
+    from aardwolf.quest.libs import warning_state
+
+    state, data = _saved(), {"action": "warning", "time": 5}
+    state_before, data_before = copy.deepcopy(state), copy.deepcopy(data)
+    warning_state(state, data, 1600.0)
+    assert (state, data) == (state_before, data_before)
+
+
+def test_warning_event_is_declared() -> None:
+    """The warning action has an event that describes action and time."""
+    assert ACTION_EVENTS["warning"] == "warning"
+    assert set(EVENTS["warning"]["arg_descriptions"]) == {"action", "time"}

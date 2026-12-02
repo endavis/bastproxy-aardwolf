@@ -14,6 +14,7 @@ ACTION_EVENTS: dict[str, str] = {
     "fail": "failed",
     "timeout": "failed",
     "status": "status",
+    "warning": "warning",
     "reset": "reset",
 }
 
@@ -100,6 +101,17 @@ EVENTS: dict[str, dict[str, Any]] = {
             "target": "killed when the quest target is dead, from the status message",
         },
     },
+    "warning": {
+        "description": [
+            "raised when the MUD warns that the quest is about to run out, and the saved "
+            "quest end is moved to now plus the minutes left, see "
+            "https://www.aardwolf.com/wiki/index.php/Clients/GMCP (comm.quest)",
+        ],
+        "arg_descriptions": {
+            "action": "the GMCP action, warning",
+            "time": "the minutes left on the quest, from the warning message",
+        },
+    },
     "reset": {
         "description": ["raised when the MUD resets the quest timer"],
         "arg_descriptions": {},
@@ -129,6 +141,12 @@ def _minutes(data: Mapping[str, Any], killed: bool) -> float | None:
         if isinstance(value, int | float) and not isinstance(value, bool):
             return float(value)
     return None
+
+
+def _end_in(state: Mapping[str, Any], minutes: float, now: float) -> float:
+    """Return the ``stimer`` that makes the quest end ``minutes`` after ``now``."""
+    start = state.get("starttime") or now
+    return minutes + (now - start) / 60
 
 
 def status_state(
@@ -161,8 +179,7 @@ def status_state(
     named = isinstance(targ, str) and targ not in ("", "missing")
     if active and (not named or targ == state.get("mobname")):
         new = dict(state)
-        start = state.get("starttime") or now
-        new["stimer"] = minutes + (now - start) / 60
+        new["stimer"] = _end_in(state, minutes, now)
         if killed and state.get("killedtime", -1) == -1:
             new["killedtime"] = now
         return new
@@ -172,6 +189,26 @@ def status_state(
     new["stimer"] = minutes
     if killed:
         new["killedtime"] = now
+    return new
+
+
+def warning_state(
+    state: Mapping[str, Any], data: Mapping[str, Any], now: float
+) -> dict[str, Any] | None:
+    """Return the quest state a GMCP warning message gives, or None when nothing changes.
+
+    The message (``{"action": "warning", "time": 5}``) is on the comm.quest page of
+    https://www.aardwolf.com/wiki/index.php/Clients/GMCP. With an active saved quest and
+    numeric ``time`` (minutes left), only ``stimer`` moves so the end is now plus the minutes.
+    The arguments are not changed.
+    """
+    if not quest_current(state, now)["active"]:
+        return None
+    minutes = data.get("time")
+    if not isinstance(minutes, int | float) or isinstance(minutes, bool):
+        return None
+    new = dict(state)
+    new["stimer"] = _end_in(state, float(minutes), now)
     return new
 
 

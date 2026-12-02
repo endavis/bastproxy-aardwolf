@@ -151,8 +151,8 @@ def test_dependencies() -> None:
 
 
 def test_after_load_adds_all_events(env: Env) -> None:
-    """All seven events are added by the plugin."""
-    assert len(env.fake.events_added) == 7
+    """All eight events are added by the plugin."""
+    assert len(env.fake.events_added) == 8
     assert {created for _, created in env.fake.events_added} == {PLUGIN_ID}
     assert all(n.startswith("ev_plugins.aardwolf.quest_") for n, _ in env.fake.events_added)
 
@@ -560,3 +560,48 @@ def test_status_state_persists(env: Env) -> None:
     other = build(env.home, FakeApi())
     assert other.quest["mobname"] == "a bat"
     assert other.quest["stimer"] == 20
+
+
+def test_warning_raises_described_event(env: Env) -> None:
+    """A warning raises quest_warning with action and time, all described."""
+    env.send(START)
+    env.send({"action": "warning", "time": 5})
+    assert env.fake.raised[-1] == (
+        "ev_plugins.aardwolf.quest_warning",
+        {"action": "warning", "time": 5},
+    )
+    assert_raised_described(env.fake.raised, EVENTS)
+
+
+def test_warning_refreshes_the_end(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """After the clock moved, the saved end and the view countdown are now plus the minutes."""
+    env.send(START)
+    later = NOW + 600
+    monkeypatch.setattr(type(env.plugin), "_now", staticmethod(lambda: later))
+    env.send({"action": "warning", "time": 5})
+    quest = env.plugin.quest
+    assert quest["starttime"] + quest["stimer"] * 60 == later + 5 * 60
+    assert quest["killedtime"] == -1
+    assert "outcome_unknown" not in quest
+    current = env.fake.providers["current"][0]()
+    countdowns = [span["countdown"] for span in view_spans(current) if "countdown" in span]
+    assert countdowns == [later + 5 * 60]
+
+
+def test_warning_without_a_quest_changes_nothing(env: Env) -> None:
+    """With no active quest the event is raised and the saved state stays empty."""
+    env.send({"action": "warning", "time": 5})
+    assert [name for name, _ in env.fake.raised] == ["ev_plugins.aardwolf.quest_warning"]
+    assert dict(env.plugin.quest) == {}
+
+
+def test_warning_raises_one_provider_change_each(env: Env) -> None:
+    """Every warning raises one provider change, with or without a quest."""
+    for data in (START, {"action": "warning", "time": 5}, {"action": "warning"}):
+        before = len(env.fake.provider_changes)
+        env.send(data)
+        assert len(env.fake.provider_changes) == before + 1
+    env.send({"action": "fail"})
+    before = len(env.fake.provider_changes)
+    env.send({"action": "warning", "time": 1})
+    assert len(env.fake.provider_changes) == before + 1
