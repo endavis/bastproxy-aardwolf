@@ -31,7 +31,8 @@ up GMCP, so loading it loads `connect` too.
 
 The plugin registers to `ev_libs.net.mud_gmcp_comm.quest` and reads the `action` of the message.
 
-- **ready.** Raises `quest_ready` with no data.
+- **ready.** Raises `quest_ready` with no data and makes the next quest available (see
+  **Between quests** below).
 - **start.** Clears the state and sets it from the message: `mobname`, `mobarea`, `mobroom` and
   `stimer` from `targ`, `area`, `room` and `timer`, `starttime` to now, `finishtime` and
   `killedtime` to -1, `failed` to 0 and `level` to the total level from GMCP
@@ -67,6 +68,19 @@ The plugin registers to `ev_libs.net.mud_gmcp_comm.quest` and reads the `action`
 - **reset.** Raises `quest_reset` with no data.
 - **Other input.** A message that is not a dict, has no `action` or has an unknown one raises
   nothing. Every message is logged at debug level.
+- **Between quests.** The saved state also holds `between` (`waiting` or `available`) and
+  `nextquest` (epoch seconds the next quest can be taken, or -1 when unknown). The keys are never
+  in an event payload. The `between_state` helper sets them (message meanings:
+  <https://www.aardwolf.com/wiki/index.php/Clients/GMCP>, comm.quest):
+    - `comp`, `fail`, `timeout` and a `status` with a numeric `wait` (minutes until the next
+      quest): `between` is `waiting` and `nextquest` is now plus `wait` minutes. A `wait` that is
+      missing or not a number gives -1.
+    - `ready` and `status: ready`: `between` is `available` and `nextquest` is removed. An
+      active saved quest is ended first as `outcome_unknown`, as for a ready status.
+    - `start` clears the state, and a status that starts a quest builds a new one, so both drop
+      the keys. An active quest never shows the wait or available view.
+  A state saved before this change has no `between` until the next message; the `request quest`
+  the proxy sends on connect gets a `status` reply that sets it.
 - **Persistence.** The state is a `PersistentDict` in `quest.txt` in the plugin's data directory.
   It is synced after each message and by the `save` hook, which runs on unload and reload.
 
@@ -88,25 +102,27 @@ Every payload is a plain dict copy; changing it does not change the saved state.
 ## Web data providers
 
 The plugin registers one data provider with the core web plugin (`plugins.core.web:web.provider.add`), so
-the web client can show them. The web plugin removes them when this plugin unloads, and
+the web client can show it. The web plugin removes them when this plugin unloads, and
 `#bp.core.web.status` lists them. Every change raises `web.provider.changed.raise` for the
 provider, so a page updates without polling.
 
 | Topic | Page path | Kind |
 | :--- | :--- | :--- |
-| `aardwolf.quest.current` | `/data/aardwolf/quest/current` | json |
+| `aardwolf.quest.current` | `/data/aardwolf/quest/current` | view |
 
-`current` is json with `active` (true from the start message until the quest is completed or
-fails), `target`, `area`, `room`, `starttime`, `endtime` (the start plus the timer of the start
+`current` is a view. While a quest is active it is the quest view below. Between quests it shows
+`Next quest:` with a countdown to `nextquest` (`any moment` once it is due, a dash when unknown)
+while waiting, and `You can quest again!` in black on red when available. It is `null`, so a client
+shows the empty text, only when nothing is known yet.
+
+The quest view is built from this data: `active` (true from the start message until the quest
+is completed or fails), `target`, `area`, `room`, `starttime`, `endtime` (the start plus the timer of the start
 message, null when the timer is unknown), `timeleft` (seconds, only while active, never below 0),
-`killed`, `complete` and `failed`. The snapshot is `null` unless a quest is active, so a client
-shows the empty text after a complete, fail or timeout as well as before any quest. The provider
-changes on every quest message the plugin handles.
+`killed`, `complete` and `failed`. The provider changes on every quest message the plugin handles.
 
-The provider registers display hints for socket clients (`CURRENT_HINTS`): the title `Quest`, the
-fields Target, Area, Room and Time left (`target`, `area`, `room`, `endtime`), a countdown on
-`endtime` (epoch seconds), `open_on_change` true and the empty text `No quest`. `timeleft` and the
-flags stay in the snapshot but the hints do not list them, so a client does not show them.
+The provider registers display hints for socket clients (`CURRENT_HINTS`): the title `Quest`,
+`open_on_change` true and the empty text `No quest`, shown only when nothing is known. The fields
+and the countdowns are part of the view, not of the hints.
 
 ## From the old plugin
 

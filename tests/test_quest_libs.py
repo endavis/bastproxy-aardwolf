@@ -8,9 +8,14 @@ import pytest
 
 from aardwolf.quest.libs import (
     ACTION_EVENTS,
+    BETWEEN_KEYS,
     CURRENT_HINTS,
     EVENTS,
+    between_state,
+    build_between_view,
     build_current_view,
+    event_state,
+    quest_between,
     quest_current,
     start_state,
 )
@@ -456,3 +461,161 @@ def test_warning_event_is_declared() -> None:
     """The warning action has an event that describes action and time."""
     assert ACTION_EVENTS["warning"] == "warning"
     assert set(EVENTS["warning"]["arg_descriptions"]) == {"action", "time"}
+
+
+ENDED = {"mobname": "a rat", "starttime": 1000.0, "stimer": 30, "finishtime": 1500.0, "failed": 0}
+RUNNING = {**ENDED, "finishtime": -1}
+
+
+@pytest.mark.parametrize("action", ["comp", "fail", "timeout"])
+def test_between_state_waits_after_a_quest_end(action: str) -> None:
+    """A comp, fail or timeout with a wait saves now plus the wait."""
+    new = between_state(ENDED, {"action": action, "wait": 30}, 2000.0)
+    assert new is not None
+    assert new["between"] == "waiting"
+    assert new["nextquest"] == 2000.0 + 30 * 60
+    assert new["mobname"] == "a rat"
+
+
+@pytest.mark.parametrize("wait", [None, "soon", True, [5]])
+def test_between_state_without_a_numeric_wait_is_unknown(wait: object) -> None:
+    """A missing or invalid wait gives waiting with nextquest -1."""
+    data: dict[str, Any] = {"action": "comp"}
+    if wait is not None:
+        data["wait"] = wait
+    new = between_state(ENDED, data, 2000.0)
+    assert new is not None
+    assert (new["between"], new["nextquest"]) == ("waiting", -1)
+
+
+def test_between_state_ready_is_available() -> None:
+    """Ready drops the wait and makes the next quest available."""
+    saved = {**ENDED, "between": "waiting", "nextquest": 3000.0}
+    new = between_state(saved, {"action": "ready"}, 2000.0)
+    assert new is not None
+    assert new["between"] == "available"
+    assert "nextquest" not in new
+
+
+def test_between_state_ready_ends_a_stale_active_quest() -> None:
+    """Ready while a quest is saved as active ends it with an unknown outcome."""
+    new = between_state(RUNNING, {"action": "ready"}, 2000.0)
+    assert new is not None
+    assert new["finishtime"] == 2000.0
+    assert new["outcome_unknown"] == 1
+    assert new["failed"] == 0
+    assert new["between"] == "available"
+
+
+def test_between_state_status_wait_and_ready() -> None:
+    """A status reply gives waiting with a wait and available when ready."""
+    waiting = between_state({}, {"action": "status", "wait": 4}, 100.0)
+    assert waiting == {"between": "waiting", "nextquest": 340.0}
+    ready = between_state({}, {"action": "status", "status": "ready"}, 100.0)
+    assert ready == {"between": "available"}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"action": "status", "targ": "a rat", "timer": 5},
+        {"action": "status", "status": "active"},
+        {"action": "start", "targ": "a rat"},
+        {"action": "killed"},
+        {"action": "warning", "time": 3},
+        {"action": "reset"},
+        {},
+    ],
+)
+def test_between_state_ignores_other_messages(data: dict[str, Any]) -> None:
+    """Other messages do not change the time between quests."""
+    assert between_state(ENDED, data, 2000.0) is None
+
+
+def test_between_state_does_not_change_its_arguments() -> None:
+    """The state and the message are unchanged."""
+    state = copy.deepcopy(RUNNING)
+    data = {"action": "ready"}
+    between_state(state, data, 2000.0)
+    assert state == RUNNING
+    assert data == {"action": "ready"}
+
+
+def test_quest_between_without_a_state_is_none() -> None:
+    """An empty state, an old state and an unknown value give None."""
+    assert quest_between({}, 100.0) is None
+    assert quest_between(ENDED, 100.0) is None
+    assert quest_between({**ENDED, "between": "bogus"}, 100.0) is None
+
+
+def test_quest_between_is_none_while_a_quest_is_active() -> None:
+    """An active quest wins even when the between keys are set."""
+    assert quest_between({**RUNNING, "between": "waiting", "nextquest": 5000.0}, 1100.0) is None
+
+
+def test_quest_between_results() -> None:
+    """Waiting gives the end, an unknown end gives None, available gives no end."""
+    waiting = {**ENDED, "between": "waiting", "nextquest": 5000.0}
+    assert quest_between(waiting, 100.0) == {"between": "waiting", "endtime": 5000.0}
+    unknown = {**ENDED, "between": "waiting", "nextquest": -1}
+    assert quest_between(unknown, 100.0) == {"between": "waiting", "endtime": None}
+    assert quest_between({**ENDED, "between": "available"}, 100.0) == {
+        "between": "available",
+        "endtime": None,
+    }
+
+
+def test_event_state_drops_only_the_between_keys() -> None:
+    """The payload copy has every key but the between keys and shares nothing."""
+    state = {**ENDED, "between": "waiting", "nextquest": 5.0, "nested": [1]}
+    payload = event_state(state)
+    assert set(BETWEEN_KEYS) == {"between", "nextquest"}
+    assert payload == {**ENDED, "nested": [1]}
+    payload["nested"].append(2)
+    assert state["nested"] == [1]
+
+
+def test_between_view_waiting_has_a_countdown(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The waiting view is valid and counts down to the next quest with a fallback text."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    from bastproxy.libs.webview import validate_view
+
+    view = build_between_view(make_builder(), {"between": "waiting", "endtime": 5000.0})
+    validate_view(view)
+    spans = [s for line in view["body"][0]["lines"] for s in line["spans"]]
+    assert [s["countdown"] for s in spans if "countdown" in s] == [5000.0]
+    assert "@YNext quest: @w" in view_texts(view)
+    assert "@Gany moment" in str(view)
+
+
+def test_between_view_waiting_without_an_end_shows_a_dash(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """With an unknown end the wait is a dash and there is no countdown."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    from bastproxy.libs.webview import validate_view
+
+    view = build_between_view(make_builder(), {"between": "waiting", "endtime": None})
+    validate_view(view)
+    assert not any("countdown" in s for line in view["body"][0]["lines"] for s in line["spans"])
+    assert "@w-" in view_texts(view)
+
+
+def test_between_view_available_is_black_on_red(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The available view is valid and the real converter gives black on red."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    from bastproxy.libs.webview import ViewBuilder, validate_view
+    from bastproxy.plugins.core.colors.libs._spans import line_spans
+    from bastproxy.plugins.core.colors.libs._tokenizer import tokenize
+
+    def to_spans(text: str) -> list[dict[str, Any]]:
+        return [span.as_dict() for span in line_spans(tokenize(text))]
+
+    view = build_between_view(ViewBuilder(to_spans), {"between": "available", "endtime": None})
+    validate_view(view)
+    spans = [s for line in view["body"][0]["lines"] for s in line["spans"]]
+    assert [(s["text"], s["fg"], s["bg"]) for s in spans] == [("You can quest again!", 0, 1)]
