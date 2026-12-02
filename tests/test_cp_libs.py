@@ -13,10 +13,12 @@ from aardwolf.cp.libs import (
     MOBSLEFT_PROVIDER_COLUMNS,
     NEVER_REGEX,
     SUFFIX_COMP,
+    SUMMARY_HINTS,
     TRIGGERS,
     WATCH_CHECK_REGEX,
     WATCH_INFO_REGEX,
     bonus_qp,
+    build_summary_view,
     cp_summary,
     info_mobs,
     info_starttime,
@@ -533,3 +535,113 @@ def test_watch_regexes_reject_other_commands(text: str) -> None:
     """Other commands, other words and trailing text do not match."""
     assert not re.match(WATCH_CHECK_REGEX, text)
     assert not re.match(WATCH_INFO_REGEX, text)
+
+
+def _to_spans(text: str) -> list[dict[str, object]]:
+    """A converter that gives one default span for the text."""
+    return [{"text": text, "fg": None, "bg": None, "bold": False}]
+
+
+def _summary(state: dict[str, object], level: int | None = 50) -> dict[str, object] | None:
+    """Build the summary view of a state with a core ViewBuilder."""
+    from bastproxy.libs.webview import ViewBuilder, validate_view
+
+    view = build_summary_view(ViewBuilder(_to_spans), state, 1000.0, level)
+    if view is not None:
+        validate_view(view)
+    return view
+
+
+def _on_cp(**changes: object) -> dict[str, object]:
+    """Return a state on a campaign with a live and a dead mob."""
+    state = new_state(500.0, 50)
+    state["mobsleft"] = [new_mob("A rat", "Sewers", False), new_mob("A bat", "Cave", True)]
+    state.update(changes)
+    return state
+
+
+def _texts(spans: list[dict[str, object]]) -> list[str]:
+    return [str(span["text"]) for span in spans]
+
+
+def test_summary_hints() -> None:
+    """The window is titled, opens on a change and has an empty hint."""
+    assert SUMMARY_HINTS == {"title": "Campaign", "open_on_change": True, "empty": "No campaign"}
+
+
+def test_summary_on_a_campaign() -> None:
+    """The header counts the mobs, dead ones are dimmed and the countdown ends the campaign."""
+    view = _summary(_on_cp())
+    assert view is not None
+    assert _texts(view["header"][0]["spans"]) == ["@YCampaign mobs left: @w2"]  # type: ignore[index]
+    rows = view["body"][0]["rows"]  # type: ignore[index]
+    assert [[_texts(cell)[0] for cell in row["cells"]] for row in rows] == [
+        ["@wA rat", "@wSewers"],
+        ["@DA bat", "@DCave"],
+    ]
+    spans = view["footer"][0]["spans"]  # type: ignore[index]
+    countdown = next(span for span in spans if "countdown" in span)
+    assert countdown["countdown"] == 500.0 + CP_DURATION
+    assert countdown["format"] == "auto"
+
+
+def test_summary_level_colours() -> None:
+    """The level is white when it is the character's, cyan when not, a dash when unknown."""
+    same = _summary(_on_cp(), level=50)
+    other = _summary(_on_cp(), level=60)
+    unknown = _summary(_on_cp(level=None), level=60)
+    assert same is not None
+    assert other is not None
+    assert unknown is not None
+    assert _texts(same["footer"][0]["spans"])[-1] == "@Y - Level: @w50"  # type: ignore[index]
+    assert _texts(other["footer"][0]["spans"])[-1] == "@Y - Level: @C50"  # type: ignore[index]
+    assert _texts(unknown["footer"][0]["spans"])[-1] == "@Y - Level: @w-"  # type: ignore[index]
+
+
+def test_summary_escapes_mud_text() -> None:
+    """An @ in a name or a location is doubled."""
+    state = _on_cp()
+    state["mobsleft"] = [new_mob("@RBad", "@Gwhere", False)]
+    view = _summary(state)
+    assert view is not None
+    cells = view["body"][0]["rows"][0]["cells"]  # type: ignore[index]
+    assert [_texts(cell)[0] for cell in cells] == ["@w@@RBad", "@w@@Gwhere"]
+
+
+def test_summary_with_no_mobs_left() -> None:
+    """A campaign with no mobs left still builds a valid view."""
+    view = _summary(_on_cp(mobsleft=[]))
+    assert view is not None
+    assert view["body"][0]["rows"] == []  # type: ignore[index]
+    assert _texts(view["header"][0]["spans"]) == ["@YCampaign mobs left: @w0"]  # type: ignore[index]
+
+
+def test_summary_without_a_start_time_shows_a_dash() -> None:
+    """With no start time there is no countdown."""
+    view = _summary(_on_cp(starttime=0))
+    assert view is not None
+    spans = view["footer"][0]["spans"]  # type: ignore[index]
+    assert not any("countdown" in span for span in spans)
+    assert "@w-" in _texts(spans)
+
+
+def _line(view: dict[str, object] | None) -> str:
+    assert view is not None
+    return _texts(view["body"][0]["lines"][0]["spans"])[0]  # type: ignore[index]
+
+
+def test_summary_off_a_campaign() -> None:
+    """Off a campaign one line says whether a campaign can be taken; cantake comes first."""
+    off: dict[str, object] = {"oncp": False, "cantake": False, "shtime": None}
+    assert _line(_summary(off)) == "@wYou may not take a campaign yet"
+    assert _line(_summary({**off, "shtime": "1 hour"})) == "@wYou can take a campaign in: 1 hour"
+    assert (
+        _line(_summary({**off, "cantake": True, "shtime": "1 hour"}))
+        == "@wYou can take a campaign at this level"
+    )
+    assert _line(_summary({**off, "shtime": "@Rsoon"})) == ("@wYou can take a campaign in: @@Rsoon")
+
+
+def test_summary_is_none_when_nothing_is_known() -> None:
+    """A state that has never been on or off a campaign gives no view."""
+    assert _summary({}) is None

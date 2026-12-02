@@ -134,7 +134,7 @@ provider, so a page updates without polling.
 | Topic | Page path | Kind |
 | :--- | :--- | :--- |
 | `aardwolf.cp.mobsleft` | `/data/aardwolf/cp/mobsleft` | table |
-| `aardwolf.cp.summary` | `/data/aardwolf/cp/summary` | json |
+| `aardwolf.cp.summary` | `/data/aardwolf/cp/summary` | view |
 
 `mobsleft` has one row for each mob left and these columns:
 
@@ -147,10 +147,20 @@ provider, so a page updates without polling.
 The table is empty when the character is not on a campaign. Every label is a whole word, so the columns have no separate full name. Cell text is plain: the core web
 plugin escapes colour codes.
 
-`summary` is json with `oncp`, `level` (the total level when the campaign started),
-`completeby` (the Complete By text of the server), `starttime`, `endtime` (the start plus 7 days),
-`timeleft` (seconds, never below 0) and `mobsleft` (the count). Off a campaign `oncp` is false,
-the count is 0 and the other fields are null.
+`summary` is the campaign window, a structured view titled Campaign that opens on its own when it
+changes. The empty text is "No campaign", shown only while nothing is known yet.
+
+- On a campaign: the header "Campaign mobs left: N", a table of mobs (Mob, Location) with dead mobs
+  dimmed, and a footer with "Time to go:" as a live countdown to the end of the campaign (start plus
+  7 days) and the campaign level. The level is coloured when it is not the character's current level.
+  The countdown uses the `auto` format, so a full campaign reads `167:59:59`; core has no days format.
+- Off a campaign the window stays visible with one line: "You can take a campaign at this level"
+  when `cantake` is true, else "You can take a campaign in: <time>" when a wait time is known, else
+  "You may not take a campaign yet". `cantake` wins over a stale wait time.
+
+Mob names, locations and wait times are escaped, so MUD text cannot inject colour codes. The limit
+lines (`cantake`, need to level, wait time) and a level gain on a campaign raise the summary change, so
+the window follows them.
 
 ## Commands
 

@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol
 
 from aardwolf._libs import aardu
 
@@ -14,6 +14,7 @@ SUFFIX_FAILED = "failed"
 
 EVENT_MOBK_KILL = "ev_plugins.aardwolf.mobk_kill"
 EVENT_CHAR_ACTIVE = "ev_libs.api_character_active"
+EVENT_LEVEL_GAIN = "ev_plugins.aardwolf.level_gain"
 EVENT_DISCONNECT = "ev_libs.net.mud_muddisconnect"
 # the questmasters come from the aardwolf config plugin; its API and event are used by name,
 # because a plugin never imports another plugin's package
@@ -61,6 +62,13 @@ MOBSLEFT_PROVIDER_COLUMNS: list[dict[str, str]] = [
     {"name": "location", "label": "Location", "type": "text"},
     {"name": "dead", "label": "Dead", "type": "int"},
 ]
+
+# display hints for socket clients; the fields and the countdown are part of the view
+SUMMARY_HINTS: dict[str, Any] = {
+    "title": "Campaign",
+    "open_on_change": True,
+    "empty": "No campaign",
+}
 
 # a campaign lasts 7 days from the moment it is taken
 CP_DURATION = 7 * 24 * 3600
@@ -505,3 +513,99 @@ def cp_summary(state: Mapping[str, Any], now: float) -> dict[str, Any]:
         "timeleft": max(0, int(endtime - now)) if endtime is not None else None,
         "mobsleft": len(state.get("mobsleft", [])),
     }
+
+
+class _ViewBuilder(Protocol):
+    """The part of the core ViewBuilder the campaign view uses."""
+
+    def spans(self, text: str) -> list[dict[str, Any]]:
+        """The spans of one line of text."""
+        ...
+
+    def countdown(self, end: float, text: str = "", *, format: str | None = None) -> dict[str, Any]:
+        """One span that shows the time left until ``end``."""
+        ...
+
+    def column(self, _id: str, _header: str, /) -> dict[str, Any]:
+        """A table column."""
+        ...
+
+    def row(self, *cells: str) -> dict[str, Any]:
+        """A table row."""
+        ...
+
+    def table(self, columns: list[dict[str, Any]], rows: list[dict[str, Any]]) -> dict[str, Any]:
+        """A table node."""
+        ...
+
+    def view(
+        self,
+        *body: Mapping[str, Any],
+        header: list[Mapping[str, Any]] | None = None,
+        footer: list[Mapping[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """The root of a view."""
+        ...
+
+
+def _escape(value: object) -> str:
+    """Return MUD text with each ``@`` doubled, so it cannot add colour codes."""
+    return str(value).replace("@", "@@")
+
+
+def _text(builder: _ViewBuilder, spans: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return a text node of one line."""
+    return {"type": "text", "lines": [{"spans": spans}]}
+
+
+def build_summary_view(
+    builder: _ViewBuilder,
+    state: Mapping[str, Any],
+    now: float,
+    current_level: int | None,
+) -> dict[str, Any] | None:
+    """Return the campaign window as a view, or None when nothing is known yet.
+
+    ``builder`` is a core ``ViewBuilder``, passed in so this module imports nothing. On a
+    campaign the view has the mobs-left header, a table of the mobs (dead ones dimmed) and a
+    footer with a countdown to the campaign's end and its level. Off a campaign it is one line:
+    ``cantake`` is checked before ``shtime``, because ``shtime`` is never cleared once set. MUD
+    text is escaped.
+    """
+    if "oncp" not in state:
+        return None
+    if not state.get("oncp"):
+        if state.get("cantake"):
+            line = "@wYou can take a campaign at this level"
+        elif state.get("shtime"):
+            line = f"@wYou can take a campaign in: {_escape(state['shtime'])}"
+        else:
+            line = "@wYou may not take a campaign yet"
+        return builder.view(_text(builder, builder.spans(line)))
+    mobs = list(state.get("mobsleft", []))
+    header = {"spans": builder.spans(f"@YCampaign mobs left: @w{len(mobs)}")}
+    rows = []
+    for mob in mobs:
+        color = "@D" if mob.get("mobdead") else "@w"
+        rows.append(
+            builder.row(
+                f"{color}{_escape(mob.get('name', ''))}",
+                f"{color}{_escape(mob.get('location', ''))}",
+            )
+        )
+    table = builder.table(
+        [builder.column("mob", "@YMob"), builder.column("location", "@YLocation")], rows
+    )
+    footer = builder.spans("@YTime to go: @w")
+    starttime = state.get("starttime")
+    if starttime:
+        footer.append(builder.countdown(starttime + CP_DURATION, "@Gtime is up", format="auto"))
+    else:
+        footer += builder.spans("@w-")
+    level = state.get("level")
+    if level is None:
+        footer += builder.spans("@Y - Level: @w-")
+    else:
+        color = "@w" if level == current_level else "@C"
+        footer += builder.spans(f"@Y - Level: {color}{level}")
+    return builder.view(table, header=[header], footer=[{"spans": footer}])
