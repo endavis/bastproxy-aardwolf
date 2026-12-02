@@ -40,7 +40,26 @@ The plugin registers to `ev_libs.net.mud_gmcp_comm.quest` and reads the `action`
 - **comp.** Sets `finishtime`, merges every key of the message into the state and raises
   `quest_comp`.
 - **fail, timeout.** Set `finishtime` and `failed` to 1 and raise `quest_failed`.
-- **status.** Raises `quest_status` with the message. The state does not change.
+- **status.** Raises `quest_status` with a copy of the message and syncs the saved quest from it
+  (message meanings: <https://www.aardwolf.com/wiki/index.php/Clients/GMCP>, comm.quest). The
+  `status_state` helper gives the new state, or nothing when the state does not change:
+    1. No `targ`, `target`, `timer` or `time` (for example `status: ready`): an active quest ends.
+       `finishtime` is set to now and `outcome_unknown` to 1, `failed` stays 0. The proxy did not
+       see how it ended, so no comp, failed, start or killed event is raised and statdb and statmn
+       count nothing.
+    2. No minutes left (`timer`, or `time` once the target is killed): no change.
+    3. Same quest (a saved active quest and `targ` absent, `missing` or equal to `mobname`): keeps
+       `starttime`, `level`, `mobname`, `mobroom` and `mobarea`, and sets `stimer` so the end is
+       now plus the minutes. A killed target sets `killedtime` once.
+    4. A new quest (a real `targ` and no active saved quest, or a different target): the state is
+       set as for start with `starttime` now, as the real start is unknown, and `stimer` from the
+       minutes left. A killed target sets `killedtime`.
+    5. Otherwise no change.
+
+  `outcome_unknown` is 1 only after rule 1, and `complete` in the web snapshot is false for such a
+  quest. The provider changes after every status message. A quest synced from a status is not
+  highlighted by scanh until the next quest start, as scanh highlights from `quest_start`. The
+  proxy already sends `request quest` after connecting, so a quest running on connect is synced.
 - **reset.** Raises `quest_reset` with no data.
 - **Other input.** A message that is not a dict, has no `action` or has an unknown one raises
   nothing. Every message is logged at debug level.
@@ -56,7 +75,7 @@ The plugin registers to `ev_libs.net.mud_gmcp_comm.quest` and reads the `action`
 | `ev_plugins.aardwolf.quest_killed` | the state keys |
 | `ev_plugins.aardwolf.quest_comp` | the state keys plus the keys of the GMCP comp message: `action`, `qp`, `double`, `daily`, `totqp`, `gold`, `tierqp`, `mccp`, `lucky`, `opk`, `hardcore`, `tp`, `trains`, `pracs`, `completed` (quests completed) and `wait` (minutes until the next quest) |
 | `ev_plugins.aardwolf.quest_failed` | the state keys, with `failed` 1 |
-| `ev_plugins.aardwolf.quest_status` | `action` of the GMCP status message plus its `status`, or `wait` (minutes until the next quest can be taken) |
+| `ev_plugins.aardwolf.quest_status` | `action` of the GMCP status message plus its `status`, or `wait` (minutes until the next quest can be taken), and during a quest `targ`, `room`, `area`, `timer`, `time` and `target` |
 | `ev_plugins.aardwolf.quest_reset` | none |
 
 Every payload is a plain dict copy; changing it does not change the saved state.

@@ -25,6 +25,7 @@ from ..libs import (
     build_current_view,
     quest_current,
     start_state,
+    status_state,
 )
 
 
@@ -116,6 +117,10 @@ class QuestPlugin(BasePlugin):
             self.quest["failed"] = 1
             payload = copy.deepcopy(dict(self.quest))
         elif action == "status":
+            new = status_state(self.quest, data, self._now(), self._level())
+            if new is not None:
+                self.quest.clear()
+                self.quest.update(new)
             payload = copy.deepcopy(data)
         else:
             payload = {}

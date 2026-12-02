@@ -471,3 +471,92 @@ def test_a_refused_provider_raises_nothing(monkeypatch: pytest.MonkeyPatch, tmp_
     plugin._eventcb_quest()
     assert fake.providers == {}
     assert fake.provider_changes == []
+
+
+def _view_lines(env: Env) -> str:
+    """The text of the current view's lines, joined."""
+    snapshot = env.fake.providers["current"][0]()
+    assert snapshot is not None
+    return str(snapshot)
+
+
+def test_status_syncs_an_unknown_quest(env: Env) -> None:
+    """A status message with a target and a timer saves the quest and shows the countdown."""
+    before = len(env.fake.provider_changes)
+    env.send({"action": "status", "status": "active", "targ": "a bat", "timer": 20, "room": "Cave"})
+    assert env.plugin.quest["mobname"] == "a bat"
+    assert env.plugin.quest["starttime"] == NOW
+    assert env.plugin.quest["stimer"] == 20
+    assert len(env.fake.provider_changes) == before + 1
+    assert [name for name, _ in env.fake.raised] == ["ev_plugins.aardwolf.quest_status"]
+    text = _view_lines(env)
+    assert "a bat" in text
+    assert "countdown" in text
+
+
+def test_status_ready_empties_the_view(env: Env) -> None:
+    """The ready status ends the saved quest and raises only quest_status."""
+    env.send(START)
+    env.send({"action": "status", "status": "ready"})
+    assert [name for name, _ in env.fake.raised] == [
+        "ev_plugins.aardwolf.quest_start",
+        "ev_plugins.aardwolf.quest_status",
+    ]
+    assert env.plugin.quest["outcome_unknown"] == 1
+    assert env.plugin.quest["finishtime"] == NOW
+    assert env.plugin.quest["failed"] == 0
+    assert env.fake.providers["current"][0]() is None
+
+
+def test_status_same_target_keeps_start_and_level(env: Env) -> None:
+    """A status for the saved target keeps the start and the level."""
+    env.send(START)
+    level = env.plugin.quest["level"]
+    env.send({"action": "status", "targ": "a rat", "timer": 10})
+    assert env.plugin.quest["starttime"] == NOW
+    assert env.plugin.quest["level"] == level
+    assert env.plugin.quest["mobarea"] == "Sewers"
+
+
+def test_status_killed_shows_target_killed(env: Env) -> None:
+    """A killed status sets killedtime and the view says the target is killed."""
+    env.send(START)
+    env.send({"action": "status", "target": "killed", "time": 8, "targ": "a rat"})
+    assert env.plugin.quest["killedtime"] == NOW
+    assert "Target killed" in _view_lines(env)
+
+
+def test_status_missing_target_keeps_the_target(env: Env) -> None:
+    """A missing target keeps the saved quest."""
+    env.send(START)
+    env.send({"action": "status", "targ": "missing", "timer": 10})
+    assert env.plugin.quest["mobname"] == "a rat"
+
+
+def test_status_raises_one_provider_change_each(env: Env) -> None:
+    """Every status message raises one provider change, changed or not."""
+    for data in (
+        {"action": "status", "targ": "a bat", "timer": 5},
+        {"action": "status", "targ": "a bat"},
+        {"action": "status", "status": "ready"},
+        {"action": "status", "status": "ready"},
+    ):
+        before = len(env.fake.provider_changes)
+        env.send(data)
+        assert len(env.fake.provider_changes) == before + 1
+
+
+def test_status_events_are_described() -> None:
+    """The status event describes its keys and cites the GMCP page."""
+    info = SUFFIX_EVENTS["status"]
+    assert any("Clients/GMCP" in line for line in info["description"])
+    assert {"timer", "time", "target", "targ", "status"} <= set(info["arg_descriptions"])
+
+
+def test_status_state_persists(env: Env) -> None:
+    """The state a status message saves is read back by a new plugin."""
+    env.send({"action": "status", "targ": "a bat", "timer": 20})
+    env.plugin._phook_save()
+    other = build(env.home, FakeApi())
+    assert other.quest["mobname"] == "a bat"
+    assert other.quest["stimer"] == 20

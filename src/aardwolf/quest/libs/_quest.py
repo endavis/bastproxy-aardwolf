@@ -38,6 +38,7 @@ _STATE_KEYS = {
     "stimer": "the timer of the quest from the start message, in minutes",
     "level": "the total level of the character when the quest started",
     "failed": "1 when the quest failed, else 0",
+    "outcome_unknown": "1 when a status message showed the quest ended, so the outcome is unknown",
 }
 
 _COMP_KEYS = {
@@ -81,7 +82,11 @@ EVENTS: dict[str, dict[str, Any]] = {
         "arg_descriptions": dict(_STATE_KEYS),
     },
     "status": {
-        "description": ["raised with the GMCP status message of the quest"],
+        "description": [
+            "raised with the GMCP status message of the quest",
+            "the message also updates the saved quest, see "
+            "https://www.aardwolf.com/wiki/index.php/Clients/GMCP (comm.quest)",
+        ],
         "arg_descriptions": {
             "action": "the GMCP action, status",
             "status": "the status of the quest, as the MUD reports it",
@@ -89,7 +94,8 @@ EVENTS: dict[str, dict[str, Any]] = {
             "targ": "the name of the quest target mob, as in the status message",
             "room": "the name of the room of the quest target, as in the status message",
             "area": "the name of the area of the quest target, as in the status message",
-            "time": "a time value the MUD sends in the status message during a quest",
+            "time": "the minutes remaining on the quest once the target is killed, "
+            "from the status message",
             "timer": "the minutes remaining on the quest, from the status message",
             "target": "killed when the quest target is dead, from the status message",
         },
@@ -114,6 +120,59 @@ def start_state(data: Mapping[str, Any], now: float, level: int) -> dict[str, An
         "level": level,
         "failed": 0,
     }
+
+
+def _minutes(data: Mapping[str, Any], killed: bool) -> float | None:
+    """Return the minutes left from a status message, or None when it has none."""
+    for key in ("timer", "time") if killed else ("timer",):
+        value = data.get(key)
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            return float(value)
+    return None
+
+
+def status_state(
+    state: Mapping[str, Any], data: Mapping[str, Any], now: float, level: int
+) -> dict[str, Any] | None:
+    """Return the quest state a GMCP status message gives, or None when nothing changes.
+
+    The message meanings are from the comm.quest page of
+    https://www.aardwolf.com/wiki/index.php/Clients/GMCP. A message without ``targ``,
+    ``target``, ``timer`` and ``time`` (for example ``status: ready``) ends an active
+    quest with ``outcome_unknown`` set, as the proxy did not see how it ended. A message
+    with minutes left keeps the saved quest when it is the same one, moving only ``stimer``
+    so the end is now plus the minutes, or starts a quest from the message when none is
+    saved or the target differs (the real start time is unknown, so ``starttime`` is now).
+    The arguments are not changed.
+    """
+    active = bool(quest_current(state, now)["active"])
+    killed = data.get("target") == "killed"
+    if not any(key in data for key in ("targ", "target", "timer", "time")):
+        if not active:
+            return None
+        new = dict(state)
+        new["finishtime"] = now
+        new["outcome_unknown"] = 1
+        return new
+    minutes = _minutes(data, killed)
+    if minutes is None:
+        return None
+    targ = data.get("targ")
+    named = isinstance(targ, str) and targ not in ("", "missing")
+    if active and (not named or targ == state.get("mobname")):
+        new = dict(state)
+        start = state.get("starttime") or now
+        new["stimer"] = minutes + (now - start) / 60
+        if killed and state.get("killedtime", -1) == -1:
+            new["killedtime"] = now
+        return new
+    if not named:
+        return None
+    new = start_state(data, now, level)
+    new["stimer"] = minutes
+    if killed:
+        new["killedtime"] = now
+    return new
 
 
 def quest_current(state: Mapping[str, Any], now: float) -> dict[str, Any]:
@@ -141,7 +200,7 @@ def quest_current(state: Mapping[str, Any], now: float) -> dict[str, Any]:
         "endtime": endtime,
         "timeleft": max(0, int(endtime - now)) if active and endtime is not None else None,
         "killed": state.get("killedtime", -1) != -1,
-        "complete": finished and not failed,
+        "complete": finished and not failed and not state.get("outcome_unknown"),
         "failed": failed,
     }
 
