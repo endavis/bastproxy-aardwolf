@@ -344,6 +344,25 @@ def test_live_status_keys_are_described(env: Env) -> None:
     assert_raised_described(env.fake.raised, EVENTS)
 
 
+def test_live_status_during_quest_keys_are_described(env: Env) -> None:
+    """The status message during a quest carries targ, room, area, time, timer and target (#244)."""
+    env.send(
+        {
+            "action": "status",
+            "status": "active",
+            "targ": "a rat",
+            "room": "Dark Hall",
+            "area": "Sewers",
+            "time": 12,
+            "timer": 30,
+            "target": "killed",
+        }
+    )
+    assert [name for name, _ in env.fake.raised] == ["ev_plugins.aardwolf.quest_status"]
+    assert env.fake.raised[0][1]["targ"] == "a rat"
+    assert_raised_described(env.fake.raised, EVENTS)
+
+
 CHANGED = [(PLUGIN_ID, "current")]
 
 
