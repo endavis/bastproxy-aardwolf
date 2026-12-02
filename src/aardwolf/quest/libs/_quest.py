@@ -1,7 +1,7 @@
 """Constants and the state helper of the quest plugin. No bastproxy imports."""
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Protocol
 
 EVENT_GMCP_QUEST = "ev_libs.net.mud_gmcp_comm.quest"
 
@@ -21,16 +21,9 @@ ACTION_EVENTS: dict[str, str] = {
 WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
 WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
 PROVIDER_CURRENT = "current"
-# display hints for socket clients; timeleft and the flags stay in the snapshot, unlisted
+# display hints for socket clients; the fields and the countdown are part of the view
 CURRENT_HINTS: dict[str, Any] = {
     "title": "Quest",
-    "fields": [
-        {"name": "target", "label": "Target"},
-        {"name": "area", "label": "Area"},
-        {"name": "room", "label": "Room"},
-        {"name": "endtime", "label": "Time left"},
-    ],
-    "countdown": ["endtime"],
     "open_on_change": True,
     "empty": "No quest",
 }
@@ -145,3 +138,48 @@ def quest_current(state: Mapping[str, Any], now: float) -> dict[str, Any]:
         "complete": finished and not failed,
         "failed": failed,
     }
+
+
+class _ViewBuilder(Protocol):
+    """The part of the core ViewBuilder the quest view uses."""
+
+    def spans(self, text: str) -> list[dict[str, Any]]:
+        """The spans of one line of text."""
+        ...
+
+    def countdown(self, end: float, text: str = "") -> dict[str, Any]:
+        """One span that shows the time left until ``end``."""
+        ...
+
+    def view(self, *body: Mapping[str, Any]) -> dict[str, Any]:
+        """The root of a view."""
+        ...
+
+
+def build_current_view(builder: _ViewBuilder, current: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the quest window as a view, from a ``quest_current`` result.
+
+    ``builder`` is a core ``ViewBuilder``, passed in so this module imports nothing. The MUD's
+    text is escaped so it cannot add colour codes. A quest with an end time shows the time left
+    as a countdown, else a dash.
+    """
+
+    def label(name: str, value: str) -> dict[str, Any]:
+        text = str(value).replace("@", "@@")
+        return {"spans": builder.spans(f"@Y{name}: @w{text}")}
+
+    lines = [
+        label("Target", current.get("target") or "-"),
+        label("Area", current.get("area") or "-"),
+        label("Room", current.get("room") or "-"),
+    ]
+    endtime = current.get("endtime")
+    time_left = builder.spans("@YTime left: @w")
+    if endtime is None:
+        time_left += builder.spans("@w-")
+    else:
+        time_left.append(builder.countdown(endtime, "@Gtime is up"))
+    lines.append({"spans": time_left})
+    if current.get("killed"):
+        lines.append({"spans": builder.spans("@GTarget killed")})
+    return builder.view({"type": "text", "lines": lines})
