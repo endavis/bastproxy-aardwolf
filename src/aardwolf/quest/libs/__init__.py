@@ -11,6 +11,7 @@ from ._quest import (
     build_current_view,
     quest_current,
     start_state,
+    status_state,
 )
 
 __all__ = [
@@ -24,4 +25,5 @@ __all__ = [
     "build_current_view",
     "quest_current",
     "start_state",
+    "status_state",
 ]

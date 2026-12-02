@@ -241,3 +241,150 @@ def test_view_escapes_the_mud_text(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     assert "@YTarget: @w@@Rbad" in seen
     assert "@YArea: @w@@gA" in seen
     assert "@YRoom: @wx@@y" in seen
+
+
+def _saved(**changes: object) -> dict[str, Any]:
+    """A saved active quest started at 1000 with 30 minutes, for the status tests."""
+    state: dict[str, Any] = {
+        "starttime": 1000.0,
+        "finishtime": -1,
+        "killedtime": -1,
+        "mobname": "a rat",
+        "mobarea": "Sewers",
+        "mobroom": "Dark Hall",
+        "stimer": 30,
+        "level": 77,
+        "failed": 0,
+    }
+    state.update(changes)
+    return state
+
+
+def test_status_state_same_target_moves_the_end() -> None:
+    """The same target keeps the start and level, and the end is now plus the minutes."""
+    from aardwolf.quest.libs import status_state
+
+    data = {"action": "status", "status": "active", "targ": "a rat", "timer": 20}
+    new = status_state(_saved(), data, 1600.0, 5)
+    assert new is not None
+    assert new["starttime"] == 1000.0
+    assert new["level"] == 77
+    assert new["mobarea"] == "Sewers"
+    assert new["starttime"] + new["stimer"] * 60 == 1600.0 + 20 * 60
+
+
+def test_status_state_different_target_starts_a_quest() -> None:
+    """A different target replaces the quest, starting now at the given level."""
+    from aardwolf.quest.libs import status_state
+
+    data = {"targ": "a bat", "area": "Caves", "room": "Wet Cave", "timer": 12}
+    new = status_state(_saved(), data, 1600.0, 5)
+    assert new is not None
+    assert (new["mobname"], new["mobarea"], new["mobroom"]) == ("a bat", "Caves", "Wet Cave")
+    assert (new["starttime"], new["stimer"], new["level"]) == (1600.0, 12, 5)
+    assert new["killedtime"] == -1
+
+
+def test_status_state_no_saved_quest_starts_one() -> None:
+    """With no saved quest, a message with a target and timer starts one."""
+    from aardwolf.quest.libs import status_state
+
+    new = status_state({}, {"targ": "a bat", "timer": 9}, 50.0, 3)
+    assert new is not None
+    assert (new["mobname"], new["starttime"], new["stimer"], new["failed"]) == ("a bat", 50.0, 9, 0)
+
+
+@pytest.mark.parametrize("change", [{"finishtime": 1500.0}, {"failed": 1}])
+def test_status_state_after_a_finished_quest_starts_a_new_one(change: dict[str, Any]) -> None:
+    """A completed or failed saved quest is not active, so the target starts a new quest."""
+    from aardwolf.quest.libs import status_state
+
+    new = status_state(_saved(**change), {"targ": "a rat", "timer": 10}, 2000.0, 8)
+    assert new is not None
+    assert (new["starttime"], new["finishtime"], new["failed"], new["level"]) == (
+        2000.0,
+        -1,
+        0,
+        8,
+    )
+
+
+def test_status_state_missing_target_keeps_the_saved_one() -> None:
+    """A missing target, or none, with minutes left keeps the saved quest."""
+    from aardwolf.quest.libs import status_state
+
+    for data in ({"targ": "missing", "timer": 10}, {"timer": 10}):
+        new = status_state(_saved(), data, 1060.0, 5)
+        assert new is not None
+        assert new["mobname"] == "a rat"
+        assert new["starttime"] + new["stimer"] * 60 == 1060.0 + 600
+
+
+def test_status_state_missing_target_without_a_quest_is_none() -> None:
+    """A missing target and no active quest changes nothing."""
+    from aardwolf.quest.libs import status_state
+
+    assert status_state({}, {"targ": "missing", "timer": 10}, 1.0, 5) is None
+
+
+def test_status_state_killed_sets_killedtime_once() -> None:
+    """A killed message uses time for the minutes and sets killedtime only the first time."""
+    from aardwolf.quest.libs import status_state
+
+    data = {"target": "killed", "time": 15, "targ": "a rat"}
+    first = status_state(_saved(), data, 1300.0, 5)
+    assert first is not None
+    assert first["killedtime"] == 1300.0
+    assert first["starttime"] + first["stimer"] * 60 == 1300.0 + 900
+    second = status_state(first, data, 1400.0, 5)
+    assert second is not None
+    assert second["killedtime"] == 1300.0
+
+
+def test_status_state_killed_new_quest_sets_killedtime() -> None:
+    """A killed message for a quest not saved starts it with killedtime set."""
+    from aardwolf.quest.libs import status_state
+
+    new = status_state({}, {"target": "killed", "targ": "a bat", "time": 4}, 70.0, 5)
+    assert new is not None
+    assert (new["killedtime"], new["stimer"]) == (70.0, 4)
+
+
+@pytest.mark.parametrize("data", [{"status": "ready"}, {"wait": 5}])
+def test_status_state_ended_marks_outcome_unknown(data: dict[str, Any]) -> None:
+    """A message with no quest keys ends the active quest without a failure."""
+    from aardwolf.quest.libs import status_state
+
+    new = status_state(_saved(), data, 1700.0, 5)
+    assert new is not None
+    assert (new["finishtime"], new["outcome_unknown"], new["failed"]) == (1700.0, 1, 0)
+    current = quest_current(new, 1700.0)
+    assert (current["active"], current["complete"], current["failed"]) == (False, False, False)
+
+
+def test_status_state_ended_without_a_quest_is_none() -> None:
+    """The ready status with no active quest changes nothing."""
+    from aardwolf.quest.libs import status_state
+
+    assert status_state({}, {"status": "ready"}, 1.0, 5) is None
+    assert status_state(_saved(finishtime=5), {"status": "ready"}, 9.0, 5) is None
+
+
+def test_status_state_target_without_minutes_is_none() -> None:
+    """A target with no timer changes nothing."""
+    from aardwolf.quest.libs import status_state
+
+    assert status_state(_saved(), {"targ": "a bat"}, 1.0, 5) is None
+    assert status_state({}, {"targ": "a bat"}, 1.0, 5) is None
+
+
+def test_status_state_does_not_change_its_arguments() -> None:
+    """The saved state and the message are left as they were."""
+    from aardwolf.quest.libs import status_state
+
+    state = _saved()
+    data = {"targ": "a bat", "timer": 3, "target": "killed"}
+    state_before, data_before = copy.deepcopy(state), copy.deepcopy(data)
+    status_state(state, data, 9.0, 5)
+    status_state(state, {"status": "ready"}, 9.0, 5)
+    assert (state, data) == (state_before, data_before)
