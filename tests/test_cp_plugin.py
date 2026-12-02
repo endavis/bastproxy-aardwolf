@@ -125,6 +125,7 @@ class FakeApi:
         self.toggles: list[tuple[str, bool]] = []
         self.add_ok = True
         self.provider_ok = True
+        self.provider_titles: dict[str, str | None] = {}
         self.providers: dict[
             str, tuple[Callable[[], Any], list[dict[str, str]] | None, str, Any]
         ] = {}
@@ -180,11 +181,13 @@ class FakeApi:
         columns: list[dict[str, str]] | None = None,
         kind: str = "json",
         event: str | None = None,
+        title: str | None = None,
     ) -> str | None:
         """Record a web.provider.add call; return the topic, or None when refused."""
         if not self.provider_ok:
             return None
         self.providers[name] = (snapshot, columns, kind, event)
+        self.provider_titles[name] = title
         return f"{owner}.{name}"
 
     def _provider_changed(self, owner: str, name: str) -> bool:
@@ -1451,3 +1454,8 @@ def test_other_commands_do_not_trigger_the_cp_watches(env: Env) -> None:
         env.fake.type_watch(command)
     assert not env.fake.group_on("cpcheck")
     assert not env.fake.group_on("cpinfo")
+
+
+def test_web_providers_register_with_titles(env: Env) -> None:
+    """Each provider is offered with its title, so clients can label it."""
+    assert env.fake.provider_titles == {"mobsleft": "Campaign Mobs Left", "summary": "Campaign"}

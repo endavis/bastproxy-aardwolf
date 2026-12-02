@@ -46,6 +46,7 @@ class FakeApi:
         self.trigger_adds: list[tuple[str, str]] = []
         self.trigger_regs: list[tuple[str, Callable[..., Any]]] = []
         self.provider_adds: list[tuple[str, str, Callable[..., Any]]] = []
+        self.provider_titles: dict[str, str | None] = {}
         self.provider_ok = True
         self.provider_raises: list[tuple[str, str]] = []
 
@@ -99,8 +100,11 @@ class FakeApi:
         self.trigger_regs.append((trigger_id, func))
         return True
 
-    def _provider_add(self, owner: str, name: str, snapshot: Callable[..., Any]) -> str | None:
+    def _provider_add(
+        self, owner: str, name: str, snapshot: Callable[..., Any], title: str | None = None
+    ) -> str | None:
         self.provider_adds.append((owner, name, snapshot))
+        self.provider_titles[name] = title
         return f"{owner}.{name}" if self.provider_ok else None
 
     def _provider_raise(self, owner: str, name: str) -> bool:
@@ -417,3 +421,9 @@ def test_vitals_disconnect_raises_change(env: Env) -> None:
     env.plugin._phook_add_web_providers()
     env.plugin._eventcb_mud_disconnected()
     assert env.fake.provider_raises == [("plugins.aardwolf.connect", "vitals")]
+
+
+def test_vitals_provider_registers_with_a_title(env: Env) -> None:
+    """The vitals provider is offered with its title."""
+    env.plugin._phook_add_web_providers()
+    assert env.fake.provider_titles == {"vitals": "Vitals"}

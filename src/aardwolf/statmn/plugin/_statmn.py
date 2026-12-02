@@ -37,6 +37,7 @@ from ..libs import (
     NO_DB,
     SELECT_API,
     SESSION_PROVIDER,
+    SESSION_PROVIDER_TITLE,
     SETTING_LINE_LENGTH,
     WEB_PROVIDER_ADD,
     WEB_PROVIDER_CHANGED,
@@ -110,7 +111,9 @@ class StatmnPlugin(BasePlugin):
     def _phook_add_web_providers(self) -> None:
         """Offer the session totals as a web data provider."""
         self._web_providers = set()
-        if self.api(WEB_PROVIDER_ADD)(self.plugin_id, SESSION_PROVIDER, self._provider_session):
+        if self.api(WEB_PROVIDER_ADD)(
+            self.plugin_id, SESSION_PROVIDER, self._provider_session, title=SESSION_PROVIDER_TITLE
+        ):
             self._web_providers.add(SESSION_PROVIDER)
         if self._session_start is None and self.api("plugins.core.proxy:mud.is.connected")():
             self._session_start = self._connected_time()

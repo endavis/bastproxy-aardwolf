@@ -53,6 +53,7 @@ class FakeApi:
         self.perlevel: object = 2000
         self.select_exists = True
         self.provider_ok = True
+        self.provider_titles: dict[str, str | None] = {}
         self.providers: dict[str, tuple[Callable[..., Any], list[dict[str, str]] | None, str]] = {}
         self.provider_changes: list[tuple[str, str]] = []
         self.connection: object = None
@@ -105,11 +106,13 @@ class FakeApi:
         snapshot: Callable[[], Any],
         columns: list[dict[str, str]] | None = None,
         kind: str = "json",
+        title: str | None = None,
     ) -> str | None:
         """Record a web.provider.add call; return the topic, or None when refused."""
         if not self.provider_ok:
             return None
         self.providers[name] = (snapshot, columns, kind)
+        self.provider_titles[name] = title
         return f"{owner}.{name}"
 
     def _provider_changed(self, owner: str, name: str) -> bool:
@@ -716,3 +719,7 @@ def test_session_registrations() -> None:
 
 def test_session_start_is_saved_on_reload(env: Env) -> None:
     assert "_session_start" in env.plugin.attributes_to_save_on_reload
+
+
+def test_the_session_provider_registers_with_a_title(provided: Env) -> None:
+    assert provided.fake.provider_titles == {"session": "Session Stats"}

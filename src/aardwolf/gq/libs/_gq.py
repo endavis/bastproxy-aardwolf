@@ -38,6 +38,8 @@ WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
 WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
 PROVIDER_MOBSLEFT = "mobsleft"
 PROVIDER_SUMMARY = "summary"
+PROVIDER_MOBSLEFT_TITLE = "GQ Mobs Left"
+PROVIDER_SUMMARY_TITLE = "Global Quest"
 # the columns of the mobsleft web provider; a row has one cell per column, in this order
 MOBSLEFT_PROVIDER_COLUMNS: list[dict[str, str]] = [
     {"name": "name", "label": "Mob", "type": "text"},
