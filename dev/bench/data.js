@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796224999250,
+  "lastUpdate": 1796243266080,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4559,6 +4559,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.629928675607572e-7",
             "extra": "mean: 5.7977679746719675 usec\nrounds: 180963"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ae5b05c8f171dfbe339f4cd0b337f366648fc85d",
+          "message": "feat: show the global quest window as a structured view (merges PR #253, addresses #251)\n\nThe aardwolf.gq.summary provider is now a view provider. It shows\n\"GQuest Available\" when a gquest is declared, a waiting line once\njoined, and \"GQuest mobs left: N\" with a count/mob/location table once\nstarted, with an extended-time marker. With nothing declared or joined\nthe snapshot is None, so the window hides and opens on a declaration.\naardwolf.gq.mobsleft still serves its table.\n\nAddresses #251\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-02T20:27:05Z",
+          "tree_id": "e25d8b421b59435a9216b8552646d3fe73f050a3",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/ae5b05c8f171dfbe339f4cd0b337f366648fc85d"
+        },
+        "date": 1796243265618,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2805135.7718742834,
+            "unit": "iter/sec",
+            "range": "stddev: 1.1601328371807705e-7",
+            "extra": "mean: 356.4889835374487 nsec\nrounds: 198453"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 165657.22555088275,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000013833606875083337",
+            "extra": "mean: 6.036561319161072 usec\nrounds: 176992"
           }
         ]
       }
