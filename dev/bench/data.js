@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796217813540,
+  "lastUpdate": 1796219140678,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4445,6 +4445,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 6.4088981325181e-7",
             "extra": "mean: 4.728212449354279 usec\nrounds: 122175"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "813c0013d54cac2ef5f355b3cf9bb21e743c33e2",
+          "message": "fix: describe the quest details the status event carries during a quest (merges PR #246, addresses #244)\n\nThe status event raised the GMCP status message but described only action,\nstatus and wait, so core warned on every status message during a quest.\nDescribe targ, room, area, time, timer and target, and add a test that a\nstatus message with those keys is fully described.\n\nAddresses #244\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-02T13:44:54Z",
+          "tree_id": "176de466631e86715b7c5f622167a19851cbb065",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/813c0013d54cac2ef5f355b3cf9bb21e743c33e2"
+        },
+        "date": 1796219139975,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5006372.816372427,
+            "unit": "iter/sec",
+            "range": "stddev: 1.5179889051629486e-8",
+            "extra": "mean: 199.74541183382965 nsec\nrounds: 52849"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 263971.8162277792,
+            "unit": "iter/sec",
+            "range": "stddev: 5.138274406592661e-7",
+            "extra": "mean: 3.7882832125423116 usec\nrounds: 141844"
           }
         ]
       }
