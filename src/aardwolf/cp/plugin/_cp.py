@@ -9,6 +9,7 @@ from typing import Any
 from bastproxy.libs.api import AddAPI
 from bastproxy.libs.logger import get_logger, log_to
 from bastproxy.libs.persistentdict import PersistentDict
+from bastproxy.libs.webview import ViewBuilder
 from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.commands import AddCommand, AddParser, CommandResult
 from bastproxy.plugins.core.events import RegisterToEvent
@@ -28,6 +29,7 @@ from ..libs import (
     CMDTYPE_INFO,
     EVENT_CHAR_ACTIVE,
     EVENT_DISCONNECT,
+    EVENT_LEVEL_GAIN,
     EVENT_MOBK_KILL,
     EVENT_QUESTMASTERS_CHANGED,
     EVENTS,
@@ -49,6 +51,7 @@ from ..libs import (
     SUFFIX_FAILED,
     SUFFIX_MOBSLEFT,
     SUFFIX_MOBSORIG,
+    SUMMARY_HINTS,
     TRIGGERS,
     WATCH_CHECK_NAME,
     WATCH_CHECK_REGEX,
@@ -58,7 +61,7 @@ from ..libs import (
     WEB_PROVIDER_CHANGED,
     TriggerSpec,
     bonus_qp,
-    cp_summary,
+    build_summary_view,
     info_mobs,
     info_starttime,
     is_count_line,
@@ -157,7 +160,12 @@ class CpPlugin(BasePlugin):
         ):
             self._web_providers.add(PROVIDER_MOBSLEFT)
         if add(
-            self.plugin_id, PROVIDER_SUMMARY, self._provider_summary, title=PROVIDER_SUMMARY_TITLE
+            self.plugin_id,
+            PROVIDER_SUMMARY,
+            self._provider_summary,
+            kind="view",
+            title=PROVIDER_SUMMARY_TITLE,
+            hints=SUMMARY_HINTS,
         ):
             self._web_providers.add(PROVIDER_SUMMARY)
 
@@ -165,9 +173,11 @@ class CpPlugin(BasePlugin):
         """The mobs left of the campaign, one row each."""
         return mobs_left_rows(self.cp)
 
-    def _provider_summary(self) -> dict[str, Any]:
-        """The level, start, end, time left and mob count of the campaign."""
-        return cp_summary(self.cp, self._now())
+    def _provider_summary(self) -> dict[str, Any] | None:
+        """The campaign view, the can-take line off a campaign, else None (empty text)."""
+        builder = ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans"))
+        level = aardu.actual_level_from_gmcp(self._gmcp_value)
+        return build_summary_view(builder, self.cp, self._now(), level)
 
     def _provider_changed(self, name: str) -> None:
         """Tell the web plugin a provider changed, when it was accepted."""
@@ -403,12 +413,14 @@ class CpPlugin(BasePlugin):
         """The info output says a campaign may be taken."""
         self.cp["cantake"] = True
         self.cp.sync()
+        self._provider_changed(PROVIDER_SUMMARY)
         self._finish_info()
 
     def _trigger_info_needtolevel(self) -> None:
         """The info output says the character has to level first."""
         self.cp["cantake"] = False
         self.cp.sync()
+        self._provider_changed(PROVIDER_SUMMARY)
         self._finish_info()
 
     def _trigger_none(self) -> None:
@@ -450,16 +462,19 @@ class CpPlugin(BasePlugin):
         """The character has to level before the next campaign."""
         self.cp["cantake"] = False
         self.cp.sync()
+        self._provider_changed(PROVIDER_SUMMARY)
 
     def _trigger_cantake(self) -> None:
         """The character may take a campaign."""
         self.cp["cantake"] = True
         self.cp.sync()
+        self._provider_changed(PROVIDER_SUMMARY)
 
     def _trigger_shnext(self) -> None:
         """The time until the next campaign can be taken."""
         self.cp["shtime"] = self._matches().get("time")
         self.cp.sync()
+        self._provider_changed(PROVIDER_SUMMARY)
 
     def _trigger_mobdead(self) -> None:
         """A campaign mob died: the next kill is its kill, or ask for the campaign."""
@@ -558,6 +573,12 @@ class CpPlugin(BasePlugin):
         if self._record().get("is_character_active"):
             self._queue_info()
             self._queue_check()
+
+    @RegisterToEvent(event_name=EVENT_LEVEL_GAIN)
+    def _eventcb_level_gain(self) -> None:
+        """The level changed: the level in the campaign window may need another colour."""
+        if self.cp.get("oncp"):
+            self._provider_changed(PROVIDER_SUMMARY)
 
     @RegisterToEvent(event_name=EVENT_DISCONNECT)
     def _eventcb_disconnect(self) -> None:
