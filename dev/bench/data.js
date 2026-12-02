@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796202958109,
+  "lastUpdate": 1796217813540,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4407,6 +4407,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000012101112020366374",
             "extra": "mean: 3.7036671076029744 usec\nrounds: 142878"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "97b925b8d1c477b41f6ff803b48f47b6b733fffd",
+          "message": "feat: give every web data provider a readable title (merges PR #243, addresses #242)\n\nPass a title to web.provider.add for the gq, cp, statmn, connect and\nstatdb providers so clients show a name even without hints. Relies on\ncore d8dedb9e, which sends a provider's title without hints; the core\nlock pin is updated to it.\n\nAddresses #242\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-02T13:22:49Z",
+          "tree_id": "0c73ba17aca0744ee3b79062ea6e1662dd27d32d",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/97b925b8d1c477b41f6ff803b48f47b6b733fffd"
+        },
+        "date": 1796217812766,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3871419.8969983123,
+            "unit": "iter/sec",
+            "range": "stddev: 3.5182737312290894e-8",
+            "extra": "mean: 258.30316178706045 nsec\nrounds: 193462"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 211496.41872301392,
+            "unit": "iter/sec",
+            "range": "stddev: 6.4088981325181e-7",
+            "extra": "mean: 4.728212449354279 usec\nrounds: 122175"
           }
         ]
       }
