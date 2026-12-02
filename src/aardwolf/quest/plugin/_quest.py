@@ -22,10 +22,15 @@ from ..libs import (
     PROVIDER_CURRENT,
     WEB_PROVIDER_ADD,
     WEB_PROVIDER_CHANGED,
+    between_state,
+    build_between_view,
     build_current_view,
+    event_state,
+    quest_between,
     quest_current,
     start_state,
     status_state,
+    warning_state,
 )
 
 
@@ -67,12 +72,16 @@ class QuestPlugin(BasePlugin):
             self._web_providers.add(PROVIDER_CURRENT)
 
     def _provider_current(self) -> dict[str, Any] | None:
-        """The current quest, or None when no quest is active so clients show the empty text."""
-        current = quest_current(self.quest, self._now())
-        if not current["active"]:
-            return None
+        """The quest view, the wait or available view between quests, else None (empty text)."""
+        now = self._now()
         builder = ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans"))
-        return build_current_view(builder, current)
+        current = quest_current(self.quest, now)
+        if current["active"]:
+            return build_current_view(builder, current)
+        between = quest_between(self.quest, now)
+        if between is not None:
+            return build_between_view(builder, between)
+        return None
 
     def _provider_changed(self, name: str) -> None:
         """Tell the web plugin a provider changed, when it was accepted."""
@@ -104,26 +113,36 @@ class QuestPlugin(BasePlugin):
         if action == "start":
             self.quest.clear()
             self.quest.update(start_state(data, self._now(), self._level()))
-            payload = copy.deepcopy(dict(self.quest))
+            payload = event_state(self.quest)
         elif action == "killed":
             self.quest["killedtime"] = self._now()
-            payload = copy.deepcopy(dict(self.quest))
+            payload = event_state(self.quest)
         elif action == "comp":
             self.quest["finishtime"] = self._now()
             self.quest.update(data)
-            payload = copy.deepcopy(dict(self.quest))
+            payload = event_state(self.quest)
         elif action in ("fail", "timeout"):
             self.quest["finishtime"] = self._now()
             self.quest["failed"] = 1
-            payload = copy.deepcopy(dict(self.quest))
+            payload = event_state(self.quest)
         elif action == "status":
             new = status_state(self.quest, data, self._now(), self._level())
             if new is not None:
                 self.quest.clear()
                 self.quest.update(new)
             payload = copy.deepcopy(data)
+        elif action == "warning":
+            new = warning_state(self.quest, data, self._now())
+            if new is not None:
+                self.quest.clear()
+                self.quest.update(new)
+            payload = copy.deepcopy(data)
         else:
             payload = {}
+        between = between_state(self.quest, data, self._now())
+        if between is not None:
+            self.quest.clear()
+            self.quest.update(between)
         self.api("plugins.core.events:event.raise")(
             own_event(self.plugin_id, suffix), event_args=payload
         )

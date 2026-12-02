@@ -1,5 +1,6 @@
 """Constants and the state helper of the quest plugin. No bastproxy imports."""
 
+import copy
 from collections.abc import Mapping
 from typing import Any, Protocol
 
@@ -14,6 +15,7 @@ ACTION_EVENTS: dict[str, str] = {
     "fail": "failed",
     "timeout": "failed",
     "status": "status",
+    "warning": "warning",
     "reset": "reset",
 }
 
@@ -27,6 +29,11 @@ CURRENT_HINTS: dict[str, Any] = {
     "open_on_change": True,
     "empty": "No quest",
 }
+
+# the saved keys of the time between quests; never part of an event payload
+BETWEEN_KEYS = ("between", "nextquest")
+BETWEEN_WAITING = "waiting"
+BETWEEN_AVAILABLE = "available"
 
 _STATE_KEYS = {
     "starttime": "the time the quest started, in seconds since the epoch",
@@ -100,6 +107,17 @@ EVENTS: dict[str, dict[str, Any]] = {
             "target": "killed when the quest target is dead, from the status message",
         },
     },
+    "warning": {
+        "description": [
+            "raised when the MUD warns that the quest is about to run out, and the saved "
+            "quest end is moved to now plus the minutes left, see "
+            "https://www.aardwolf.com/wiki/index.php/Clients/GMCP (comm.quest)",
+        ],
+        "arg_descriptions": {
+            "action": "the GMCP action, warning",
+            "time": "the minutes left on the quest, from the warning message",
+        },
+    },
     "reset": {
         "description": ["raised when the MUD resets the quest timer"],
         "arg_descriptions": {},
@@ -131,6 +149,20 @@ def _minutes(data: Mapping[str, Any], killed: bool) -> float | None:
     return None
 
 
+def _end_in(state: Mapping[str, Any], minutes: float, now: float) -> float:
+    """Return the ``stimer`` that makes the quest end ``minutes`` after ``now``."""
+    start = state.get("starttime") or now
+    return minutes + (now - start) / 60
+
+
+def _ended(state: Mapping[str, Any], now: float) -> dict[str, Any]:
+    """Return a copy of the state with the quest ended and its outcome unknown."""
+    new = dict(state)
+    new["finishtime"] = now
+    new["outcome_unknown"] = 1
+    return new
+
+
 def status_state(
     state: Mapping[str, Any], data: Mapping[str, Any], now: float, level: int
 ) -> dict[str, Any] | None:
@@ -150,10 +182,7 @@ def status_state(
     if not any(key in data for key in ("targ", "target", "timer", "time")):
         if not active:
             return None
-        new = dict(state)
-        new["finishtime"] = now
-        new["outcome_unknown"] = 1
-        return new
+        return _ended(state, now)
     minutes = _minutes(data, killed)
     if minutes is None:
         return None
@@ -161,8 +190,7 @@ def status_state(
     named = isinstance(targ, str) and targ not in ("", "missing")
     if active and (not named or targ == state.get("mobname")):
         new = dict(state)
-        start = state.get("starttime") or now
-        new["stimer"] = minutes + (now - start) / 60
+        new["stimer"] = _end_in(state, minutes, now)
         if killed and state.get("killedtime", -1) == -1:
             new["killedtime"] = now
         return new
@@ -172,6 +200,26 @@ def status_state(
     new["stimer"] = minutes
     if killed:
         new["killedtime"] = now
+    return new
+
+
+def warning_state(
+    state: Mapping[str, Any], data: Mapping[str, Any], now: float
+) -> dict[str, Any] | None:
+    """Return the quest state a GMCP warning message gives, or None when nothing changes.
+
+    The message (``{"action": "warning", "time": 5}``) is on the comm.quest page of
+    https://www.aardwolf.com/wiki/index.php/Clients/GMCP. With an active saved quest and
+    numeric ``time`` (minutes left), only ``stimer`` moves so the end is now plus the minutes.
+    The arguments are not changed.
+    """
+    if not quest_current(state, now)["active"]:
+        return None
+    minutes = data.get("time")
+    if not isinstance(minutes, int | float) or isinstance(minutes, bool):
+        return None
+    new = dict(state)
+    new["stimer"] = _end_in(state, float(minutes), now)
     return new
 
 
@@ -203,6 +251,70 @@ def quest_current(state: Mapping[str, Any], now: float) -> dict[str, Any]:
         "complete": finished and not failed and not state.get("outcome_unknown"),
         "failed": failed,
     }
+
+
+def _wait_minutes(data: Mapping[str, Any]) -> float | None:
+    """Return the numeric ``wait`` (minutes) of a message, or None."""
+    value = data.get("wait")
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return float(value)
+    return None
+
+
+def between_state(
+    state: Mapping[str, Any], data: Mapping[str, Any], now: float
+) -> dict[str, Any] | None:
+    """Return the state with the time between quests a GMCP message gives, or None.
+
+    The message meanings are from the comm.quest page of
+    https://www.aardwolf.com/wiki/index.php/Clients/GMCP. ``comp``, ``fail`` and ``timeout``
+    (and a ``status`` with a ``wait``) start the wait: ``between`` is ``waiting`` and
+    ``nextquest`` is now plus ``wait`` minutes, or -1 when ``wait`` is not a number. ``ready``
+    and ``status: ready`` make ``between`` ``available``; an active saved quest is ended with
+    ``outcome_unknown`` first. Any other message, and a ``status`` with quest keys, gives None.
+    The arguments are not changed.
+    """
+    action = data.get("action")
+    waiting = action in ("comp", "fail", "timeout") or (
+        action == "status" and _wait_minutes(data) is not None
+    )
+    if waiting:
+        minutes = _wait_minutes(data)
+        new = dict(state)
+        new["between"] = BETWEEN_WAITING
+        new["nextquest"] = -1 if minutes is None else now + minutes * 60
+        return new
+    if action == "ready" or (action == "status" and data.get("status") == "ready"):
+        new = dict(state)
+        if quest_current(state, now)["active"]:
+            new = _ended(state, now)
+        new["between"] = BETWEEN_AVAILABLE
+        new.pop("nextquest", None)
+        return new
+    return None
+
+
+def quest_between(state: Mapping[str, Any], now: float) -> dict[str, Any] | None:
+    """Return the time between quests for the window, or None when it is not known.
+
+    The result has ``between`` (``waiting`` or ``available``) and ``endtime`` (epoch seconds
+    the next quest can be taken, None when unknown). An active quest always gives None.
+    """
+    if quest_current(state, now)["active"]:
+        return None
+    value = state.get("between")
+    if value == BETWEEN_WAITING:
+        end = state.get("nextquest", -1)
+        known = isinstance(end, int | float) and not isinstance(end, bool) and end >= 0
+        return {"between": value, "endtime": end if known else None}
+    if value == BETWEEN_AVAILABLE:
+        return {"between": value, "endtime": None}
+    return None
+
+
+def event_state(state: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a deep copy of the state without the between-quests keys, for an event payload."""
+    return {k: copy.deepcopy(v) for k, v in state.items() if k not in BETWEEN_KEYS}
 
 
 class _ViewBuilder(Protocol):
@@ -248,3 +360,21 @@ def build_current_view(builder: _ViewBuilder, current: Mapping[str, Any]) -> dic
     if current.get("killed"):
         lines.append({"spans": builder.spans("@GTarget killed")})
     return builder.view({"type": "text", "lines": lines})
+
+
+def build_between_view(builder: _ViewBuilder, between: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the window between quests as a view, from a ``quest_between`` result.
+
+    Waiting shows the next quest as a countdown (``any moment`` once it is due, a dash when the
+    end is unknown); available shows ``You can quest again!`` in black on red.
+    """
+    if between.get("between") == BETWEEN_AVAILABLE:
+        line = builder.spans("@x000@z001You can quest again!")
+    else:
+        line = builder.spans("@YNext quest: @w")
+        endtime = between.get("endtime")
+        if endtime is None:
+            line += builder.spans("@w-")
+        else:
+            line.append(builder.countdown(endtime, "@Gany moment"))
+    return builder.view({"type": "text", "lines": [{"spans": line}]})

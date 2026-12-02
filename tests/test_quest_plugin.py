@@ -151,8 +151,8 @@ def test_dependencies() -> None:
 
 
 def test_after_load_adds_all_events(env: Env) -> None:
-    """All seven events are added by the plugin."""
-    assert len(env.fake.events_added) == 7
+    """All eight events are added by the plugin."""
+    assert len(env.fake.events_added) == 8
     assert {created for _, created in env.fake.events_added} == {PLUGIN_ID}
     assert all(n.startswith("ev_plugins.aardwolf.quest_") for n, _ in env.fake.events_added)
 
@@ -379,8 +379,13 @@ def view_spans(view: dict[str, Any]) -> list[dict[str, Any]]:
     return [span for line in view["body"][0]["lines"] for span in line["spans"]]
 
 
+def view_text(view: dict[str, Any]) -> str:
+    """The text of every span of a view, joined."""
+    return " ".join(span["text"] for span in view_spans(view))
+
+
 def test_web_snapshot_follows_the_quest(env: Env) -> None:
-    """The snapshot is a view with the target after the start, then the kill, then none."""
+    """The snapshot is a view with the target after the start, then the kill, then the wait."""
     from bastproxy.libs.webview import validate_view
 
     env.send(START)
@@ -398,7 +403,7 @@ def test_web_snapshot_follows_the_quest(env: Env) -> None:
     validate_view(killed)
     assert "Target killed" in " ".join(span["text"] for span in view_spans(killed))
     env.send(COMP)
-    assert env.fake.providers["current"][0]() is None
+    assert "Next quest:" in view_text(env.fake.providers["current"][0]())
 
 
 @pytest.mark.parametrize(
@@ -421,26 +426,32 @@ def test_each_handled_action_raises_a_change(env: Env, data: dict[str, Any]) -> 
 
 
 def test_a_failed_quest_is_reported(env: Env) -> None:
-    """A fail makes the quest not active and failed."""
+    """A fail makes the quest not active and failed, and the view shows the wait."""
     env.send(START)
     env.send({"action": "fail"})
-    assert env.fake.providers["current"][0]() is None
+    assert "Next quest:" in view_text(env.fake.providers["current"][0]())
 
 
-@pytest.mark.parametrize("data", [COMP, {"action": "fail"}, {"action": "timeout"}])
-def test_snapshot_is_none_after_a_quest_ends(env: Env, data: dict[str, Any]) -> None:
-    """A completed, failed or timed out quest gives no snapshot, so clients show empty."""
+@pytest.mark.parametrize(
+    "data",
+    [{**COMP, "wait": 30}, {"action": "fail", "wait": 30}, {"action": "timeout", "wait": 30}],
+)
+def test_a_quest_end_shows_the_next_quest_wait(env: Env, data: dict[str, Any]) -> None:
+    """A completed, failed or timed out quest shows the wait for the next quest."""
     env.send(START)
     assert env.fake.providers["current"][0]() is not None
     env.send(data)
-    assert env.fake.providers["current"][0]() is None
+    current = env.fake.providers["current"][0]()
+    assert "Next quest:" in view_text(current)
+    countdowns = [span["countdown"] for span in view_spans(current) if "countdown" in span]
+    assert countdowns == [NOW + 30 * 60]
 
 
 def test_a_new_quest_after_a_completed_one_gives_a_snapshot(env: Env) -> None:
     """The snapshot comes back when another quest starts."""
     env.send(START)
     env.send(COMP)
-    assert env.fake.providers["current"][0]() is None
+    assert "Next quest:" in view_text(env.fake.providers["current"][0]())
     env.send(START)
     current = env.fake.providers["current"][0]()
     from bastproxy.libs.webview import validate_view
@@ -494,8 +505,8 @@ def test_status_syncs_an_unknown_quest(env: Env) -> None:
     assert "countdown" in text
 
 
-def test_status_ready_empties_the_view(env: Env) -> None:
-    """The ready status ends the saved quest and raises only quest_status."""
+def test_status_ready_ends_the_quest_and_shows_available(env: Env) -> None:
+    """The ready status ends the saved quest, shows available and raises only quest_status."""
     env.send(START)
     env.send({"action": "status", "status": "ready"})
     assert [name for name, _ in env.fake.raised] == [
@@ -505,7 +516,7 @@ def test_status_ready_empties_the_view(env: Env) -> None:
     assert env.plugin.quest["outcome_unknown"] == 1
     assert env.plugin.quest["finishtime"] == NOW
     assert env.plugin.quest["failed"] == 0
-    assert env.fake.providers["current"][0]() is None
+    assert "You can quest again!" in view_text(env.fake.providers["current"][0]())
 
 
 def test_status_same_target_keeps_start_and_level(env: Env) -> None:
@@ -560,3 +571,174 @@ def test_status_state_persists(env: Env) -> None:
     other = build(env.home, FakeApi())
     assert other.quest["mobname"] == "a bat"
     assert other.quest["stimer"] == 20
+
+
+def test_warning_raises_described_event(env: Env) -> None:
+    """A warning raises quest_warning with action and time, all described."""
+    env.send(START)
+    env.send({"action": "warning", "time": 5})
+    assert env.fake.raised[-1] == (
+        "ev_plugins.aardwolf.quest_warning",
+        {"action": "warning", "time": 5},
+    )
+    assert_raised_described(env.fake.raised, EVENTS)
+
+
+def test_warning_refreshes_the_end(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """After the clock moved, the saved end and the view countdown are now plus the minutes."""
+    env.send(START)
+    later = NOW + 600
+    monkeypatch.setattr(type(env.plugin), "_now", staticmethod(lambda: later))
+    env.send({"action": "warning", "time": 5})
+    quest = env.plugin.quest
+    assert quest["starttime"] + quest["stimer"] * 60 == later + 5 * 60
+    assert quest["killedtime"] == -1
+    assert "outcome_unknown" not in quest
+    current = env.fake.providers["current"][0]()
+    countdowns = [span["countdown"] for span in view_spans(current) if "countdown" in span]
+    assert countdowns == [later + 5 * 60]
+
+
+def test_warning_without_a_quest_changes_nothing(env: Env) -> None:
+    """With no active quest the event is raised and the saved state stays empty."""
+    env.send({"action": "warning", "time": 5})
+    assert [name for name, _ in env.fake.raised] == ["ev_plugins.aardwolf.quest_warning"]
+    assert dict(env.plugin.quest) == {}
+
+
+def test_warning_raises_one_provider_change_each(env: Env) -> None:
+    """Every warning raises one provider change, with or without a quest."""
+    for data in (START, {"action": "warning", "time": 5}, {"action": "warning"}):
+        before = len(env.fake.provider_changes)
+        env.send(data)
+        assert len(env.fake.provider_changes) == before + 1
+    env.send({"action": "fail"})
+    before = len(env.fake.provider_changes)
+    env.send({"action": "warning", "time": 1})
+    assert len(env.fake.provider_changes) == before + 1
+
+
+def current_view(env: Env) -> dict[str, Any] | None:
+    """The view the provider gives now."""
+    view: dict[str, Any] | None = env.fake.providers["current"][0]()
+    return view
+
+
+def test_a_full_cycle_waits_then_is_available_then_starts(env: Env) -> None:
+    """Start, comp (wait), ready (available), start: each step shows its view."""
+    env.send(START)
+    env.send({**COMP, "wait": 10})
+    assert env.plugin.quest["between"] == "waiting"
+    assert env.plugin.quest["nextquest"] == NOW + 600
+    view = current_view(env)
+    assert view is not None
+    assert "Next quest:" in view_text(view)
+    env.send({"action": "ready"})
+    assert env.plugin.quest["between"] == "available"
+    view = current_view(env)
+    assert view is not None
+    assert "You can quest again!" in view_text(view)
+    env.send(START)
+    assert "between" not in env.plugin.quest
+    assert "nextquest" not in env.plugin.quest
+    view = current_view(env)
+    assert view is not None
+    assert "a rat" in view_text(view)
+
+
+def test_payloads_never_carry_the_between_keys(env: Env) -> None:
+    """No raised payload has the between keys, though the saved state does."""
+    env.send(START)
+    env.send({"action": "killed"})
+    env.send({**COMP, "wait": 10})
+    env.send(START)
+    env.send({"action": "fail", "wait": 5})
+    env.send({"action": "ready"})
+    env.send({"action": "status", "wait": 5})
+    env.send({"action": "warning", "time": 3})
+    env.send({"action": "reset"})
+    for _, payload in env.fake.raised:
+        assert "between" not in payload
+        assert "nextquest" not in payload
+
+
+def test_ready_on_an_empty_state_is_available(env: Env) -> None:
+    """Ready with no saved quest shows available."""
+    env.send({"action": "ready"})
+    assert env.plugin.quest["between"] == "available"
+    view = current_view(env)
+    assert view is not None
+    assert "You can quest again!" in view_text(view)
+
+
+def test_ready_ends_a_stale_active_quest(env: Env) -> None:
+    """Ready while a quest is saved as active ends it as outcome unknown, then available."""
+    env.send(START)
+    env.send({"action": "ready"})
+    assert env.plugin.quest["outcome_unknown"] == 1
+    assert env.plugin.quest["finishtime"] == NOW
+    assert env.plugin.quest["between"] == "available"
+    assert env.fake.raised[-1] == ("ev_plugins.aardwolf.quest_ready", {})
+
+
+def test_status_wait_shows_the_wait(env: Env) -> None:
+    """A status with a wait shows the wait on an empty state and after a start."""
+    env.send({"action": "status", "wait": 7})
+    assert env.plugin.quest["nextquest"] == NOW + 7 * 60
+    env.send(START)
+    env.send({"action": "status", "wait": 7})
+    assert env.plugin.quest["between"] == "waiting"
+    assert env.plugin.quest["outcome_unknown"] == 1
+    view = current_view(env)
+    assert view is not None
+    assert "Next quest:" in view_text(view)
+
+
+def test_status_ready_while_waiting_shows_available(env: Env) -> None:
+    """A ready status after a wait switches the view to available."""
+    env.send({**COMP, "wait": 10})
+    env.send({"action": "status", "status": "ready"})
+    assert env.plugin.quest["between"] == "available"
+    assert "nextquest" not in env.plugin.quest
+
+
+def test_status_quest_replaces_the_wait(env: Env) -> None:
+    """A status with a running quest replaces the waiting view."""
+    env.send({**COMP, "wait": 10})
+    env.send({"action": "status", "targ": "a bat", "timer": 20, "room": "Cave"})
+    assert "between" not in env.plugin.quest
+    view = current_view(env)
+    assert view is not None
+    assert "a bat" in view_text(view)
+
+
+def test_between_state_is_persisted(env: Env) -> None:
+    """The wait and available states are read back by a rebuilt plugin."""
+    env.send({**COMP, "wait": 10})
+    env.plugin._phook_save()
+    other = build(env.home, FakeApi())
+    assert other.quest["between"] == "waiting"
+    assert other.quest["nextquest"] == NOW + 600
+    env.send({"action": "ready"})
+    env.plugin._phook_save()
+    again = build(env.home, FakeApi())
+    assert again.quest["between"] == "available"
+
+
+def test_a_status_after_a_restart_syncs_the_state(env: Env) -> None:
+    """An old saved state shows nothing until the status reply of the connect syncs it."""
+    env.plugin.quest["mobname"] = "a rat"
+    env.plugin.quest["finishtime"] = NOW
+    assert current_view(env) is None
+    env.send({"action": "status", "status": "ready"})
+    view = current_view(env)
+    assert view is not None
+    assert "You can quest again!" in view_text(view)
+
+
+def test_a_warning_while_waiting_changes_nothing(env: Env) -> None:
+    """A warning with no active quest leaves the wait as it is."""
+    env.send({**COMP, "wait": 10})
+    before = dict(env.plugin.quest)
+    env.send({"action": "warning", "time": 3})
+    assert dict(env.plugin.quest) == before
