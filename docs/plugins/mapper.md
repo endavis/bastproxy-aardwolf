@@ -228,6 +228,61 @@ stored room that does lead on, then hands over to the core walk.
   the hand-over itself. The plugin reads the command's arguments through
   `commands_args_modify` without changing them.
 
+### The area list
+
+`readareas` sends `areas keywords` and stores every area it lists, so the mapper knows the full
+name and level range of areas you have never entered. Features that match a full area name to an
+area (for example scanh) then also recognise those areas.
+
+- **What is read.** After the `[ Listing all areas in range ... ]` line comes a header
+  `From To   Lock  <fourth column>   Area Name`; the fourth column must be `keyword` (any case), or
+  the read fails. Each row is `from to [lock] keyword  name`; the lock column may be missing, and
+  then the lock is 0. A row counts only between the header and the dashed line of 63 `-`. The read
+  ends at the `'Lock' means you cannot enter until you are that level or higher.` line, or at a
+  prompt that follows the dashed line. A prompt before that, no rows, more than 600 lines (lines
+  before the listing included) or a missing header fail the read.
+- **Merge rule.** Each area is written with `map.batch.add`, replacing the stored row, built from
+  the stored one so nothing is lost: a stored non-empty name is kept (otherwise the listed name is
+  used), the stored flags are kept, and the stored details are kept with `from`, `to` and `lock`
+  added or updated.
+- **GMCP carry-over.** A later GMCP `room.area` message replaces the area row, so the plugin copies
+  the stored `from`, `to` and `lock` into the new details when the message does not have them.
+- **Fix-up table.** The MUD cuts some long names; these are put back:
+
+    | Listed | Stored |
+    | :--- | :--- |
+    | `The Abyssal Caverns of Sahuagi` | `The Abyssal Caverns of Sahuagin` |
+    | `The Darkside of the Fractured` | `The Darkside of the Fractured Lands` |
+
+- **Gagging.** The plugin queues the command through the `mudcmds` plugin, which hides the reply
+  from the clients (a hide window that starts at the `[ Listing all areas ...` line and holds at
+  most 602 lines). Side effects: the blank line before the listing is still shown, and the prompt
+  after the reply is hidden. An `areas keywords` you type yourself is never hidden and never read.
+- **Timeout.** `mudcmds` frees its queue after 20 seconds without the end of the reply and raises
+  `cmd_mapperareas_timeout`; the plugin then drops the read and tells the client. A disconnect
+  also drops a read.
+- **Client messages.** `Mapper areas: N areas read`, with
+  ` (automatic: area <zone> was unknown)` added for an automatic read, or
+  `Mapper areas: the area list could not be read (<reason>)`.
+
+#### Automatic read
+
+When the character enters a room whose area the mapper has no name for, the plugin reads the area
+list itself, once. It also checks the cached room when the `character_active` hook runs. The
+guards, checked cheapest first, are all needed to send it:
+
+1. the `autoareas` setting is on (the default);
+2. no read is queued or running;
+3. the zone is a non-empty string that no automatic read was started for this session;
+4. the mapper has no stored area for the zone, or the stored area has an empty name;
+5. the character is active;
+6. at least 600 seconds have passed since a read last started.
+
+There is no retry: a failed read is not repeated for the same zone; only a new unknown zone, after
+the cooldown, starts another. The guards exist because repeated automatic commands can look like
+botting to the MUD. The zones read and the time of the last read survive a reload and a
+disconnect; a manual `readareas` is not held back by the cooldown but still starts the cooldown.
+
 ### Limitations
 
 - The assumed exits depend on the width derived from the stored rooms, so an area with rooms on
@@ -271,6 +326,7 @@ deprecated.
 | Command | Output |
 | :--- | :--- |
 | `importmush <path>` | Copy a MUSHclient `Aardwolf.db` into the map, with progress lines and a summary. |
+| `readareas` | Send `areas keywords` and store each area's name and level range (see [The area list](#the-area-list)). Fails while a read is running or the character is not active. |
 | `shops [here\|<area>]` | The rooms of an area with a `shop` or `bank` detail. |
 | `train [here\|<area>]` | The rooms of an area with a `trainer` detail. |
 | `quest [here\|<area>]` | The rooms of an area with a `questor` detail. |
@@ -388,7 +444,10 @@ and its rows are the rows of the matching text command, built by the same code.
 | :--- | :--- | :--- |
 | `cexittimeout` | `5` | Seconds `cexit` waits for the new room when `-T` is not given. It must be 2 to 40, the range `-T` accepts; any other value is refused and the old one kept. |
 
-The setting is read each time `cexit` runs, so a change needs no reload.
+| `autoareas` | on | Read the area list automatically when an area without a name is entered (see [Automatic read](#automatic-read)). |
+
+The setting `cexittimeout` is read each time `cexit` runs, and `autoareas` each time a room is
+entered, so a change needs no reload.
 
 ## Events used
 
@@ -404,10 +463,15 @@ The setting is read each time `cexit` runs, so a change needs no reload.
 | `ev_plugins.client.mapper_walk_done` | stop reading door lines |
 | `ev_plugins.client.mapper_room_changed` | update the assumed continent exit index |
 | `ev_plugins.client.mapper_map_changed` | drop the assumed continent exit index |
+| `cmd_mapperareas_timeout` | drop an area list read that got no end |
 | `ev_plugins.core.commands_args_modify` | read, never changed: see which walk command ran, and whether `-n` was given |
 
 ## Changes from the old plugin
 
+- **Area list.** The old plugin used the MUSHclient `areaDB` plugin's `areas keywords` read with
+  omit-from-output triggers. This one queues the command through `mudcmds` and reads the reply with
+  a reader that stops at the end line, at a prompt or after 600 lines; it keeps stored names and
+  flags, and adds the `autoareas` setting and the `readareas` command.
 - **No room request after an area.** The old plugin sent `request room` after each `room.area`.
   This one does not. An area is requested only after its room is stored and current, and the reply
   for the same room would be ignored, so the request would have no effect. After a connect, the

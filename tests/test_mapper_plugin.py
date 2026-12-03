@@ -86,6 +86,30 @@ class FakeApi:
         self.walk_starts: list[tuple[str, bool, bool]] = []
         self.extra: dict[str, Callable[..., Any]] = {}
         self.exits: dict[str, list[dict[str, Any]]] = {}
+        self.active = False
+        self.types: dict[str, dict[str, Any]] = {}
+        self.queued: list[str] = []
+        self.started: list[str] = []
+        self.finished: list[str] = []
+        self.event_regs: dict[str, Callable[..., Any]] = {}
+        self.batches: list[list[dict[str, Any]]] = []
+        self.batch_refused = False
+
+    def _type_add(self, cmdtype: str, cmd: str, regex: str, **kwargs: object) -> None:
+        self.types[cmdtype] = {"cmd": cmd, "regex": regex, **kwargs}
+
+    def _trigger_unregister(self, trigger_id: str, func: Callable[..., Any]) -> bool:
+        if self.trigger_regs.get(trigger_id) == func:
+            del self.trigger_regs[trigger_id]
+        return True
+
+    def _batch_add(self, areas: list[dict[str, Any]], **kwargs: object) -> dict[str, int] | None:
+        if self.batch_refused:
+            return None
+        self.batches.append(areas)
+        for area in areas:
+            self.areas[area["uid"]] = area
+        return {"areas": len(areas)}
 
     def _room_list(self, area: str | None = None, **kwargs: object) -> list[dict[str, Any]]:
         return [r for r in self.rooms.values() if area is None or r.get("area") == area]
@@ -133,6 +157,14 @@ class FakeApi:
             "plugins.core.settings:setting.add": self._setting_add,
             "plugins.core.settings:setting.get": lambda pid, name: self.settings[name],
             f"{MAPPER}:area.add": lambda **kwargs: True,
+            f"{MAPPER}:map.batch.add": self._batch_add,
+            "plugins.core.mudcmds:type.add": self._type_add,
+            "plugins.core.mudcmds:command.queue": self.queued.append,
+            "plugins.core.mudcmds:command.start": self.started.append,
+            "plugins.core.mudcmds:command.finish": self.finished.append,
+            "plugins.core.events:event.register": self.event_regs.__setitem__,
+            "plugins.core.triggers:trigger.unregister": self._trigger_unregister,
+            "libs.api:character.is.active": lambda: self.active,
             f"{MAPPER}:area.get": lambda uid: self.areas.get(uid),
             f"{MAPPER}:requirement.register": self._register("requirement"),
             f"{MAPPER}:requirement.unregister": lambda owner: None,
@@ -340,7 +372,7 @@ def test_after_load_adds_commands_under_client_mapper(env: Env) -> None:
     assert all(func.__self__ is env.plugin for _, func in hosted)  # type: ignore[attr-defined]
     names = {func.__name__ for _, func in hosted}
     assert names == own_command_names()
-    assert len(names) == 17
+    assert len(names) == 18
     assert not names & {"_command_help", "_command_save", "_command_reset", "_command_set"}
 
 
