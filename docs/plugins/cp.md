@@ -126,26 +126,14 @@ Each payload is a deep copy; changing it does not change the state. statdb store
 
 ## Web data providers
 
-The plugin registers two data providers with the core web plugin (`plugins.core.web:web.provider.add`), so
-the web client can show them. The web plugin removes them when this plugin unloads, and
-`#bp.core.web.status` lists them. Every change raises `web.provider.changed.raise` for the
+The plugin registers one data provider with the core web plugin (`plugins.core.web:web.provider.add`), so
+the web client can show it. The web plugin removes it when this plugin unloads, and
+`#bp.core.web.status` lists it. Every change raises `web.provider.changed.raise` for the
 provider, so a page updates without polling.
 
 | Topic | Page path | Kind |
 | :--- | :--- | :--- |
-| `aardwolf.cp.mobsleft` | `/data/aardwolf/cp/mobsleft` | table |
 | `aardwolf.cp.summary` | `/data/aardwolf/cp/summary` | view |
-
-`mobsleft` has one row for each mob left and these columns:
-
-| Column | Label | Type |
-| :--- | :--- | :--- |
-| `name` | Mob | text |
-| `location` | Location | text |
-| `dead` | Dead | int (1 for a dead mob, else 0) |
-
-The table is empty when the character is not on a campaign. Every label is a whole word, so the columns have no separate full name. Cell text is plain: the core web
-plugin escapes colour codes.
 
 `summary` is the campaign window, a structured view titled Campaign that opens on its own when it
 changes. The empty text is "No campaign", shown only while nothing is known yet.

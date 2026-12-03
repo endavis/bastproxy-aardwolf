@@ -24,8 +24,6 @@ PLAIN_LABELS = {
     "Kind",
     "Command",
     "Found",
-    "Left",
-    "Dead",
 }
 # short words a long name must not use ("Open PK" is the name of the game mode, so PK is not one)
 SHORT_WORDS = {
@@ -68,14 +66,10 @@ def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 def _declared_tables() -> dict[str, list[dict[str, str]]]:
     """Return every web table the plugins declare, by name."""
-    from aardwolf.cp.libs import MOBSLEFT_PROVIDER_COLUMNS as CP_COLUMNS
-    from aardwolf.gq.libs import MOBSLEFT_PROVIDER_COLUMNS as GQ_COLUMNS
     from aardwolf.mapper.libs import CEXIT_COLUMNS, PLACE_COLUMNS, PORTAL_COLUMNS
     from aardwolf.statdb.libs import TABLE_PAGES
 
     tables = {f"statdb {route}": page.route_columns() for route, page in TABLE_PAGES.items()}
-    tables["cp mobsleft"] = CP_COLUMNS
-    tables["gq mobsleft"] = GQ_COLUMNS
     tables["mapper portals"] = PORTAL_COLUMNS
     tables["mapper cexits"] = CEXIT_COLUMNS
     tables["mapper places"] = PLACE_COLUMNS
@@ -83,9 +77,9 @@ def _declared_tables() -> dict[str, list[dict[str, str]]]:
 
 
 def test_every_declared_table_is_found() -> None:
-    """The walk covers the statdb pages, the mobsleft providers and the mapper tables."""
+    """The walk covers the statdb pages and the mapper tables."""
     tables = _declared_tables()
-    assert len(tables) >= 8 + 5
+    assert len(tables) >= 8 + 3
     assert "statdb milestones" in tables
 
 
