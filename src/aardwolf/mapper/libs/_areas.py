@@ -7,14 +7,14 @@ from typing import Any
 AREAS_TYPE = "mapperareas"
 AREAS_COMMAND = "areas keywords"
 AREAS_COMMAND_REGEX = r"^areas keywords$"
-# the first line of the reply; the mudcmds hide window starts here
-AREAS_START_REGEX = r"^\[ Listing all areas in range \d+ to \d+ \]\s*$"
-AREAS_HEADER_REGEX = r"^From\s+To\s+Lock\s+(?P<fourth>\S+)\s+Area Name\s*$"
+# the first line of the reply (the MUD indents it); the mudcmds hide window starts here
+AREAS_START_REGEX = r"^\s*\[ Listing all areas in range \d+ to \d+ \]\s*$"
+AREAS_HEADER_REGEX = r"^\s*From\s+To\s+Lock\s+(?P<fourth>\S+)\s+Area Name\s*$"
 AREAS_ROW_REGEX = (
     r"^\s*(?P<from>\d+)\s+(?P<to>\d+)\s+(?:(?P<lock>\d+)\s+)?(?P<keyword>\S+)\s+(?P<name>\S.*?)\s*$"
 )
-AREAS_DASHES_REGEX = r"^-{63}\s*$"
-AREAS_END_REGEX = r"^'Lock' means you cannot enter until you are that level or higher\.\s*$"
+AREAS_DASHES_REGEX = r"^\s*-{63}\s*$"
+AREAS_END_REGEX = r"^\s*'Lock' means you cannot enter until you are that level or higher\.\s*$"
 # the most lines the reader takes, counted from the first line it is given
 AREAS_MAX_LINES = 600
 # seconds mudcmds waits for the reply before it frees the queue

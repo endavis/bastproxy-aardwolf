@@ -12,6 +12,7 @@ from mapper_support import FakeEq
 
 import aardwolf
 from aardwolf.mapper.libs import (
+    ALL_LINES_ID,
     CEXIT_COLUMNS,
     CEXIT_MAX_TIMEOUT,
     CEXIT_MIN_TIMEOUT,
@@ -343,6 +344,7 @@ def test_after_load_registers(env: Env) -> None:
         "door_locked_key",
         "door_locked_other",
         "exits_tag",
+        ALL_LINES_ID,
     }
     assert set(env.fake.callbacks) == {"requirement", "movement", "step", "preference"}
     assert set(env.fake.map_display) == {"marker", "terrain"}
@@ -399,6 +401,7 @@ def test_refused_command_does_not_stop_load(
         "door_locked_key",
         "door_locked_other",
         "exits_tag",
+        ALL_LINES_ID,
     }
     assert set(fake.callbacks) == {"requirement", "movement", "step", "preference"}
     assert fake.routes
