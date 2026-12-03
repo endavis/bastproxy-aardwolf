@@ -198,7 +198,9 @@ def test_magenta_marker_wins_over_a_white_room_above() -> None:
     result = center_map(lines, strip, tokens)
     assert find_magenta_marker(lines, tokens) == (1, 2)
     assert find_marker([strip(line) for line in lines]) == (0, 1)
-    assert strip(result[3]).index("#") == (len(strip(result[3])) - 1) // 2
+    middle = strip(result[3])
+    assert "+-#-" in middle
+    assert middle.index("+-#-") + 2 == (len(middle) - 1) // 2
     assert len(result) == 7
 
 
