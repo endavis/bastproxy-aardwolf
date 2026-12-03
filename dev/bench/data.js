@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796310019335,
+  "lastUpdate": 1796314660939,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4825,6 +4825,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000011224507177809816",
             "extra": "mean: 4.656354236661621 usec\nrounds: 113084"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1e9ad059842b35135b405310d82c670cc540a70a",
+          "message": "feat: pad the minimap so the player's # is always in the centre (merges PR #268, addresses #266)\n\n* feat: pad the minimap so the player's # is always in the centre\n\nThe minimap view now pads the map with spaces so the player's marker is\nthe middle line and the middle column: lines are padded to the widest\nline, each side gets the larger side's lines and columns (at least 3\nlines), and padding sits outside colour codes. A larger map keeps all its\ncontent and a map with no marker is shown unpadded. Only the view is\npadded; the stored map and the gag are unchanged. The docs note that the\nalignment needs a monospace window font.\n\nAddresses #266\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: ask the Map window to centre the padded minimap\n\nbuild_map_view now builds the view with center=True, the view-root flag\ncore added in endavis/bastproxy#945. A web client that knows the flag\ncentres the padded block in the window, so the player's # sits in the\nmiddle of the window rather than of the block alone. uv.lock moves\nbastproxy to the core commit that adds the flag.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: keep the minimap's blank rows by reading the block from the all trigger\n\nOn continents the MUD sends each blank map row as a colour code plus\nspaces. Core strips the trailing spaces, so the row reaches the trigger\nengine as an empty line, and empty lines skip regex triggers\n(endavis/bastproxy#947). The minimap's line trigger therefore never saw\nthose rows: the map lost half its height, and the rows went to the\nclient even with the gag on.\n\nThe minimap now reads the block from core's built-in all trigger, which\nsees every line, empty ones included. Capture is gated on a flag that\nthe start and end triggers set and clear. With the gag on, each\ncaptured line is hidden. The regex line trigger and its group are gone.\nThe owner approved the changes to the existing tests that asserted the\nline trigger and its group toggles.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T16:16:58Z",
+          "tree_id": "99a18f434a26e7ba8f7d7b45490ac23df255b655",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/1e9ad059842b35135b405310d82c670cc540a70a"
+        },
+        "date": 1796314660236,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4037311.8890069397,
+            "unit": "iter/sec",
+            "range": "stddev: 9.472461811704435e-8",
+            "extra": "mean: 247.6895586696847 nsec\nrounds: 190913"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 218824.54111118158,
+            "unit": "iter/sec",
+            "range": "stddev: 5.009036304363972e-7",
+            "extra": "mean: 4.569871344969093 usec\nrounds: 113987"
           }
         ]
       }
