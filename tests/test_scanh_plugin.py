@@ -24,6 +24,10 @@ from aardwolf.scanh.libs import (
     EVENT_QUEST_FAILED,
     EVENT_QUEST_KILLED,
     EVENT_QUEST_RESET,
+    GMCP_VALUE_API,
+    MAPPER_AREA_GET_API,
+    MAPPER_AREA_LIST_API,
+    MAPPER_ROOM_LIST_API,
     SCAN_END_REGEX,
     SCAN_LINE_REGEX,
     SETTINGS,
@@ -34,6 +38,7 @@ if TYPE_CHECKING:
 
 PLUGIN_ID = "plugins.aardwolf.scanh"
 GROUP = f"{PLUGIN_ID}.scan"
+MAPPER_APIS = (MAPPER_AREA_GET_API, MAPPER_AREA_LIST_API, MAPPER_ROOM_LIST_API)
 DEFAULTS = {name: default for name, default, _ in SETTINGS}
 
 
@@ -52,6 +57,12 @@ class FakeApi:
         self.cp_oncp = True
         self.cp_calls = 0
         self.tag_toggles: list[tuple[str, bool]] = []
+        self.gmcp: dict[str, Any] = {}
+        self.mapper_exists = False
+        self.areas: dict[str, str] = {}
+        self.rooms: list[dict[str, str]] = []
+        self.room_list_calls: list[str] = []
+        self.area_list_calls = 0
 
     def __call__(self, name: str) -> Callable[..., Any]:
         """Return the fake for an API name."""
@@ -65,8 +76,13 @@ class FakeApi:
                 (group, flag)
             ),
             "libs.api:api.exists": lambda api_name: (
-                self.cp_exists and api_name in (CP_MOBS_API, CP_ONCP_API)
+                (self.cp_exists and api_name in (CP_MOBS_API, CP_ONCP_API))
+                or (self.mapper_exists and api_name in MAPPER_APIS)
             ),
+            GMCP_VALUE_API: lambda path: self.gmcp.get(path),
+            MAPPER_AREA_GET_API: self._area_get,
+            MAPPER_AREA_LIST_API: self._area_list,
+            MAPPER_ROOM_LIST_API: self._room_list,
             "plugins.aardwolf.a102:tag.toggle": self._tag_toggle,
             CP_MOBS_API: self._cp_mobs,
             CP_ONCP_API: lambda: self.cp_oncp,
@@ -74,6 +90,17 @@ class FakeApi:
             "plugins.core.colors:colorcode.to.ansicode": lambda text: text,
         }
         return table[name]
+
+    def _area_get(self, uid: str) -> dict[str, str] | None:
+        return {"uid": uid, "name": self.areas[uid]} if uid in self.areas else None
+
+    def _area_list(self) -> list[dict[str, str]]:
+        self.area_list_calls += 1
+        return [{"uid": uid, "name": name} for uid, name in self.areas.items()]
+
+    def _room_list(self, name: str | None = None) -> list[dict[str, str]]:
+        self.room_list_calls.append(str(name))
+        return [r for r in self.rooms if str(name).lower() in r["name"].lower()]
 
     def _tag_toggle(self, name: str, enable: bool) -> bool:
         self.tag_toggles.append((name, enable))
@@ -125,6 +152,30 @@ class Env:
     def set_quest(self, name: str) -> None:
         """Set the quest mob through the start event."""
         self.event(self.plugin._eventcb_quest_start, mobname=name)
+
+    def set_cp_at(self, *pairs: tuple[str, str]) -> None:
+        """Set the campaign mobs, each as (name, location)."""
+        mobs = [{"name": n, "nocolorname": n, "location": loc} for n, loc in pairs]
+        self.event(self.plugin._eventcb_cp_mobsleft, mobsleft=mobs)
+
+    def set_gq_at(self, *pairs: tuple[str, str]) -> None:
+        """Set the gquest mobs, each as (name, location)."""
+        mobs = [{"nocolorname": n, "location": loc} for n, loc in pairs]
+        self.event(self.plugin._eventcb_gq_mobsleft, mobsleft=mobs)
+
+    def set_quest_at(self, name: str, area: str) -> None:
+        """Set the quest mob and its area through the start event."""
+        self.event(self.plugin._eventcb_quest_start, mobname=name, mobarea=area)
+
+    def in_area(self, zone: str, name: str | None = None, area_id: str | None = None) -> None:
+        """Put the character in a zone; a name gives the room.area GMCP reply too."""
+        self.fake.cp_exists = True  # the scan start keeps cp targets while cp says oncp
+        self.fake.gmcp["room.info.zone"] = zone
+        if name is not None:
+            self.fake.gmcp["room.area"] = {"id": area_id or zone, "name": name}
+        else:
+            self.fake.gmcp.pop("room.area", None)
+        self.plugin._trigger_start()
 
 
 @pytest.fixture
@@ -429,3 +480,189 @@ def test_mxp_and_non_str_lines_untouched(env: Env) -> None:
     env.set_cp("a rat")
     assert env.scan_line("  - a rat", mxp_mode="open").line == "  - a rat"
     assert env.scan_line("  - a rat", line=b"  - a rat").line == b"  - a rat"
+
+
+def hit(env: Env, name: str) -> bool:
+    """Return True when a scan line ending with the name is highlighted."""
+    text = f"  - {name}"
+    return bool(env.scan_line(text).line != text)
+
+
+def test_cp_area_targets_in_other_area_not_highlighted(env: Env) -> None:
+    """Without the mapper, a cp target whose area is another area is dropped (step 2a, 2d)."""
+    env.set_cp_at(("a big rat", "Rat Warren"), ("a bat", "Bat Cave"))
+    env.in_area("ratwarren", "Rat Warren")
+    assert hit(env, "a big rat")
+    assert not hit(env, "a bat")
+
+
+def test_cp_area_compare_ignores_case_and_space(env: Env) -> None:
+    """The area comparison is case-insensitive and trimmed."""
+    env.set_cp_at(("a big rat", "  rat WARREN "))
+    env.in_area("ratwarren", " Rat Warren")
+    assert hit(env, "a big rat")
+
+
+def test_cp_area_known_via_area_list(env: Env) -> None:
+    """A location that is a mapper area name is compared as an area (step 2b)."""
+    env.fake.mapper_exists = True
+    env.fake.areas = {"ratwarren": "Rat Warren", "batcave": "Bat Cave"}
+    env.set_cp_at(("a bat", "Bat Cave"))
+    env.in_area("ratwarren", "Rat Warren")
+    assert not hit(env, "a bat")
+    assert env.fake.area_list_calls == 1
+
+
+def test_gq_both_ways(env: Env) -> None:
+    """A gq target in another area is dropped; one in the current area is kept."""
+    env.set_gq_at(("a big rat", "Rat Warren"), ("a bat", "Bat Cave"))
+    env.in_area("batcave", "Bat Cave")
+    assert hit(env, "a bat")
+    assert not hit(env, "a big rat")
+
+
+def test_quest_by_mobarea(env: Env) -> None:
+    """The quest target compares its mobarea with the current area."""
+    env.set_quest_at("a big rat", "Rat Warren")
+    env.in_area("batcave", "Bat Cave")
+    assert not hit(env, "a big rat")
+    env.in_area("ratwarren", "Rat Warren")
+    assert hit(env, "a big rat")
+
+
+def test_quest_without_mobarea_matches_by_name(env: Env) -> None:
+    """An empty mobarea leaves the name-only match."""
+    env.set_quest_at("a big rat", "")
+    env.in_area("batcave", "Bat Cave")
+    assert hit(env, "a big rat")
+
+
+def test_lone_unknown_area_matches_by_name(env: Env) -> None:
+    """A lone area the mapper never received cannot be told from a room: matched by name."""
+    env.fake.mapper_exists = True
+    env.set_cp_at(("a bat", "Bat Cave"))
+    env.in_area("ratwarren", "Rat Warren")
+    assert hit(env, "a bat")
+
+
+def test_room_location_resolved_by_mapper(env: Env) -> None:
+    """A room location resolves to the area of that room (step 2c)."""
+    env.fake.mapper_exists = True
+    env.fake.areas = {"ratwarren": "Rat Warren", "batcave": "Bat Cave"}
+    env.fake.rooms = [
+        {"uid": "1", "name": "A Damp Tunnel", "area": "ratwarren"},
+        {"uid": "2", "name": "Dark Corner", "area": "batcave"},
+        {"uid": "3", "name": "Dark Corner Hall", "area": "ratwarren"},
+    ]
+    env.set_cp_at(("a big rat", "A Damp Tunnel"), ("a bat", "dark corner"))
+    env.in_area("ratwarren", "Rat Warren")
+    assert hit(env, "a big rat")
+    assert not hit(env, "a bat")
+
+
+def test_room_in_two_areas_is_ambiguous(env: Env) -> None:
+    """A room name in two areas is unresolved: matched by name."""
+    env.fake.mapper_exists = True
+    env.fake.areas = {"ratwarren": "Rat Warren", "batcave": "Bat Cave"}
+    env.fake.rooms = [
+        {"uid": "1", "name": "Dark Corner", "area": "ratwarren"},
+        {"uid": "2", "name": "Dark Corner", "area": "batcave"},
+    ]
+    env.set_cp_at(("a bat", "Dark Corner"))
+    env.in_area("batcave", "Bat Cave")
+    assert hit(env, "a bat")
+
+
+def test_room_unresolved_matches_by_name(env: Env) -> None:
+    """A room the mapper does not know stays matched by name."""
+    env.fake.mapper_exists = True
+    env.set_cp_at(("a bat", "Nowhere Room"))
+    env.in_area("batcave", "Bat Cave")
+    assert hit(env, "a bat")
+
+
+def test_room_without_area_name_matches_by_name(env: Env) -> None:
+    """A room whose area has no name in the mapper stays matched by name."""
+    env.fake.mapper_exists = True
+    env.fake.rooms = [{"uid": "1", "name": "Dark Corner", "area": "ghost"}]
+    env.set_cp_at(("a bat", "Dark Corner"))
+    env.in_area("batcave", "Bat Cave")
+    assert hit(env, "a bat")
+
+
+def test_unknown_current_area_matches_all_by_name(env: Env) -> None:
+    """With no zone known every target matches and the mapper is not asked."""
+    env.fake.mapper_exists = True
+    env.fake.cp_exists = True
+    env.set_cp_at(("a big rat", "Rat Warren"), ("a bat", "Dark Corner"))
+    env.plugin._trigger_start()
+    assert hit(env, "a big rat")
+    assert hit(env, "a bat")
+    assert env.fake.room_list_calls == []
+    assert env.fake.area_list_calls == 0
+
+
+def test_stale_room_area_reply_is_ignored(env: Env) -> None:
+    """A room.area reply for another id is ignored; the mapper's area.get names the zone."""
+    env.fake.mapper_exists = True
+    env.fake.areas = {"ratwarren": "Rat Warren", "batcave": "Bat Cave"}
+    env.set_cp_at(("a big rat", "Rat Warren"), ("a bat", "Bat Cave"))
+    env.in_area("ratwarren", "Bat Cave", area_id="batcave")
+    assert hit(env, "a big rat")
+    assert not hit(env, "a bat")
+
+
+def test_stale_room_area_reply_without_mapper_is_unknown(env: Env) -> None:
+    """A stale reply and no mapper leave the area unknown: all match by name."""
+    env.set_cp_at(("a bat", "Bat Cave"))
+    env.in_area("ratwarren", "Bat Cave", area_id="batcave")
+    assert hit(env, "a bat")
+
+
+def test_cache_follows_scan_start_and_targets(env: Env) -> None:
+    """The result is cached for a scan; a scan start, _set and _clear reset it."""
+    env.set_cp_at(("a bat", "Bat Cave"), ("a big rat", "Rat Warren"))
+    env.in_area("ratwarren", "Rat Warren")
+    assert not hit(env, "a bat")
+    env.fake.gmcp["room.info.zone"] = "batcave"
+    env.fake.gmcp["room.area"] = {"id": "batcave", "name": "Bat Cave"}
+    assert not hit(env, "a bat")
+    env.plugin._trigger_start()
+    assert hit(env, "a bat")
+    env.set_cp_at(("a bat", "Rat Warren"), ("a rat", "Bat Cave"))
+    assert not hit(env, "a bat")
+    env.plugin._clear("cp")
+    assert env.plugin._active is None
+    assert not hit(env, "a bat")
+
+
+def test_room_list_once_per_location_per_scan(env: Env) -> None:
+    """The mapper is asked once per location in a scan, and again after the next start."""
+    env.fake.mapper_exists = True
+    env.fake.areas = {"ratwarren": "Rat Warren"}
+    env.fake.rooms = [{"uid": "1", "name": "Dark Corner", "area": "ratwarren"}]
+    env.set_cp_at(("a bat", "Dark Corner"), ("a rat", "Dark Corner"))
+    env.in_area("ratwarren", "Rat Warren")
+    assert hit(env, "a bat")
+    assert hit(env, "a rat")
+    assert env.fake.room_list_calls == ["dark corner"]
+    assert env.fake.area_list_calls == 1
+
+
+def test_name_at_two_locations_kept_if_either_matches(env: Env) -> None:
+    """A name listed at two locations is highlighted when one is the current area."""
+    env.set_cp_at(("a bat", "Bat Cave"), ("a bat", "Rat Warren"))
+    env.in_area("ratwarren", "Rat Warren")
+    assert hit(env, "a bat")
+    env.set_cp_at(("a bat", "Dark Land"), ("a bat", "Rat Warren"), ("a rat", "Bat Cave"))
+    env.in_area("batcave", "Bat Cave")
+    assert not hit(env, "a bat")
+    assert hit(env, "a rat")
+
+
+def test_clearing_event_clears_locations(env: Env) -> None:
+    """A clearing event forgets the locations with the names."""
+    env.set_cp_at(("a bat", "Bat Cave"))
+    env.plugin._eventcb_cp_comp()
+    assert env.plugin.target_locations == {}
+    assert env.plugin.targets == {}
