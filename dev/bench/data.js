@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796314660939,
+  "lastUpdate": 1796319128108,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4863,6 +4863,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.009036304363972e-7",
             "extra": "mean: 4.569871344969093 usec\nrounds: 113987"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4a6b80c75f24f7d3dbe0d25b77088d994bbbe375",
+          "message": "feat: show whether another campaign can be taken in the campaign window (merges PR #270, addresses #259)\n\nAdd a last footer line to the on-campaign view saying \"You may take a\ncampaign at this level.\" or \"You will have to level before you can go on\nanother campaign.\" once the MUD has reported one. cantake now starts as None\n(unknown) in new_state, so no line shows until a cantake or needtolevel line\narrives, and it resets with each new campaign. The cp_comp payload and cp.txt\ncan therefore carry cantake None. The off-campaign view is unchanged.\n\nAddresses #259\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T17:31:29Z",
+          "tree_id": "9d81365e9532955db3ad96523e701e55e8ec0c11",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/4a6b80c75f24f7d3dbe0d25b77088d994bbbe375"
+        },
+        "date": 1796319127060,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5447401.311763052,
+            "unit": "iter/sec",
+            "range": "stddev: 7.110248736299078e-8",
+            "extra": "mean: 183.57377082547825 nsec\nrounds: 56001"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 258100.77006310734,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000001237723248433025",
+            "extra": "mean: 3.8744557009864535 usec\nrounds: 146843"
           }
         ]
       }
