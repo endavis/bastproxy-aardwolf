@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796301280654,
+  "lastUpdate": 1796302758556,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4711,6 +4711,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.522192562754912e-7",
             "extra": "mean: 3.5299809347336684 usec\nrounds: 148149"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e12155d9cf029c0c016594e9f65deb8297c8e18d",
+          "message": "feat: fill the mapper's area names from the areas keywords command (merges PR #263, addresses #262)\n\nAdd a readareas mapper command and an automatic run that send\n\"areas keywords\", read the reply through a mudcmds hide window, and\nwrite each area's keyword, name and level range into the core mapper.\nStored names and flags are kept; from, to and lock go into details, and\na GMCP room.area update keeps them. The automatic run is guarded by the\nautoareas setting, the character being active, one run per unknown\nzone, no read in progress and a 10 minute cooldown.\n\nAddresses #262\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T12:58:45Z",
+          "tree_id": "7d3b6f61e7de9fd299d2809c2bedec77a25fa0d8",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/e12155d9cf029c0c016594e9f65deb8297c8e18d"
+        },
+        "date": 1796302757903,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4229505.845299094,
+            "unit": "iter/sec",
+            "range": "stddev: 2.3568109640207835e-8",
+            "extra": "mean: 236.43423997426441 nsec\nrounds: 43413"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 219065.09654134617,
+            "unit": "iter/sec",
+            "range": "stddev: 6.576834592496121e-7",
+            "extra": "mean: 4.564853168251113 usec\nrounds: 114890"
           }
         ]
       }
