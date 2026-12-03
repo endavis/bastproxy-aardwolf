@@ -1,5 +1,6 @@
 """Tests for the area list read of the mapper plugin, on made-up ``areas keywords`` output."""
 
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from aardwolf.mapper.libs import (
     AREAS_COMMAND,
     AREAS_COOLDOWN,
     AREAS_MAX_LINES,
+    AREAS_START_REGEX,
     AREAS_TIMEOUT_EVENT,
     AREAS_TYPE,
     AreaRow,
@@ -209,7 +211,8 @@ def test_registers_type_and_timeout_event(areas: Env) -> None:
     assert kind["hide_output"] is True
     assert kind["hide_max"] == AREAS_MAX_LINES + 2
     assert AREAS_TIMEOUT_EVENT in areas.fake.event_regs
-    assert ALL_LINES_ID not in areas.fake.trigger_regs
+    assert ALL_LINES_ID in areas.fake.trigger_regs
+    assert not areas.plugin._areas_listening
     assert areas.fake.settings["autoareas"] is True
     from aardwolf.mapper import PLUGIN_DEPENDENCIES
 
@@ -244,7 +247,7 @@ def test_full_read_merges_and_reports(areas: Env) -> None:
     assert areas.fake.started == [AREAS_TYPE]
     assert ALL_LINES_ID in areas.fake.trigger_regs
     reply(areas, LISTING)
-    assert ALL_LINES_ID not in areas.fake.trigger_regs
+    assert not areas.plugin._areas_listening
     assert areas.fake.finished == [AREAS_TYPE]
     assert areas.sent[-1] == ["Mapper areas: 4 areas read"]
     stored = areas.fake.areas
@@ -288,7 +291,7 @@ def test_timeout_aborts_and_reports(areas: Env) -> None:
     areas.plugin._command_readareas()
     started(areas)
     areas.fake.event_regs[AREAS_TIMEOUT_EVENT]()
-    assert ALL_LINES_ID not in areas.fake.trigger_regs
+    assert not areas.plugin._areas_listening
     assert not areas.plugin._areas_reading
     assert areas.sent[-1] == ["Mapper areas: the area list could not be read (timed out)"]
     areas.fake.event_regs[AREAS_TIMEOUT_EVENT]()
@@ -302,7 +305,7 @@ def test_disconnect_aborts_but_keeps_covered_and_last_run(areas: Env) -> None:
     last = areas.plugin._areas_last_run
     started(areas)
     areas.plugin._eventcb_disconnect()
-    assert ALL_LINES_ID not in areas.fake.trigger_regs
+    assert not areas.plugin._areas_listening
     assert not areas.plugin._areas_reading
     assert areas.plugin._areas_covered == {"alpha"}
     assert areas.plugin._areas_last_run == last
@@ -395,3 +398,63 @@ def test_character_active_hook_without_a_room(areas: Env) -> None:
 def test_reload_keeps_guard_state(areas: Env) -> None:
     """The covered zones and the last run are saved over a reload."""
     assert set(areas.plugin.attributes_to_save_on_reload) == {"_areas_covered", "_areas_last_run"}
+
+
+# the reply as the MUD sends it, colour codes stripped: the first line is indented and every line
+# ends with a carriage return
+REAL_LISTING = [
+    "\r",
+    "              [ Listing all areas in range 1 to 210 ]\r",
+    "\r",
+    "From To   Lock  Keyword          Area Name    \r",
+    "---- ---- ----  ---------------  ------------------------------\r",
+    "   1    5       farm             Pine Hollow Farm\r",
+    " 140  160  100  moss            The Abyssal Caverns of Sahuagi\r",
+    "-" * 63 + "\r",
+    "\r",
+    "'Lock' means you cannot enter until you are that level or higher.\r",
+    "\r",
+]
+
+
+def test_reader_reads_the_indented_reply_with_carriage_returns() -> None:
+    """The start line is indented and every line ends with a carriage return."""
+    reader = AreasReader()
+    assert feed_all(reader, REAL_LISTING)
+    assert reader.ok
+    assert reader.rows == [
+        AreaRow("farm", "Pine Hollow Farm", 1, 5, 0),
+        AreaRow("moss", "The Abyssal Caverns of Sahuagin", 140, 160, 100),
+    ]
+
+
+def test_start_regex_matches_the_indented_line_as_mudcmds_searches_it() -> None:
+    """mudcmds compiles the regex and searches the colour-stripped line."""
+    start = re.compile(AREAS_START_REGEX)
+    assert start.search("              [ Listing all areas in range 1 to 210 ]\r")
+    assert start.search("[ Listing all areas in range 1 to 210 ]")
+    assert not start.search("[ Listing all areas in range 1 to x ]")
+
+
+def test_indented_reply_through_the_plugin(areas: Env) -> None:
+    """A whole indented reply sent line by line is stored."""
+    areas.plugin._command_readareas()
+    started(areas)
+    reply(areas, REAL_LISTING)
+    assert areas.sent[-1] == ["Mapper areas: 2 areas read"]
+    assert areas.fake.areas["farm"]["name"] == "Pine Hollow Farm"
+
+
+def test_read_started_mid_event_misses_no_line(areas: Env) -> None:
+    """The listener is registered before the read, so the start line and later lines all count."""
+    listener = areas.fake.trigger_regs[ALL_LINES_ID]
+    areas.plugin._command_readareas()
+    # the listener ignores lines until the queue sends the command
+    reply(areas, REAL_LISTING[:2])
+    assert not areas.plugin._areas_listening
+    started(areas)
+    # the same registered function stays in place: nothing is registered during the event
+    assert areas.fake.trigger_regs[ALL_LINES_ID] == listener
+    reply(areas, REAL_LISTING)
+    assert areas.sent[-1] == ["Mapper areas: 2 areas read"]
+    assert areas.fake.trigger_regs[ALL_LINES_ID] == listener

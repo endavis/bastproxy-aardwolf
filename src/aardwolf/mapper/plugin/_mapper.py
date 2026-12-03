@@ -275,6 +275,7 @@ class MapperPlugin(BasePlugin):
         self.api("plugins.core.events:event.register")(
             AREAS_TIMEOUT_EVENT, self._eventcb_areas_timeout
         )
+        self.api("plugins.core.triggers:trigger.register")(ALL_LINES_ID, self._areas_line)
         self._add_trigger("noportal", NOPORTAL_REGEX, self._trigger_noportal)
         self._add_trigger("norecall", NORECALL_REGEX, self._trigger_norecall)
         self._add_door_triggers()
@@ -492,17 +493,17 @@ class MapperPlugin(BasePlugin):
         self.api("plugins.core.mudcmds:command.start")(AREAS_TYPE)
 
     def _areas_listen(self, flag: bool) -> None:
-        """Start or stop looking at every line."""
-        if flag and not self._areas_listening:
-            self._areas_listening = bool(
-                self.api("plugins.core.triggers:trigger.register")(ALL_LINES_ID, self._areas_line)
-            )
-        elif not flag and self._areas_listening:
-            self.api("plugins.core.triggers:trigger.unregister")(ALL_LINES_ID, self._areas_line)
-            self._areas_listening = False
+        """Start or stop feeding lines to the reader.
+
+        The listener is registered once at load; registering it while a trigger event runs makes
+        the event log a call out of order, so only this flag changes.
+        """
+        self._areas_listening = flag
 
     def _areas_line(self) -> None:
         """Feed a line to the reader; the end of the reply ends the read."""
+        if not self._areas_listening:
+            return
         line = self._record().get("line")
         text = str(getattr(line, "noansi", line)) if line is not None else ""
         if self._areas_reader.feed(text, bool(getattr(line, "is_prompt", False))):

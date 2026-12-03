@@ -234,7 +234,9 @@ stored room that does lead on, then hands over to the core walk.
 name and level range of areas you have never entered. Features that match a full area name to an
 area (for example scanh) then also recognise those areas.
 
-- **What is read.** After the `[ Listing all areas in range ... ]` line comes a header
+- **What is read.** The MUD indents the `[ Listing all areas in range ... ]` line and ends every
+  line with a carriage return; every line pattern allows leading and trailing whitespace. After
+  the start line comes a header
   `From To   Lock  <fourth column>   Area Name`; the fourth column must be `keyword` (any case), or
   the read fails. Each row is `from to [lock] keyword  name`; the lock column may be missing, and
   then the lock is 0. A row counts only between the header and the dashed line of 63 `-`. The read
