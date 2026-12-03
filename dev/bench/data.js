@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796258681674,
+  "lastUpdate": 1796301280654,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4673,6 +4673,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.523789997280419e-7",
             "extra": "mean: 4.576808957904895 usec\nrounds: 113598"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ae59f80e62ce6be64dfda63ab48ed32fcf15c0a8",
+          "message": "feat: only highlight scanned target mobs in their own area (merges PR #261, addresses #256)\n\nscanh matched campaign, global quest and quest targets by name alone, so a\nsame-named mob in another area was highlighted. Keep each target's location,\ntrack the current area from GMCP, and drop a target whose location resolves to\na different area. Room-based locations resolve through the mapper API; an\nunresolved location or an unknown current area keeps the name-only match.\n\nAddresses #256\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T12:34:01Z",
+          "tree_id": "9ee744ddcd4ce52b735ccd48c9d4abc50d44ed56",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/ae59f80e62ce6be64dfda63ab48ed32fcf15c0a8"
+        },
+        "date": 1796301279865,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5692427.516266003,
+            "unit": "iter/sec",
+            "range": "stddev: 1.2094393753214576e-8",
+            "extra": "mean: 175.67197775334319 nsec\nrounds: 57717"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 283287.64899560245,
+            "unit": "iter/sec",
+            "range": "stddev: 4.522192562754912e-7",
+            "extra": "mean: 3.5299809347336684 usec\nrounds: 148149"
           }
         ]
       }
