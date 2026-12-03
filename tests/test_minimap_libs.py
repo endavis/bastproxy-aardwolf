@@ -88,6 +88,12 @@ def test_view_has_one_line_for_each_map_line(
     assert len(view["body"][0]["lines"]) == 3
 
 
+def test_map_view_asks_to_be_centred() -> None:
+    """The built map view carries center true, so the window centres the map."""
+    view = build_map_view(make_builder(), ["a", "b"])
+    assert view["center"] is True
+
+
 def strip(text: str) -> str:
     """A colour strip for the tests: drop ``@x`` codes and turn ``@@`` into ``@``."""
     return re.sub(r"@(@|.)", lambda m: "@" if m.group(1) == "@" else "", text)

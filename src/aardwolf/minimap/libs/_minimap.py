@@ -48,8 +48,8 @@ class _ViewBuilder(Protocol):
         """A text node, one line for each argument."""
         ...
 
-    def view(self, *body: dict[str, Any]) -> dict[str, Any]:
-        """The root of a view."""
+    def view(self, *body: dict[str, Any], center: bool = False) -> dict[str, Any]:
+        """The root of a view; ``center`` asks the window to centre the body."""
         ...
 
 
@@ -63,8 +63,8 @@ def line_text(line: object) -> str | None:
 
 
 def build_map_view(builder: _ViewBuilder, lines: Sequence[str]) -> dict[str, Any]:
-    """Return the map as a view: one text line for each map line."""
-    return builder.view(builder.text(*lines))
+    """Return the map as a view: one text line for each map line, centred in its window."""
+    return builder.view(builder.text(*lines), center=True)
 
 
 def find_marker(stripped: Sequence[str]) -> tuple[int, int] | None:

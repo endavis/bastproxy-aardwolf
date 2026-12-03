@@ -46,8 +46,9 @@ on [a102](a102.md), which turns the MUD's map tags on.
   many lines and columns as the larger side, and at least 3 lines, so the view has 7 lines or more. A
   larger map keeps all its content. Columns are measured on the text without colour codes and padding
   sits outside the codes. With no marker the map shows unpadded. Only the view is padded: the stored
-  map and the gag are unchanged. The window needs a monospace font for the marker to line up in the
-  middle.
+  map and the gag are unchanged. The view also asks the window to centre the map (`center` on the
+  view root), so the padded block sits in the middle of the window. The window needs a monospace
+  font for the marker to line up in the middle.
 - **Window.** Each finished map becomes the latest map and raises a provider change, so the window
   updates and opens.
 
