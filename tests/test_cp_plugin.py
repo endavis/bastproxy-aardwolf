@@ -1527,3 +1527,17 @@ def test_level_gain_raises_a_summary_change_on_a_campaign(env: Env) -> None:
     env.fake.provider_changes.clear()
     env.plugin._eventcb_level_gain()
     assert changes(env) == [(PLUGIN_ID, "summary")]
+
+
+def test_campaign_footer_follows_the_cantake_lines(env: Env) -> None:
+    """On a campaign the footer gains a line when a cantake or needtolevel line arrives."""
+    env.take_cp(RAT)
+    assert env.plugin.cp["cantake"] is None
+    assert len(env.fake.providers["summary"][0]()["footer"]) == 1
+    env.plugin._trigger_info_cantake()
+    footer = env.fake.providers["summary"][0]()["footer"]
+    assert footer[-1]["spans"][0]["text"].endswith("You may take a campaign at this level.")
+    env.plugin._trigger_info_needtolevel()
+    footer = env.fake.providers["summary"][0]()["footer"]
+    expected = "You will have to level before you can go on another campaign."
+    assert footer[-1]["spans"][0]["text"].endswith(expected)

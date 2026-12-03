@@ -72,7 +72,7 @@ COUNT_REGEX = r"^You have completed (\d*) campaigns today.$"
 
 _STATE_KEYS = {
     "oncp": "True while the character is on a campaign",
-    "cantake": "True when the character may take a campaign at this level",
+    "cantake": "True or False once a limit line is seen this campaign, else None",
     "shtime": "the time until the next campaign can be taken, or None",
     "mobs": "the mobs of the campaign when it was first checked",
     "mobsleft": "the mobs left, each with name, nocolorname, location and mobdead",
@@ -372,7 +372,7 @@ def new_state(now: float, level: int) -> dict[str, Any]:
         "starttime": now,
         "finishtime": 0,
         "oncp": True,
-        "cantake": False,
+        "cantake": None,
         "shtime": None,
     }
 
@@ -550,7 +550,8 @@ def build_summary_view(
 
     ``builder`` is a core ``ViewBuilder``, passed in so this module imports nothing. On a
     campaign the view has the mobs-left header, a table of the mobs (dead ones dimmed) and a
-    footer with a countdown to the campaign's end and its level. Off a campaign it is one line:
+    footer with a countdown to the campaign's end and its level, plus a line saying whether another
+    campaign can be taken once ``cantake`` is known. Off a campaign it is one line:
     ``cantake`` is checked before ``shtime``, because ``shtime`` is never cleared once set. MUD
     text is escaped.
     """
@@ -590,4 +591,11 @@ def build_summary_view(
     else:
         color = "@w" if level == current_level else "@C"
         footer += builder.spans(f"@Y - Level: {color}{level}")
-    return builder.view(table, header=[header], footer=[{"spans": footer}])
+    footer_lines: list[Mapping[str, Any]] = [{"spans": footer}]
+    cantake = state.get("cantake")
+    if cantake is True:
+        footer_lines.append({"spans": builder.spans("@wYou may take a campaign at this level.")})
+    elif cantake is False:
+        text = "@wYou will have to level before you can go on another campaign."
+        footer_lines.append({"spans": builder.spans(text)})
+    return builder.view(table, header=[header], footer=footer_lines)
