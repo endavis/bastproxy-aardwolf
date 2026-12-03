@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796307453578,
+  "lastUpdate": 1796310019335,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4787,6 +4787,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.19227267343847e-7",
             "extra": "mean: 3.7019980753285315 usec\nrounds: 143144"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7e29100adbbe6b64f5b8ccf75871ed3b5f585505",
+          "message": "fix: read the indented areas list and register its line listener once at load (merges PR #267, addresses #265)\n\nThe areas keywords reply starts with an indented \"[ Listing all areas ...\"\nline, so the start regex never matched: nothing was hidden or read and the\ncommand timed out. The start, header, dash and lock-note patterns now allow\nleading whitespace.\n\nThe all-lines listener was registered inside the event that starts the read,\nwhich logged an out-of-order warning. It is now registered once at load and\ngated on a reading flag.\n\nAddresses #265\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T14:59:35Z",
+          "tree_id": "b3799bdd8338be0a99add147bebbae60997c5555",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/7e29100adbbe6b64f5b8ccf75871ed3b5f585505"
+        },
+        "date": 1796310018127,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4029276.093225507,
+            "unit": "iter/sec",
+            "range": "stddev: 2.9805456101589864e-8",
+            "extra": "mean: 248.18353889457157 nsec\nrounds: 198887"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 214760.29296193566,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000011224507177809816",
+            "extra": "mean: 4.656354236661621 usec\nrounds: 113084"
           }
         ]
       }
