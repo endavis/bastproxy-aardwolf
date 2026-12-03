@@ -1529,6 +1529,77 @@ def test_level_gain_raises_a_summary_change_on_a_campaign(env: Env) -> None:
     assert changes(env) == [(PLUGIN_ID, "summary")]
 
 
+def _level_gain_to(env: Env, total_level: int | None, campaign_level: object = LEVEL) -> None:
+    """Put the campaign at a level, set the current GMCP level, and fire the level gain."""
+    env.plugin.cp["level"] = campaign_level
+    if total_level is None:
+        env.fake.gmcp.pop("char.status.level")
+    else:
+        env.fake.gmcp["char.status.level"] = total_level
+    env.fake.provider_changes.clear()
+    env.plugin._eventcb_level_gain()
+
+
+def test_level_gain_above_the_campaign_level_allows_another_campaign(env: Env) -> None:
+    """A level above the one the campaign was taken at sets cantake and refreshes the window."""
+    env.take_cp(RAT)
+    env.plugin._trigger_info_needtolevel()
+    assert not env.plugin.cp["cantake"]
+    _level_gain_to(env, 51)
+    assert env.plugin.cp["cantake"] is True
+    assert changes(env) == [(PLUGIN_ID, "summary")]
+    footer = env.fake.providers["summary"][0]()["footer"]
+    assert footer[-1]["spans"][0]["text"].endswith("You may take a campaign at this level.")
+
+
+@pytest.mark.parametrize("total_level", [50, 10])
+def test_level_gain_at_or_below_the_campaign_level_keeps_cantake(
+    env: Env, total_level: int
+) -> None:
+    """A level at or below the campaign level (a remort reset) leaves cantake as it was."""
+    env.take_cp(RAT)
+    env.plugin._trigger_info_needtolevel()
+    _level_gain_to(env, total_level)
+    assert env.plugin.cp["cantake"] is False
+    assert changes(env) == [(PLUGIN_ID, "summary")]
+
+
+def test_level_gain_with_a_missing_level_keeps_cantake(env: Env) -> None:
+    """Without a GMCP level, cantake is left as it was."""
+    env.take_cp(RAT)
+    env.plugin._trigger_info_needtolevel()
+    env.fake.gmcp.pop("char.base.remorts")
+    env.fake.gmcp.pop("char.base.tier")
+    _level_gain_to(env, None)
+    assert env.plugin.cp["cantake"] is False
+
+
+def test_level_gain_with_a_missing_campaign_level_keeps_cantake(env: Env) -> None:
+    """A campaign with no stored level leaves cantake as it was."""
+    env.take_cp(RAT)
+    env.plugin._trigger_info_needtolevel()
+    _level_gain_to(env, 51, campaign_level=None)
+    assert env.plugin.cp["cantake"] is False
+
+
+def test_level_gain_off_a_campaign_keeps_cantake(env: Env) -> None:
+    """Off a campaign a level gain changes nothing."""
+    env.plugin._trigger_none()
+    env.plugin.cp["cantake"] = False
+    _level_gain_to(env, 999, campaign_level=1)
+    assert env.plugin.cp["cantake"] is False
+    assert changes(env) == []
+
+
+def test_needtolevel_line_overrides_the_level_gain(env: Env) -> None:
+    """A later need-to-level line from the MUD sets cantake False again."""
+    env.take_cp(RAT)
+    _level_gain_to(env, 51)
+    assert env.plugin.cp["cantake"] is True
+    env.plugin._trigger_needtolevel()
+    assert env.plugin.cp["cantake"] is False
+
+
 def test_campaign_footer_follows_the_cantake_lines(env: Env) -> None:
     """On a campaign the footer gains a line when a cantake or needtolevel line arrives."""
     env.take_cp(RAT)

@@ -62,6 +62,7 @@ from ..libs import (
     info_mobs,
     info_starttime,
     is_count_line,
+    level_allows_campaign,
     mobs_left_table_data,
     name_has_several_locations,
     new_campaign_regex,
@@ -558,8 +559,16 @@ class CpPlugin(BasePlugin):
 
     @RegisterToEvent(event_name=EVENT_LEVEL_GAIN)
     def _eventcb_level_gain(self) -> None:
-        """The level changed: the level in the campaign window may need another colour."""
+        """The level changed: refresh the window, and note that another campaign may be taken.
+
+        Aardwolf allows one campaign per level, so a level above the one the campaign was taken
+        at means another can be taken. Anything else leaves ``cantake`` as it was.
+        """
         if self.cp.get("oncp"):
+            level = aardu.actual_level_from_gmcp(self._gmcp_value)
+            if level_allows_campaign(self.cp.get("level"), level):
+                self.cp["cantake"] = True
+                self.cp.sync()
             self._provider_changed(PROVIDER_SUMMARY)
 
     @RegisterToEvent(event_name=EVENT_DISCONNECT)
