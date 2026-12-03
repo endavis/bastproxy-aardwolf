@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796319128108,
+  "lastUpdate": 1796321421693,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4901,6 +4901,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000001237723248433025",
             "extra": "mean: 3.8744557009864535 usec\nrounds: 146843"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "671cf2172b43adc59b18e4e4ee271c10d814d672",
+          "message": "fix: centre the minimap on the player's magenta # instead of the first # in a room (merges PR #272, addresses #271)\n\n* fix: centre the minimap on the player's magenta # instead of the first # in a room\n\nfind_marker took the first # with a non-space neighbour on each side, so a\nwhite ##> room above the player won over the player's own marker. The\nplayer's marker is the only # drawn in bright magenta (@M), so center_map now\nwalks the colour tokens (core colorcode.to.tokens, passed in as an API) and\nmeasures the first magenta # on the visible text, counting @@ as one column.\nWith no magenta # it falls back to the neighbour rule.\n\nAddresses #271\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* test: assert the player's marker line is the centred one\n\nThe white-## test checked the first # on the middle line. With the bug,\nthe middle line is the ## room, whose first # is centred too, so the\ntest passed with or without the fix. It now asserts that the middle line\nholds the player's +-#- and that its # is in the middle column. With the\nmagenta lookup disabled, the test fails.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T18:09:41Z",
+          "tree_id": "1900262daf3c81acfe3a7aeb886a68bbb50dca11",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/671cf2172b43adc59b18e4e4ee271c10d814d672"
+        },
+        "date": 1796321421222,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5112066.145651986,
+            "unit": "iter/sec",
+            "range": "stddev: 2.0435948520019333e-8",
+            "extra": "mean: 195.61562223730994 nsec\nrounds: 53388"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 268624.11204798275,
+            "unit": "iter/sec",
+            "range": "stddev: 4.925198587210949e-7",
+            "extra": "mean: 3.722674008584069 usec\nrounds: 142674"
           }
         ]
       }
