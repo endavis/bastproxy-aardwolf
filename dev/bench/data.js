@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796321421693,
+  "lastUpdate": 1796321954015,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4939,6 +4939,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.925198587210949e-7",
             "extra": "mean: 3.722674008584069 usec\nrounds: 142674"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "898ee5bd77fd7381825e53ad439b1f65fd55cf20",
+          "message": "fix: allow another campaign in the cp window after a level gain (merges PR #273, addresses #259)\n\nfix: allow another campaign in the cp window after a level gain (addresses #259)\n\nThe window footer reads cantake, which the MUD only updates in campaign\ncheck and campaign info output, so after a level gain it kept saying the\ncharacter had to level. Aardwolf allows one campaign per level, so a level\nabove the one the campaign was taken at means another can be taken. Set\ncantake on such a level gain; a missing level, a level at or below the\nstored one, or being off a campaign leaves it unchanged.\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T18:18:28Z",
+          "tree_id": "7113d84711cfb87b64a5e6777efa1996b3c3ce82",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/898ee5bd77fd7381825e53ad439b1f65fd55cf20"
+        },
+        "date": 1796321953208,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3874867.296432685,
+            "unit": "iter/sec",
+            "range": "stddev: 4.310147493068719e-8",
+            "extra": "mean: 258.07335413025083 nsec\nrounds: 191645"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 217635.56751202757,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000011946038182652664",
+            "extra": "mean: 4.594837192430576 usec\nrounds: 113714"
           }
         ]
       }
