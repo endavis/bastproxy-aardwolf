@@ -35,8 +35,12 @@ SETTING_GAG = "gag"
 
 # the core colour API that strips colour codes; the plugin passes it in, no second parser here
 API_COLORCODE_STRIP = "plugins.core.colors:colorcode.strip"
+# the core colour API that splits text into (raw, visible) pairs; passed in like the strip
+API_COLORCODE_TO_TOKENS = "plugins.core.colors:colorcode.to.tokens"
 # the player's marker in the map
 MAP_MARKER = "#"
+# the colour code the player's marker is drawn in (bright magenta)
+MARKER_COLOR = "@M"
 # the fewest lines kept above and below the marker, so the view has at least 7 lines
 MIN_SIDE_LINES = 3
 
@@ -80,15 +84,47 @@ def find_marker(stripped: Sequence[str]) -> tuple[int, int] | None:
     return None
 
 
-def center_map(lines: Sequence[str], strip: Callable[[str], str]) -> list[str]:
+def find_magenta_marker(
+    lines: Sequence[str], tokens: Callable[[str], list[tuple[str, str]]]
+) -> tuple[int, int] | None:
+    """Return the (line, column) of the first ``#`` drawn in ``@M``, or None.
+
+    ``tokens`` splits a line into (raw, visible) pairs: a colour code has an empty visible text and
+    a raw text starting with ``@``; ``@@`` is one visible ``@``. The column counts visible chars.
+    """
+    for row, line in enumerate(lines):
+        color = ""
+        col = 0
+        for raw, visible in tokens(line):
+            if not visible:
+                if raw.startswith("@"):
+                    color = raw
+                continue
+            if color == MARKER_COLOR:
+                index = visible.find(MAP_MARKER)
+                if index != -1:
+                    return row, col + index
+            col += len(visible)
+    return None
+
+
+def center_map(
+    lines: Sequence[str],
+    strip: Callable[[str], str],
+    tokens: Callable[[str], list[tuple[str, str]]] | None = None,
+) -> list[str]:
     """Return the map lines padded so the player's marker is the centre line and column.
 
     ``strip`` removes the colour codes, so columns are measured on the visible text. Padding is
     added at the very start and end of a line, outside every colour code. A map with no marker is
-    returned unchanged.
+    returned unchanged. With ``tokens`` the marker is the first ``#`` drawn in bright magenta
+    (``@M``), as a room's own ``#`` is not; with none, or without ``tokens``, the neighbour rule of
+    ``find_marker`` applies.
     """
     stripped = [strip(line) for line in lines]
-    found = find_marker(stripped)
+    found = find_magenta_marker(lines, tokens) if tokens is not None else None
+    if found is None:
+        found = find_marker(stripped)
     if found is None:
         return list(lines)
     row, col = found

@@ -13,6 +13,7 @@ from aardwolf.minimap.libs import (
     MAP_START_REGEX,
     build_map_view,
     center_map,
+    find_magenta_marker,
     find_marker,
     line_text,
 )
@@ -176,3 +177,47 @@ def test_centred_map_makes_a_valid_view() -> None:
 
     view = build_map_view(make_builder(), center_map(["<#>", "ab"], strip))
     validate_view(view)
+
+
+def tokens(text: str) -> list[tuple[str, str]]:
+    """A tokenizer for the tests, mimicking the core (raw, visible) contract."""
+    result: list[tuple[str, str]] = []
+    for part in re.findall(r"@[a-zA-Z]|@@|[^@]+", text):
+        if part == "@@":
+            result.append((part, "@"))
+        elif part.startswith("@"):
+            result.append((part, ""))
+        else:
+            result.append((part, part))
+    return result
+
+
+def test_magenta_marker_wins_over_a_white_room_above() -> None:
+    """A white ``##`` room above the player does not take the marker."""
+    lines = ["@W|@W##@W>@y|", "@w+@w-@M#@w-", "@w+@w---"]
+    result = center_map(lines, strip, tokens)
+    assert find_magenta_marker(lines, tokens) == (1, 2)
+    assert find_marker([strip(line) for line in lines]) == (0, 1)
+    middle = strip(result[3])
+    assert "+-#-" in middle
+    assert middle.index("+-#-") + 2 == (len(middle) - 1) // 2
+    assert len(result) == 7
+
+
+def test_magenta_marker_at_an_edge() -> None:
+    """A marker in the first column is centred by padding the left."""
+    result = center_map(["@M#@w-x"], strip, tokens)
+    assert strip(result[3]).index("#") == 2
+    assert {len(strip(line)) for line in result} == {5}
+
+
+def test_magenta_marker_counts_double_at_as_one_column() -> None:
+    """``@@`` before the marker is one visible column."""
+    assert find_magenta_marker(["@@@w-@M#"], tokens) == (0, 2)
+
+
+def test_no_magenta_marker_falls_back_to_neighbours() -> None:
+    """Without a magenta ``#`` the neighbour rule picks the marker."""
+    lines = ["@w<@w#@w>", "abc"]
+    assert find_magenta_marker(lines, tokens) is None
+    assert center_map(lines, strip, tokens) == center_map(lines, strip)

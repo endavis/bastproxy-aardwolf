@@ -63,6 +63,10 @@ class FakeApi:
                 (pid, name)
             ),
             "plugins.core.colors:colorcode.to.spans": self._to_spans,
+            "plugins.core.colors:colorcode.to.tokens": lambda text: [
+                (part, "" if re.fullmatch(r"@[a-zA-Z]", part) else part)
+                for part in re.findall(r"@[a-zA-Z]|[^@]+|@@", text)
+            ],
             "plugins.core.colors:colorcode.strip": lambda text: re.sub(
                 r"@(@|[a-zA-Z])", lambda m: "@" if m.group(1) == "@" else "", text
             ),
