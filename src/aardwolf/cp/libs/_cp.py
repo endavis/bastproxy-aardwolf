@@ -377,6 +377,16 @@ def new_state(now: float, level: int) -> dict[str, Any]:
     }
 
 
+def level_allows_campaign(campaign_level: object, current_level: object) -> bool:
+    """Return True when the character is above the level the campaign was taken at.
+
+    Aardwolf allows one campaign per level. Anything that is not an int (a missing level) is False.
+    """
+    if not isinstance(campaign_level, int) or not isinstance(current_level, int):
+        return False
+    return current_level > campaign_level
+
+
 def new_mob(name: str, location: str, dead: object) -> dict[str, Any]:
     """Return a mob of the campaign; the trigger matches the name without colour."""
     return {"name": name, "nocolorname": name, "location": location, "mobdead": bool(dead)}

@@ -22,6 +22,7 @@ from aardwolf.cp.libs import (
     info_mobs,
     info_starttime,
     is_count_line,
+    level_allows_campaign,
     mobs_left_table_data,
     name_has_several_locations,
     new_campaign_regex,
@@ -654,3 +655,21 @@ def test_summary_off_campaign_ignores_footer_cantake_line() -> None:
     view = _summary({"oncp": False, "cantake": True, "shtime": None})
     assert view is not None
     assert not view.get("footer")
+
+
+@pytest.mark.parametrize(
+    ("campaign_level", "current_level", "expected"),
+    [
+        (50, 51, True),
+        (50, 50, False),
+        (50, 3, False),
+        (None, 51, False),
+        (50, None, False),
+        ("50", 51, False),
+    ],
+)
+def test_level_allows_campaign(
+    campaign_level: object, current_level: object, expected: bool
+) -> None:
+    """Only a level above the campaign's own level allows another campaign."""
+    assert level_allows_campaign(campaign_level, current_level) is expected

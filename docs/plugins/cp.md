@@ -144,7 +144,10 @@ changes. The empty text is "No campaign", shown only while nothing is known yet.
   The countdown uses the `auto` format, so a full campaign reads `167:59:59`; core has no days format.
   A last footer line follows once `cantake` is known: "You may take a campaign at this level." when
   true, "You will have to level before you can go on another campaign." when false. `cantake` starts
-  as None on each new campaign, and then there is no such line.
+  as None on each new campaign, and then there is no such line. A level gain on a campaign sets
+  `cantake` true when the new level is above the level the campaign was taken at (Aardwolf allows
+  one campaign per level); a later cantake or need-to-level line from the MUD still overrides it. A
+  level at or below the campaign level, such as after a remort, leaves `cantake` unchanged.
 - Off a campaign the window stays visible with one line: "You can take a campaign at this level"
   when `cantake` is true, else "You can take a campaign in: <time>" when a wait time is known, else
   "You may not take a campaign yet". `cantake` wins over a stale wait time.
