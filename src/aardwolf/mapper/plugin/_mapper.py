@@ -23,6 +23,7 @@ from bastproxy.plugins.core.events import RegisterToEvent
 from aardwolf._libs.validate import int_validator
 
 from ..libs import (
+    ALL_LINES_ID,
     ANYWHERE,
     API_EQ,
     API_EQ_ITEM_EQUIP,
@@ -30,6 +31,14 @@ from ..libs import (
     API_EQ_ITEM_PUT,
     API_EQ_WORN_GET,
     API_SKILL_IS_AFFECTED,
+    AREAS_COMMAND,
+    AREAS_COMMAND_REGEX,
+    AREAS_COOLDOWN,
+    AREAS_MAX_LINES,
+    AREAS_START_REGEX,
+    AREAS_TIMEOUT,
+    AREAS_TIMEOUT_EVENT,
+    AREAS_TYPE,
     CEXIT_COLUMNS,
     CEXIT_MAX_TIMEOUT,
     CEXIT_MIN_TIMEOUT,
@@ -83,11 +92,13 @@ from ..libs import (
     REFUSAL_BLOCKED,
     REFUSAL_CLOSED,
     SEARCHES,
+    SETTING_AUTO_AREAS,
     SETTING_CEXIT_TIMEOUT,
     SKILL_PASS_DOOR,
     TERRAIN_COLORS,
     WEB_ROUTE_ADD,
     WEB_ROUTE_REMOVE,
+    AreasReader,
     Cell,
     ContinentIndex,
     MushDbError,
@@ -97,6 +108,7 @@ from ..libs import (
     area_arg,
     area_from_gmcp,
     area_link,
+    area_needs_name,
     assumed_exits,
     closed_directions,
     command_chunks,
@@ -107,7 +119,9 @@ from ..libs import (
     grid_cell,
     is_cexit,
     is_recall_command,
+    keep_level_details,
     manhattan,
+    merge_area_row,
     mismatch_lines,
     movement_plan,
     nearest_cells,
@@ -215,6 +229,16 @@ class MapperPlugin(BasePlugin):
         self._continent_loaded = False
         self._refusal_trigger = False
         self._assumed_token = 0
+        self._areas_reader = AreasReader()
+        # True from the queueing of areas keywords until the read ends, times out or the link drops
+        self._areas_reading = False
+        self._areas_listening = False
+        self._areas_auto_zone: str | None = None
+        # the zones an automatic read was started for, and when a read last started; both
+        # survive a reload, so a reload is no new session
+        self._areas_covered: set[str] = set()
+        self._areas_last_run: float | None = None
+        self.attributes_to_save_on_reload = ["_areas_covered", "_areas_last_run"]
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -229,6 +253,27 @@ class MapperPlugin(BasePlugin):
             int,
             "seconds a cexit waits for the new room when no timeout is given",
             validator=int_validator(CEXIT_MIN_TIMEOUT, CEXIT_MAX_TIMEOUT),
+        )
+        self.api("plugins.core.settings:setting.add")(
+            self.plugin_id,
+            SETTING_AUTO_AREAS,
+            True,
+            bool,
+            "read the area list once when an area without a name is entered",
+        )
+        self.api("plugins.core.mudcmds:type.add")(
+            AREAS_TYPE,
+            AREAS_COMMAND,
+            AREAS_COMMAND_REGEX,
+            # beforef runs only for a queued command, so a typed areas keywords is shown, not read
+            beforef=self._areas_started,
+            timeout=AREAS_TIMEOUT,
+            hide_output=True,
+            hide_start=AREAS_START_REGEX,
+            hide_max=AREAS_MAX_LINES + 2,
+        )
+        self.api("plugins.core.events:event.register")(
+            AREAS_TIMEOUT_EVENT, self._eventcb_areas_timeout
         )
         self._add_trigger("noportal", NOPORTAL_REGEX, self._trigger_noportal)
         self._add_trigger("norecall", NORECALL_REGEX, self._trigger_norecall)
@@ -337,6 +382,7 @@ class MapperPlugin(BasePlugin):
         self._current = uid
         self._mapper_api("room.current.set")(uid)
         self._check_area(info.get("zone"))
+        self._auto_read_areas(info.get("zone"))
         self._grid_arrived(uid, info)
 
     def _store_room(self, uid: str, info: dict[str, Any]) -> None:
@@ -378,6 +424,9 @@ class MapperPlugin(BasePlugin):
         kwargs = area_from_gmcp(self._record().get("data"))
         if kwargs is None:
             return
+        kwargs["details"] = keep_level_details(
+            kwargs["details"], self._mapper_api("area.get")(kwargs["uid"])
+        )
         self._mapper_api("area.add")(**kwargs)
         self._requested_areas.discard(kwargs["uid"])
 
@@ -386,9 +435,141 @@ class MapperPlugin(BasePlugin):
         """Forget the room and the pending areas when the mud disconnects."""
         self._current = None
         self._requested_areas.clear()
+        self._abort_areas()
         self._cancel_walk()
         self._forget_closed()
         self._exits_seen = False
+
+    # the area list
+
+    def _auto_read_areas(self, zone: object) -> None:
+        """Read the area list when the zone has no name stored, within the guards.
+
+        The guards keep this from sending ``areas keywords`` over and over, which can look like
+        botting to the MUD: the setting, no read in progress, a zone not tried this session, a
+        missing name, an active character and a cooldown since the last read.
+        """
+        if not self._setting(SETTING_AUTO_AREAS):
+            return
+        if self._areas_reading:
+            return
+        if not isinstance(zone, str) or not zone or zone in self._areas_covered:
+            return
+        if not area_needs_name(self._mapper_api("area.get")(zone)):
+            return
+        if not self.api("libs.api:character.is.active")():
+            return
+        last = self._areas_last_run
+        if last is not None and self._now() - last < AREAS_COOLDOWN:
+            return
+        self._areas_covered.add(zone)
+        self._areas_auto_zone = zone
+        self._queue_areas()
+
+    @staticmethod
+    def _now() -> float:
+        """Return the time in seconds, on a clock that never goes back."""
+        return time.monotonic()
+
+    def _queue_areas(self) -> None:
+        """Queue areas keywords; the read begins when the queue sends it."""
+        self._areas_reading = True
+        self._areas_last_run = self._now()
+        self.api("plugins.core.mudcmds:command.queue")(AREAS_TYPE)
+
+    @RegisterPluginHook("character_active")
+    def _phook_character_active(self) -> None:
+        """The character is active: read the areas when the room it is in has no name."""
+        info = self._gmcp(GMCP_ROOM)
+        if isinstance(info, dict):
+            self._auto_read_areas(info.get("zone"))
+
+    def _areas_started(self) -> None:
+        """The queue is sending areas keywords: start its timing and look at every line."""
+        self._areas_reader.start()
+        self._areas_reading = True
+        self._areas_listen(True)
+        self.api("plugins.core.mudcmds:command.start")(AREAS_TYPE)
+
+    def _areas_listen(self, flag: bool) -> None:
+        """Start or stop looking at every line."""
+        if flag and not self._areas_listening:
+            self._areas_listening = bool(
+                self.api("plugins.core.triggers:trigger.register")(ALL_LINES_ID, self._areas_line)
+            )
+        elif not flag and self._areas_listening:
+            self.api("plugins.core.triggers:trigger.unregister")(ALL_LINES_ID, self._areas_line)
+            self._areas_listening = False
+
+    def _areas_line(self) -> None:
+        """Feed a line to the reader; the end of the reply ends the read."""
+        line = self._record().get("line")
+        text = str(getattr(line, "noansi", line)) if line is not None else ""
+        if self._areas_reader.feed(text, bool(getattr(line, "is_prompt", False))):
+            self._areas_end()
+
+    def _areas_end(self) -> None:
+        """The reply is complete: write the areas, say how it went and finish the command."""
+        self._areas_listen(False)
+        self._areas_reading = False
+        reader = self._areas_reader
+        auto = self._areas_auto_zone
+        self._areas_auto_zone = None
+        if reader.ok:
+            count = self._write_areas(reader)
+            if count is not None:
+                note = f" (automatic: area {auto} was unknown)" if auto else ""
+                self._client([f"Mapper areas: {count} areas read{note}"])
+        else:
+            self._client([f"Mapper areas: the area list could not be read ({reader.reason})"])
+        self.api("plugins.core.mudcmds:command.finish")(AREAS_TYPE)
+
+    def _write_areas(self, reader: AreasReader) -> int | None:
+        """Merge the rows into the stored areas; return how many were written, None on failure."""
+        areas = [
+            merge_area_row(row, self._mapper_api("area.get")(row.keyword)) for row in reader.rows
+        ]
+        written = 0
+        try:
+            for chunk in _chunks(areas, lambda _: 1):
+                result = self._mapper_api("map.batch.add")(areas=chunk)
+                if result is None:
+                    raise _BatchRefusedError
+                written += int(result["areas"])
+        except (sqlite3.Error, _BatchRefusedError) as exc:
+            log_to(self.plugin_id, logging.ERROR, "writing the areas failed", exc_info=True)
+            reason = (
+                "the mapper refused a batch" if isinstance(exc, _BatchRefusedError) else str(exc)
+            )
+            self._client([f"Mapper areas: the area list could not be read ({reason})"])
+            return None
+        self._areas_covered.update(row.keyword for row in reader.rows)
+        return written
+
+    def _abort_areas(self) -> None:
+        """Drop a read that did not finish; what was stored stays."""
+        self._areas_listen(False)
+        self._areas_reading = False
+        self._areas_auto_zone = None
+        self._areas_reader.start()
+
+    def _eventcb_areas_timeout(self) -> None:
+        """No end to the reply: the queue is freed by the timeout, so stop reading."""
+        if not self._areas_reading:
+            return
+        self._abort_areas()
+        self._client(["Mapper areas: the area list could not be read (timed out)"])
+
+    @AddCommand()
+    @AddParser(description="read the area list from the MUD and store each area's name")
+    def _command_readareas(self) -> CommandResult:
+        """Send areas keywords and store the names and level ranges it lists."""
+        if self._areas_reading:
+            return CommandResult(False, ["Mapper areas: the area list is already being read"])
+        if not self.api("libs.api:character.is.active")():
+            return CommandResult(False, ["Mapper areas: the character is not active"])
+        self._queue_areas()
+        return CommandResult(True, ["Mapper areas: reading the area list"])
 
     # assumed continent exits
 

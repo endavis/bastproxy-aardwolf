@@ -16,6 +16,7 @@ PLUGIN_DEPENDENCIES = [
     "plugins.core.colors",
     "plugins.core.utils",
     "plugins.core.commands",
+    "plugins.core.mudcmds",
     "plugins.core.web",
     "plugins.aardwolf.move",
     "plugins.client.mapper",
