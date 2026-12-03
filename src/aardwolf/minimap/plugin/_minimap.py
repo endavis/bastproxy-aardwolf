@@ -10,23 +10,25 @@ from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.events import RegisterToEvent
 
 from ..libs import (
+    ALL_LINES_ID,
     API_A102_OPTION_TOGGLE,
+    API_COLORCODE_STRIP,
     EVENT_DISCONNECT,
-    GROUP_MAP,
     MAP_END_REGEX,
+    MAP_END_TAG,
     MAP_HINTS,
-    MAP_LINE_REGEX,
     MAP_OPTION,
     MAP_START_REGEX,
+    MAP_START_TAG,
     MAX_MAP_LINES,
     PROVIDER_MAP,
     SETTING_GAG,
     TRIGGER_END,
-    TRIGGER_LINE,
     TRIGGER_START,
     WEB_PROVIDER_ADD,
     WEB_PROVIDER_CHANGED,
     build_map_view,
+    center_map,
     line_text,
 )
 
@@ -41,7 +43,7 @@ class MinimapPlugin(BasePlugin):
         self.map_lines: list[str] = []
         self._buffer: list[str] = []
         self._capturing = False
-        self._group_ready = False
+        self._gag_on = True
         self._maptags_on = False
         self._web_providers: set[str] = set()
         self.attributes_to_save_on_reload = ["map_lines", "_maptags_on"]
@@ -56,10 +58,12 @@ class MinimapPlugin(BasePlugin):
             bool,
             "hide the map lines from the client, so the map shows only in the window",
         )
-        omit = self._gag()
-        self._add_trigger(TRIGGER_START, MAP_START_REGEX, self._trigger_start, False, omit)
-        self._add_trigger(TRIGGER_LINE, MAP_LINE_REGEX, self._trigger_line, True, omit)
-        self._add_trigger(TRIGGER_END, MAP_END_REGEX, self._trigger_end, True, omit)
+        self._gag_on = self._gag()
+        self._add_trigger(TRIGGER_START, MAP_START_REGEX, self._trigger_start)
+        self._add_trigger(TRIGGER_END, MAP_END_REGEX, self._trigger_end)
+        # the built-in all-lines trigger sees every line, blank ones too; registered once, and
+        # only the capturing flag changes (registering during a trigger event is out of order)
+        self.api("plugins.core.triggers:trigger.register")(ALL_LINES_ID, self._all_line)
         self._add_web_providers()
         if not self._maptags_on:
             self.api(API_A102_OPTION_TOGGLE)(MAP_OPTION, True)
@@ -75,40 +79,22 @@ class MinimapPlugin(BasePlugin):
         self._abort()
         self.api(API_A102_OPTION_TOGGLE)(MAP_OPTION, False)
 
-    def _group(self) -> str:
-        """Return the trigger group name; group names are global, so it carries the plugin id."""
-        return f"{self.plugin_id}.{GROUP_MAP}"
-
     def _gag(self) -> bool:
         """Return True when the map lines are hidden from the client."""
         return bool(self.api("plugins.core.settings:setting.get")(self.plugin_id, SETTING_GAG))
 
-    def _add_trigger(
-        self, name: str, regex: str, func: Callable[[], None], grouped: bool, omit: bool
-    ) -> None:
-        """Add a trigger and register its callback; the grouped ones start disabled."""
-        kwargs: dict[str, Any] = {"omit": omit}
-        if grouped:
-            kwargs["enabled"] = False
-            kwargs["group"] = self._group()
-        result = self.api("plugins.core.triggers:trigger.add")(name, regex, **kwargs)
+    def _add_trigger(self, name: str, regex: str, func: Callable[[], None]) -> None:
+        """Add a tag trigger and register its callback."""
+        result = self.api("plugins.core.triggers:trigger.add")(name, regex, omit=self._gag_on)
         if not result.success:
             get_logger(self.plugin_id).error("could not add the %s trigger", name)
             return
         self.api("plugins.core.triggers:trigger.register")(result.trigger.trigger_id, func)
-        if grouped:
-            self._group_ready = True
-
-    def _toggle_group(self, flag: bool) -> None:
-        """Turn the map trigger group on or off, when it exists."""
-        if self._group_ready:
-            self.api("plugins.core.triggers:group.toggle.enable")(self._group(), flag)
 
     def _abort(self) -> None:
         """Drop a block in progress and stop looking at lines; the last map stays."""
         self._capturing = False
         self._buffer = []
-        self._toggle_group(False)
 
     def _add_web_providers(self) -> None:
         """Offer the map as a web data provider."""
@@ -119,11 +105,11 @@ class MinimapPlugin(BasePlugin):
             self._web_providers.add(PROVIDER_MAP)
 
     def _provider_map(self) -> dict[str, Any] | None:
-        """The map view, or None (the empty text) before a map was seen."""
+        """The map view, padded so the player's marker is the centre, or None before a map."""
         if not self.map_lines:
             return None
         builder = ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans"))
-        return build_map_view(builder, self.map_lines)
+        return build_map_view(builder, center_map(self.map_lines, self.api(API_COLORCODE_STRIP)))
 
     def _provider_changed(self, name: str) -> None:
         """Tell the web plugin a provider changed, when it was accepted."""
@@ -138,15 +124,17 @@ class MinimapPlugin(BasePlugin):
         """A map block starts: begin again and look at its lines."""
         self._buffer = []
         self._capturing = True
-        self._toggle_group(True)
 
-    def _trigger_line(self) -> None:
-        """Keep a line of the block."""
+    def _all_line(self) -> None:
+        """Keep a line of the block, blank ones included, and hide it when the gag is on."""
         if not self._capturing:
             return
-        text = line_text(self._record().get("line"))
-        if text is None:
+        line = self._record().get("line")
+        text = line_text(line)
+        if text is None or text in (MAP_START_TAG, MAP_END_TAG):
             return
+        if self._gag_on and line is not None:
+            line.send = False
         self._buffer.append(text)
         if len(self._buffer) > MAX_MAP_LINES:
             log_to(
@@ -176,5 +164,6 @@ class MinimapPlugin(BasePlugin):
     def _eventcb_gag_modified(self) -> None:
         """The gag setting changed: hide the map lines or show them."""
         flag = bool(self._record().get("newvalue"))
-        for name in (TRIGGER_START, TRIGGER_LINE, TRIGGER_END):
+        self._gag_on = flag
+        for name in (TRIGGER_START, TRIGGER_END):
             self.api("plugins.core.triggers:trigger.toggle.omit")(name, flag)
