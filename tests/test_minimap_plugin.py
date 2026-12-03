@@ -1,6 +1,7 @@
 """Tests for the minimap plugin, with a stubbed API."""
 
 import ast
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -63,6 +64,9 @@ class FakeApi:
                 (pid, name)
             ),
             "plugins.core.colors:colorcode.to.spans": self._to_spans,
+            "plugins.core.colors:colorcode.strip": lambda text: re.sub(
+                r"@(@|[a-zA-Z])", lambda m: "@" if m.group(1) == "@" else "", text
+            ),
         }
         return table[name]
 
@@ -381,3 +385,19 @@ def test_imports_no_other_plugin() -> None:
                     "bastproxy.plugins._baseplugin",
                     "bastproxy.plugins.core.events",
                 )
+
+
+def test_provider_view_is_centred_but_map_lines_are_not(env: Env) -> None:
+    """The view pads the marker to the centre; the stored map stays as received."""
+    from bastproxy.libs.webview import validate_view
+
+    env.plugin._phook_initialize()
+    env.block("@g[#]", "ab")
+    assert env.plugin.map_lines == ["@g[#]", "ab"]
+    view = env.plugin._provider_map()
+    assert view is not None
+    validate_view(view)
+    lines = ["".join(s["text"] for s in line["spans"]) for line in view["body"][0]["lines"]]
+    assert len(lines) == 7
+    assert lines[3] == "@g[#]"
+    assert lines[4] == "ab "

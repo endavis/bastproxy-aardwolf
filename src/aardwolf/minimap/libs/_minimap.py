@@ -1,6 +1,6 @@
 """Constants and pure helpers of the minimap plugin. No bastproxy imports."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
 GROUP_MAP = "map"
@@ -33,6 +33,13 @@ MAP_HINTS: dict[str, Any] = {
 
 SETTING_GAG = "gag"
 
+# the core colour API that strips colour codes; the plugin passes it in, no second parser here
+API_COLORCODE_STRIP = "plugins.core.colors:colorcode.strip"
+# the player's marker in the map
+MAP_MARKER = "#"
+# the fewest lines kept above and below the marker, so the view has at least 7 lines
+MIN_SIDE_LINES = 3
+
 
 class _ViewBuilder(Protocol):
     """The part of the core ViewBuilder the map view uses."""
@@ -58,3 +65,40 @@ def line_text(line: object) -> str | None:
 def build_map_view(builder: _ViewBuilder, lines: Sequence[str]) -> dict[str, Any]:
     """Return the map as a view: one text line for each map line."""
     return builder.view(builder.text(*lines))
+
+
+def find_marker(stripped: Sequence[str]) -> tuple[int, int] | None:
+    """Return the (line, column) of the player's marker in colour-stripped lines, or None.
+
+    The marker is the first ``#`` with a non-space neighbour on each side (``<#>``, ``[#]``,
+    ``[#>``).
+    """
+    for row, text in enumerate(stripped):
+        for col in range(1, len(text) - 1):
+            if text[col] == MAP_MARKER and text[col - 1] != " " and text[col + 1] != " ":
+                return row, col
+    return None
+
+
+def center_map(lines: Sequence[str], strip: Callable[[str], str]) -> list[str]:
+    """Return the map lines padded so the player's marker is the centre line and column.
+
+    ``strip`` removes the colour codes, so columns are measured on the visible text. Padding is
+    added at the very start and end of a line, outside every colour code. A map with no marker is
+    returned unchanged.
+    """
+    stripped = [strip(line) for line in lines]
+    found = find_marker(stripped)
+    if found is None:
+        return list(lines)
+    row, col = found
+    width = max(len(text) for text in stripped)
+    side = max(col, width - 1 - col)
+    left = side - col
+    result = [
+        " " * left + line + " " * (2 * side + 1 - left - len(text))
+        for line, text in zip(lines, stripped, strict=True)
+    ]
+    vside = max(row, len(lines) - 1 - row, MIN_SIDE_LINES)
+    blank = " " * (2 * side + 1)
+    return [blank] * (vside - row) + result + [blank] * (vside - (len(lines) - 1 - row))

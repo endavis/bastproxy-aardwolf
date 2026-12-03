@@ -11,6 +11,7 @@ from bastproxy.plugins.core.events import RegisterToEvent
 
 from ..libs import (
     API_A102_OPTION_TOGGLE,
+    API_COLORCODE_STRIP,
     EVENT_DISCONNECT,
     GROUP_MAP,
     MAP_END_REGEX,
@@ -27,6 +28,7 @@ from ..libs import (
     WEB_PROVIDER_ADD,
     WEB_PROVIDER_CHANGED,
     build_map_view,
+    center_map,
     line_text,
 )
 
@@ -119,11 +121,11 @@ class MinimapPlugin(BasePlugin):
             self._web_providers.add(PROVIDER_MAP)
 
     def _provider_map(self) -> dict[str, Any] | None:
-        """The map view, or None (the empty text) before a map was seen."""
+        """The map view, padded so the player's marker is the centre, or None before a map."""
         if not self.map_lines:
             return None
         builder = ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans"))
-        return build_map_view(builder, self.map_lines)
+        return build_map_view(builder, center_map(self.map_lines, self.api(API_COLORCODE_STRIP)))
 
     def _provider_changed(self, name: str) -> None:
         """Tell the web plugin a provider changed, when it was accepted."""
