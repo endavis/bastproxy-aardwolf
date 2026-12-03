@@ -43,9 +43,10 @@ on [a102](a102.md), which turns the MUD's map tags on.
 - **Guards.** A new `<MAPSTART>` starts the block again. A block over 60 lines is dropped with a warning,
   as the end tag was lost. A block with no lines keeps the old map. A disconnect drops a block in
   progress and keeps the last map.
-- **Centring.** The view pads the map so the player's marker (`#` in a room cell such as `<#>`, `[#]` or
-  `[#>`) is always the middle line and the middle column, however the map's size or the marker's place
-  changes from room to room. Lines are padded to the widest line, then each side of the marker gets as
+- **Centring.** The view pads the map so the player's marker is always the middle line and the middle column, however the map's size or the marker's place
+  changes from room to room. The marker is the first `#` drawn in bright magenta (`@M`), as a room's
+  own `#` is not; with no magenta `#` it is the first `#` with a non-space neighbour on each side
+  (`<#>`, `[#]` or `[#>`). Lines are padded to the widest line, then each side of the marker gets as
   many lines and columns as the larger side, and at least 3 lines, so the view has 7 lines or more. A
   larger map keeps all its content. Columns are measured on the text without colour codes and padding
   sits outside the codes. With no marker the map shows unpadded. Only the view is padded: the stored

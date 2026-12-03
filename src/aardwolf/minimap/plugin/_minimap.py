@@ -13,6 +13,7 @@ from ..libs import (
     ALL_LINES_ID,
     API_A102_OPTION_TOGGLE,
     API_COLORCODE_STRIP,
+    API_COLORCODE_TO_TOKENS,
     EVENT_DISCONNECT,
     MAP_END_REGEX,
     MAP_END_TAG,
@@ -109,7 +110,10 @@ class MinimapPlugin(BasePlugin):
         if not self.map_lines:
             return None
         builder = ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans"))
-        return build_map_view(builder, center_map(self.map_lines, self.api(API_COLORCODE_STRIP)))
+        centred = center_map(
+            self.map_lines, self.api(API_COLORCODE_STRIP), self.api(API_COLORCODE_TO_TOKENS)
+        )
+        return build_map_view(builder, centred)
 
     def _provider_changed(self, name: str) -> None:
         """Tell the web plugin a provider changed, when it was accepted."""
