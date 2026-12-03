@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796244397855,
+  "lastUpdate": 1796258681674,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4635,6 +4635,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000012038530941780081",
             "extra": "mean: 5.8776628797173105 usec\nrounds: 178859"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1a6e011441fbef1e2adca8a3990b2bc52563d9a1",
+          "message": "feat: capture the minimap and show it in a web client window (merges PR #260, addresses #257)\n\nAdd the aardwolf minimap plugin. It asks a102 for the MAPTAGS option,\ncaptures each <MAPSTART>..<MAPEND> block with its colours, gags the\nblock behind a setting (default on), and offers the latest map as the\naardwolf.minimap.map view provider. The option request is released\nwhen the plugin unloads.\n\nAddresses #257\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T00:44:03Z",
+          "tree_id": "e78fef6f9277d29867ffbdc8ccb3dc3235a343eb",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/1a6e011441fbef1e2adca8a3990b2bc52563d9a1"
+        },
+        "date": 1796258681032,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3703747.5964273307,
+            "unit": "iter/sec",
+            "range": "stddev: 3.75974024538048e-8",
+            "extra": "mean: 269.99680025836784 nsec\nrounds: 193125"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 218492.8427639168,
+            "unit": "iter/sec",
+            "range": "stddev: 5.523789997280419e-7",
+            "extra": "mean: 4.576808957904895 usec\nrounds: 113598"
           }
         ]
       }
