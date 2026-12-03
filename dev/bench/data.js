@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796302758556,
+  "lastUpdate": 1796307453578,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4749,6 +4749,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 6.576834592496121e-7",
             "extra": "mean: 4.564853168251113 usec\nrounds: 114890"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f51e2b1f6aeab4bd2b2444d48cd161c977eecf65",
+          "message": "feat: drop the separate mobs-left windows for campaigns and global quests (merges PR #264, addresses #255)\n\nThe summary views already contain the mobs-left table, so the web client\nlisted two windows per feature that showed the same mobs. Stop\nregistering the aardwolf.cp.mobsleft and aardwolf.gq.mobsleft web data\nproviders and delete their constants, the cp row helper and exports.\nThe mobs-left events, the summary views and scanh are unchanged.\n\nAddresses #255\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-03T14:16:42Z",
+          "tree_id": "eb84f21371722c2a5a043298f0006ee203f587a4",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/f51e2b1f6aeab4bd2b2444d48cd161c977eecf65"
+        },
+        "date": 1796307452558,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5103768.718442437,
+            "unit": "iter/sec",
+            "range": "stddev: 1.4524786263900512e-8",
+            "extra": "mean: 195.9336433852314 nsec\nrounds: 53088"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 270124.3975960889,
+            "unit": "iter/sec",
+            "range": "stddev: 5.19227267343847e-7",
+            "extra": "mean: 3.7019980753285315 usec\nrounds: 143144"
           }
         ]
       }
