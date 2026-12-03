@@ -615,3 +615,42 @@ def test_summary_off_a_campaign() -> None:
 def test_summary_is_none_when_nothing_is_known() -> None:
     """A state that has never been on or off a campaign gives no view."""
     assert _summary({}) is None
+
+
+def test_new_state_cantake_starts_unknown() -> None:
+    """A new campaign does not know yet whether another can be taken."""
+    assert new_state(1.0, 5)["cantake"] is None
+
+
+def _footer_texts(view: dict[str, object] | None) -> list[list[str]]:
+    assert view is not None
+    return [_texts(line["spans"]) for line in view["footer"]]  # type: ignore[attr-defined]
+
+
+def test_summary_footer_cantake_true_line() -> None:
+    """On a campaign with cantake True the footer ends with the may-take line."""
+    footer = _footer_texts(_summary(_on_cp(cantake=True)))
+    assert len(footer) == 2
+    assert footer[-1] == ["@wYou may take a campaign at this level."]
+
+
+def test_summary_footer_cantake_false_line() -> None:
+    """On a campaign with cantake False the footer ends with the must-level line."""
+    footer = _footer_texts(_summary(_on_cp(cantake=False)))
+    assert len(footer) == 2
+    assert footer[-1] == ["@wYou will have to level before you can go on another campaign."]
+
+
+def test_summary_footer_cantake_unknown_has_no_extra_line() -> None:
+    """With cantake None or absent the footer is the single time and level line."""
+    assert len(_footer_texts(_summary(_on_cp(cantake=None)))) == 1
+    state = _on_cp()
+    state.pop("cantake", None)
+    assert len(_footer_texts(_summary(state))) == 1
+
+
+def test_summary_off_campaign_ignores_footer_cantake_line() -> None:
+    """Off a campaign the view is still the single line and has no footer."""
+    view = _summary({"oncp": False, "cantake": True, "shtime": None})
+    assert view is not None
+    assert not view.get("footer")

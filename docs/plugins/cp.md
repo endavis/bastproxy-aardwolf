@@ -111,7 +111,7 @@ refreshed by a new `campaign check`.
 | :--- | :--- | :--- |
 | `ev_plugins.aardwolf.cp_mobsorig` | the mobs of a campaign are known for the first time | `mobsleft` |
 | `ev_plugins.aardwolf.cp_mobsleft` | the mobs left are known or changed | `mobsleft` |
-| `ev_plugins.aardwolf.cp_comp` | a campaign is complete and its rewards are known | `oncp`, `cantake`, `shtime`, `mobs`, `mobsleft`, `trains`, `pracs`, `gold`, `tp`, `qp`, `bonusqp`, `failed`, `starttime`, `finishtime`, `level`, `completeby` |
+| `ev_plugins.aardwolf.cp_comp` | a campaign is complete and its rewards are known | `oncp`, `cantake` (None when no cantake or need-to-level line was seen this campaign), `shtime`, `mobs`, `mobsleft`, `trains`, `pracs`, `gold`, `tp`, `qp`, `bonusqp`, `failed`, `starttime`, `finishtime`, `level`, `completeby` |
 | `ev_plugins.aardwolf.cp_failed` | a campaign is cleared | the same keys as `cp_comp` |
 
 Each payload is a deep copy; changing it does not change the state. statdb stores the columns of its
@@ -142,6 +142,9 @@ changes. The empty text is "No campaign", shown only while nothing is known yet.
   dimmed, and a footer with "Time to go:" as a live countdown to the end of the campaign (start plus
   7 days) and the campaign level. The level is coloured when it is not the character's current level.
   The countdown uses the `auto` format, so a full campaign reads `167:59:59`; core has no days format.
+  A last footer line follows once `cantake` is known: "You may take a campaign at this level." when
+  true, "You will have to level before you can go on another campaign." when false. `cantake` starts
+  as None on each new campaign, and then there is no such line.
 - Off a campaign the window stays visible with one line: "You can take a campaign at this level"
   when `cantake` is true, else "You can take a campaign in: <time>" when a wait time is known, else
   "You may not take a campaign yet". `cantake` wins over a stale wait time.
