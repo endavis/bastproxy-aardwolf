@@ -91,25 +91,14 @@ Each payload is a deep copy; changing it does not change the state. statdb store
 
 ## Web data providers
 
-The plugin registers two data providers with the core web plugin (`plugins.core.web:web.provider.add`), so
-the web client can show them. The web plugin removes them when this plugin unloads, and
-`#bp.core.web.status` lists them. Every change raises `web.provider.changed.raise` for the
+The plugin registers one data provider with the core web plugin (`plugins.core.web:web.provider.add`), so
+the web client can show it. The web plugin removes it when this plugin unloads, and
+`#bp.core.web.status` lists it. Every change raises `web.provider.changed.raise` for the
 provider, so a page updates without polling.
 
 | Topic | Page path | Kind |
 | :--- | :--- | :--- |
-| `aardwolf.gq.mobsleft` | `/data/aardwolf/gq/mobsleft` | table |
 | `aardwolf.gq.summary` | `/data/aardwolf/gq/summary` | view |
-
-`mobsleft` has one row for each target mob and these columns:
-
-| Column | Label | Type |
-| :--- | :--- | :--- |
-| `name` | Mob | text |
-| `location` | Location | text |
-| `count` | Left | int (the kills left of this mob) |
-
-The table is empty when no global quest is joined. Every label is a whole word, so the columns have no separate full name.
 
 `summary` is a view (see the quest window) that shows the whole global quest window, with the title
 "Global Quest". It opens on its own when a global quest is declared and shows "No global quest"
@@ -120,7 +109,7 @@ The table is empty when no global quest is joined. Every label is a whole word, 
 - joined, not started: `Joined GQuest <num>, waiting for it to start`;
 - started: the header `GQuest mobs left: <N>`, with `(extended time)` after it in extended time,
   and a table of the mobs left with the columns count (right-aligned), mob and location, from the
-  same data as `mobsleft`. The table is left out until the check output has been read.
+  mobs left. The table is left out until the check output has been read.
 
 The plugin does not know when a global quest ends, so the window has no countdown. The mob names
 and locations are escaped, so MUD text cannot add colour codes.

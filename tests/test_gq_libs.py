@@ -6,7 +6,6 @@ import pytest
 
 from aardwolf.gq.libs import (
     EVENTS,
-    MOBSLEFT_PROVIDER_COLUMNS,
     TRIGGERS,
     WATCH_REGEX,
     count_down,
@@ -269,16 +268,6 @@ def test_name_has_several_locations_ignores_same_location_duplicates() -> None:
     """Two mobs with the name at the same location are not ambiguous."""
     left = [new_mob("A rat", "Sewers", 1), new_mob("A rat", "Sewers", 2)]
     assert name_has_several_locations(left, "A rat") is False
-
-
-def test_provider_columns_match_the_row_cells() -> None:
-    """Each web column has a valid name and type, and a row has a cell for each."""
-    assert [c["name"] for c in MOBSLEFT_PROVIDER_COLUMNS] == ["name", "location", "count"]
-    for column in MOBSLEFT_PROVIDER_COLUMNS:
-        assert re.fullmatch("[a-z0-9_]+", column["name"])
-        assert column["type"] in ("text", "int", "float")
-    for row in mobs_left_rows([new_mob("A rat", "Sewers", 2)], True):
-        assert len(row) == len(MOBSLEFT_PROVIDER_COLUMNS)
 
 
 def test_mobs_left_rows() -> None:

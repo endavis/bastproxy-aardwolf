@@ -25,7 +25,6 @@ from aardwolf.cp.libs import (
     HIDE_MAX_LINES,
     INFO_HIDE_START,
     MOBS_LEFT_COLUMNS,
-    MOBSLEFT_PROVIDER_COLUMNS,
     TRIGGERS,
 )
 from aardwolf.cp.libs import EVENTS as SUFFIX_EVENTS
@@ -1298,28 +1297,21 @@ def test_without_promptfix_a_queued_check_closes_at_cp_time(env: Env) -> None:
 
 
 def test_web_providers_are_registered(env: Env) -> None:
-    """The mobs left are a table of the three columns and the summary is a view, with no event."""
+    """Only the summary is registered, as a view with no event."""
     providers = env.fake.providers
-    assert set(providers) == {"mobsleft", "summary"}
-    _, columns, kind, event = providers["mobsleft"]
-    assert (columns, kind, event) == (MOBSLEFT_PROVIDER_COLUMNS, "table", None)
+    assert set(providers) == {"summary"}
     _, columns, kind, event = providers["summary"]
     assert (columns, kind, event) == (None, "view", None)
 
 
 def test_web_snapshots_without_a_campaign(env: Env) -> None:
-    """With no campaign the table is empty and there is no summary view."""
-    assert env.fake.providers["mobsleft"][0]() == []
+    """With no campaign there is no summary view."""
     assert env.fake.providers["summary"][0]() is None
 
 
 def test_web_snapshots_on_a_campaign(env: Env) -> None:
-    """The rows follow the mobs left, and the summary has the level and the time left."""
+    """The summary has the mobs left, the level and the time left."""
     env.take_cp(RAT, BAT)
-    assert env.fake.providers["mobsleft"][0]() == [
-        ["A rat", "Sewers", 0],
-        ["A bat", "Cave", 1],
-    ]
     from bastproxy.libs.webview import validate_view
 
     summary = env.fake.providers["summary"][0]()
@@ -1339,27 +1331,25 @@ def changes(env: Env) -> list[tuple[str, str]]:
     return list(env.fake.provider_changes)
 
 
-def both(name_owner: str = PLUGIN_ID) -> list[tuple[str, str]]:
-    """Return one change of each provider."""
-    return [(name_owner, "mobsleft"), (name_owner, "summary")]
+SUMMARY_CHANGE = [(PLUGIN_ID, "summary")]
 
 
-def test_taking_a_campaign_raises_both_changes(env: Env) -> None:
+def test_taking_a_campaign_raises_the_summary_change(env: Env) -> None:
     """The info output, then the check output, each tell the web plugin."""
     env.fake.feed(NEW, *info_for(RAT))
-    assert changes(env) == both()
+    assert changes(env) == SUMMARY_CHANGE
     env.fake.provider_changes.clear()
     env.fake.feed(RAT, TIME)
-    assert changes(env) == both()
+    assert changes(env) == SUMMARY_CHANGE
 
 
-def test_a_kill_raises_both_changes(env: Env) -> None:
-    """A kill that removes a mob raises both providers."""
+def test_a_kill_raises_the_summary_change(env: Env) -> None:
+    """A kill that removes a mob raises the summary change."""
     env.take_cp(RAT, BAT)
     env.fake.provider_changes.clear()
     env.fake.feed(DEAD)
     env.kill("A rat")
-    assert changes(env) == both()
+    assert changes(env) == SUMMARY_CHANGE
 
 
 def test_a_kill_without_a_dead_line_raises_nothing(env: Env) -> None:
@@ -1370,24 +1360,27 @@ def test_a_kill_without_a_dead_line_raises_nothing(env: Env) -> None:
     assert changes(env) == []
 
 
-def test_not_on_a_campaign_raises_both_changes(env: Env) -> None:
-    """The not-on-a-campaign line of the check and of the info output both raise."""
+def test_not_on_a_campaign_raises_the_summary_change(env: Env) -> None:
+    """The not-on-a-campaign line of the check and of the info output raise the summary change."""
     env.take_cp(RAT)
     env.fake.provider_changes.clear()
     env.plugin._trigger_none()
-    assert changes(env) == both()
-    assert env.fake.providers["mobsleft"][0]() == []
+    assert changes(env) == SUMMARY_CHANGE
+    summary = env.fake.providers["summary"][0]()
+    assert summary["body"][0]["lines"][0]["spans"][0]["text"].endswith(
+        "You may not take a campaign yet"
+    )
     env.fake.provider_changes.clear()
     env.plugin._trigger_info_none()
-    assert changes(env) == both()
+    assert changes(env) == SUMMARY_CHANGE
 
 
-def test_completion_raises_both_changes(env: Env) -> None:
-    """The completion line raises both providers and the summary is off the campaign."""
+def test_completion_raises_the_summary_change(env: Env) -> None:
+    """The completion line raises the summary change and the summary is off the campaign."""
     env.take_cp(RAT)
     env.fake.provider_changes.clear()
     env.fake.feed(COMPLETE)
-    assert changes(env) == both()
+    assert changes(env) == SUMMARY_CHANGE
     summary = env.fake.providers["summary"][0]()
     assert summary["body"][0]["lines"][0]["spans"][0]["text"].endswith(
         "You may not take a campaign yet"
@@ -1395,7 +1388,7 @@ def test_completion_raises_both_changes(env: Env) -> None:
 
 
 def test_a_refused_provider_raises_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """When the web plugin refuses both providers no change is raised."""
+    """When the web plugin refuses the provider no change is raised."""
     from aardwolf.cp.plugin import _cp
 
     monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
@@ -1473,8 +1466,8 @@ def test_other_commands_do_not_trigger_the_cp_watches(env: Env) -> None:
 
 
 def test_web_providers_register_with_titles(env: Env) -> None:
-    """Each provider is offered with its title, so clients can label it."""
-    assert env.fake.provider_titles == {"mobsleft": "Campaign Mobs Left", "summary": "Campaign"}
+    """The provider is offered with its title, so clients can label it."""
+    assert env.fake.provider_titles == {"summary": "Campaign"}
 
 
 def test_summary_registers_as_a_view_with_hints(env: Env) -> None:
@@ -1482,7 +1475,7 @@ def test_summary_registers_as_a_view_with_hints(env: Env) -> None:
     from aardwolf.cp.libs import SUMMARY_HINTS
 
     assert env.fake.hints["summary"] == SUMMARY_HINTS
-    assert env.fake.hints["mobsleft"] is None
+    assert set(env.fake.hints) == {"summary"}
 
 
 def test_a_kill_updates_the_summary_table(env: Env) -> None:

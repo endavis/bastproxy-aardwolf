@@ -52,16 +52,8 @@ GROUP_INFO = "cpinfo"
 # the core web plugin APIs, used by name because a plugin never imports another plugin
 WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
 WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
-PROVIDER_MOBSLEFT = "mobsleft"
 PROVIDER_SUMMARY = "summary"
-PROVIDER_MOBSLEFT_TITLE = "Campaign Mobs Left"
 PROVIDER_SUMMARY_TITLE = "Campaign"
-# the columns of the mobsleft web provider; a cell is a row entry in this order
-MOBSLEFT_PROVIDER_COLUMNS: list[dict[str, str]] = [
-    {"name": "name", "label": "Mob", "type": "text"},
-    {"name": "location", "label": "Location", "type": "text"},
-    {"name": "dead", "label": "Dead", "type": "int"},
-]
 
 # display hints for socket clients; the fields and the countdown are part of the view
 SUMMARY_HINTS: dict[str, Any] = {
@@ -475,16 +467,6 @@ def bonus_qp(line: str) -> int | None:
 def is_count_line(line: str) -> bool:
     """Return True for the line that counts the campaigns completed today."""
     return re.match(COUNT_REGEX, line) is not None
-
-
-def mobs_left_rows(state: Mapping[str, Any]) -> list[list[Any]]:
-    """Return the mobs left as rows of name, location and dead (0 or 1); none off a campaign."""
-    if not state.get("oncp"):
-        return []
-    return [
-        [str(mob.get("name", "")), str(mob.get("location", "")), 1 if mob.get("mobdead") else 0]
-        for mob in state.get("mobsleft", [])
-    ]
 
 
 def cp_summary(state: Mapping[str, Any], now: float) -> dict[str, Any]:

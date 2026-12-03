@@ -16,7 +16,6 @@ import aardwolf
 from aardwolf._libs.aardu import actual_level
 from aardwolf.gq.libs import (
     CMDTYPE,
-    MOBSLEFT_PROVIDER_COLUMNS,
     SUMMARY_HINTS,
     TRIGGERS,
 )
@@ -929,7 +928,7 @@ def provider_changes(env: Env) -> list[tuple[str, str]]:
     return list(env.fake.provider_changes)
 
 
-BOTH = [(PLUGIN_ID, "mobsleft"), (PLUGIN_ID, "summary")]
+SUMMARY_CHANGE = [(PLUGIN_ID, "summary")]
 
 
 def view_text(view: dict[str, Any]) -> str:
@@ -952,26 +951,22 @@ def view_rows(view: dict[str, Any]) -> list[list[str]]:
 
 
 def test_web_providers_are_registered(env: Env) -> None:
-    """The mobs left are a table of the three columns and the summary is a view, with no event."""
+    """Only the summary is registered, as a view with no event."""
     providers = env.fake.providers
-    assert set(providers) == {"mobsleft", "summary"}
-    _, columns, kind, event = providers["mobsleft"]
-    assert (columns, kind, event) == (MOBSLEFT_PROVIDER_COLUMNS, "table", None)
+    assert set(providers) == {"summary"}
     _, columns, kind, event = providers["summary"]
     assert (columns, kind, event) == (None, "view", None)
     assert env.fake.hints["summary"] == SUMMARY_HINTS
 
 
 def test_web_snapshots_when_not_joined(env: Env) -> None:
-    """Not joined, the table is empty and the summary says so."""
-    assert env.fake.providers["mobsleft"][0]() == []
+    """Not joined, the summary says so."""
     assert env.fake.providers["summary"][0]() is None
 
 
 def test_web_snapshots_when_joined(env: Env) -> None:
-    """The rows have the kills left, and the summary has the number and the sum."""
+    """The summary has the number and the sum."""
     env.join(RAT, BAT)
-    assert env.fake.providers["mobsleft"][0]() == [["A rat", "Sewers", 2], ["A bat", "Cave", 1]]
     from bastproxy.libs.webview import validate_view
 
     view = env.fake.providers["summary"][0]()
@@ -987,20 +982,20 @@ def test_joining_and_the_check_raise_changes(env: Env) -> None:
     """Joining, starting and the check output tell the web plugin."""
     env.fake.feed(DECLARED, JOINED)
     assert provider_changes(env)
-    assert set(provider_changes(env)) == set(BOTH)
+    assert set(provider_changes(env)) == set(SUMMARY_CHANGE)
     env.fake.provider_changes.clear()
     env.fake.feed(STARTED, RAT, WINS)
-    assert set(provider_changes(env)) == set(BOTH)
+    assert set(provider_changes(env)) == set(SUMMARY_CHANGE)
 
 
-def test_a_kill_raises_both_changes(env: Env) -> None:
-    """A counted-down kill raises both providers."""
+def test_a_kill_raises_the_summary_change(env: Env) -> None:
+    """A counted-down kill raises the summary change."""
     env.join(RAT)
     env.fake.provider_changes.clear()
     env.fake.feed(DEAD)
     env.kill("A rat")
-    assert provider_changes(env) == BOTH
-    assert env.fake.providers["mobsleft"][0]() == [["A rat", "Sewers", 1]]
+    assert provider_changes(env) == SUMMARY_CHANGE
+    assert view_rows(env.fake.providers["summary"][0]()) == [["1", "A rat", "Sewers"]]
 
 
 def test_a_kill_without_a_dead_line_raises_nothing(env: Env) -> None:
@@ -1023,23 +1018,23 @@ def test_extended_time_raises_the_summary(env: Env) -> None:
 
 
 def test_leaving_and_not_started_raise_changes(env: Env) -> None:
-    """Quitting, winning and a gquest that is not on all raise both providers."""
+    """Quitting, winning and a gquest that is not on all raise the summary change."""
     env.join(RAT)
     env.fake.provider_changes.clear()
     env.fake.feed(QUIT)
-    assert set(provider_changes(env)) == set(BOTH)
+    assert set(provider_changes(env)) == set(SUMMARY_CHANGE)
     assert env.fake.providers["summary"][0]() is None
     env.join(RAT)
     env.fake.provider_changes.clear()
     env.win()
-    assert set(provider_changes(env)) == set(BOTH)
+    assert set(provider_changes(env)) == set(SUMMARY_CHANGE)
     env.fake.provider_changes.clear()
     env.plugin._trigger_notstarted()
-    assert set(provider_changes(env)) == set(BOTH)
+    assert set(provider_changes(env)) == set(SUMMARY_CHANGE)
 
 
 def test_a_refused_provider_raises_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """When the web plugin refuses both providers no change is raised."""
+    """When the web plugin refuses the provider no change is raised."""
     from aardwolf.gq.plugin import _gq
 
     monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
@@ -1054,8 +1049,8 @@ def test_a_refused_provider_raises_nothing(monkeypatch: pytest.MonkeyPatch, tmp_
 
 
 def test_web_providers_register_with_titles(env: Env) -> None:
-    """Each provider is offered with its title, so clients can label it."""
-    assert env.fake.provider_titles == {"mobsleft": "GQ Mobs Left", "summary": "Global Quest"}
+    """The provider is offered with its title, so clients can label it."""
+    assert env.fake.provider_titles == {"summary": "Global Quest"}
 
 
 def test_summary_view_follows_the_gquest_states(env: Env) -> None:
@@ -1113,10 +1108,3 @@ def test_summary_view_escapes_mud_text(env: Env) -> None:
     """An @ in a mob name or location survives the colour converter as a plain @."""
     env.join("You still have to kill 1 * A @rat (Sew@ers)")
     assert view_rows(env.fake.providers["summary"][0]()) == [["1", "A @rat", "Sew@ers"]]
-
-
-def test_mobsleft_table_is_unchanged_by_the_view(env: Env) -> None:
-    """The mobsleft provider still serves its rows while the summary is a view."""
-    env.join(RAT, BAT)
-    assert env.fake.providers["mobsleft"][0]() == [["A rat", "Sewers", 2], ["A bat", "Cave", 1]]
-    assert env.fake.providers["mobsleft"][2] == "table"

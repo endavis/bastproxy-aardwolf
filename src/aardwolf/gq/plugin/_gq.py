@@ -26,9 +26,6 @@ from ..libs import (
     GROUP_CHECK,
     GROUP_IN,
     GROUP_REW,
-    MOBSLEFT_PROVIDER_COLUMNS,
-    PROVIDER_MOBSLEFT,
-    PROVIDER_MOBSLEFT_TITLE,
     PROVIDER_SUMMARY,
     PROVIDER_SUMMARY_TITLE,
     SUFFIX_AVAILABLE,
@@ -50,7 +47,6 @@ from ..libs import (
     TriggerSpec,
     build_gq_view,
     count_down,
-    mobs_left_rows,
     name_has_several_locations,
     new_mob,
     new_state,
@@ -107,18 +103,9 @@ class GqPlugin(BasePlugin):
         self._add_web_providers()
 
     def _add_web_providers(self) -> None:
-        """Offer the mobs left and the gquest summary as web data providers."""
+        """Offer the gquest summary as a web data provider."""
         add = self.api(WEB_PROVIDER_ADD)
         self._web_providers = set()
-        if add(
-            self.plugin_id,
-            PROVIDER_MOBSLEFT,
-            self._provider_mobsleft,
-            MOBSLEFT_PROVIDER_COLUMNS,
-            "table",
-            title=PROVIDER_MOBSLEFT_TITLE,
-        ):
-            self._web_providers.add(PROVIDER_MOBSLEFT)
         if add(
             self.plugin_id,
             PROVIDER_SUMMARY,
@@ -128,10 +115,6 @@ class GqPlugin(BasePlugin):
             hints=SUMMARY_HINTS,
         ):
             self._web_providers.add(PROVIDER_SUMMARY)
-
-    def _provider_mobsleft(self) -> list[list[Any]]:
-        """The mobs left of the gquest, one row each."""
-        return mobs_left_rows(self._mobsleft(), self._joined() != _NOT_JOINED)
 
     def _provider_summary(self) -> dict[str, Any] | None:
         """The global quest window as a view, or None (empty text) when nothing is on."""
@@ -154,8 +137,7 @@ class GqPlugin(BasePlugin):
             self.api(WEB_PROVIDER_CHANGED)(self.plugin_id, name)
 
     def _targets_changed(self) -> None:
-        """The gquest changed: tell the web plugin about both providers."""
-        self._provider_changed(PROVIDER_MOBSLEFT)
+        """The gquest changed: tell the web plugin the summary changed."""
         self._provider_changed(PROVIDER_SUMMARY)
 
     def _trigger_callbacks(self) -> dict[str, Callable[[], None]]:

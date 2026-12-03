@@ -36,9 +36,7 @@ GROUP_REW = "gqrew"
 # the core web plugin APIs, used by name because a plugin never imports another plugin
 WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
 WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
-PROVIDER_MOBSLEFT = "mobsleft"
 PROVIDER_SUMMARY = "summary"
-PROVIDER_MOBSLEFT_TITLE = "GQ Mobs Left"
 PROVIDER_SUMMARY_TITLE = "Global Quest"
 # display hints for socket clients; the window opens when a gquest is declared and hides after
 SUMMARY_HINTS: dict[str, Any] = {
@@ -46,12 +44,6 @@ SUMMARY_HINTS: dict[str, Any] = {
     "open_on_change": True,
     "empty": "No global quest",
 }
-# the columns of the mobsleft web provider; a row has one cell per column, in this order
-MOBSLEFT_PROVIDER_COLUMNS: list[dict[str, str]] = [
-    {"name": "name", "label": "Mob", "type": "text"},
-    {"name": "location", "label": "Location", "type": "text"},
-    {"name": "count", "label": "Left", "type": "int"},
-]
 
 _STATE_KEYS = {
     "mobs": "the mobs of the gquest when it was first checked, each with name, location and num",

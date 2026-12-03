@@ -41,10 +41,7 @@ from ..libs import (
     HIDE_MAX_LINES,
     INFO_HIDE_START,
     MOBS_LEFT_COLUMNS,
-    MOBSLEFT_PROVIDER_COLUMNS,
     NEW_TRIGGER,
-    PROVIDER_MOBSLEFT,
-    PROVIDER_MOBSLEFT_TITLE,
     PROVIDER_SUMMARY,
     PROVIDER_SUMMARY_TITLE,
     SUFFIX_COMP,
@@ -65,7 +62,6 @@ from ..libs import (
     info_mobs,
     info_starttime,
     is_count_line,
-    mobs_left_rows,
     mobs_left_table_data,
     name_has_several_locations,
     new_campaign_regex,
@@ -147,18 +143,9 @@ class CpPlugin(BasePlugin):
         self._add_web_providers()
 
     def _add_web_providers(self) -> None:
-        """Offer the mobs left and the campaign summary as web data providers."""
+        """Offer the campaign summary as a web data provider."""
         add = self.api(WEB_PROVIDER_ADD)
         self._web_providers = set()
-        if add(
-            self.plugin_id,
-            PROVIDER_MOBSLEFT,
-            self._provider_mobsleft,
-            MOBSLEFT_PROVIDER_COLUMNS,
-            "table",
-            title=PROVIDER_MOBSLEFT_TITLE,
-        ):
-            self._web_providers.add(PROVIDER_MOBSLEFT)
         if add(
             self.plugin_id,
             PROVIDER_SUMMARY,
@@ -168,10 +155,6 @@ class CpPlugin(BasePlugin):
             hints=SUMMARY_HINTS,
         ):
             self._web_providers.add(PROVIDER_SUMMARY)
-
-    def _provider_mobsleft(self) -> list[list[Any]]:
-        """The mobs left of the campaign, one row each."""
-        return mobs_left_rows(self.cp)
 
     def _provider_summary(self) -> dict[str, Any] | None:
         """The campaign view, the can-take line off a campaign, else None (empty text)."""
@@ -185,8 +168,7 @@ class CpPlugin(BasePlugin):
             self.api(WEB_PROVIDER_CHANGED)(self.plugin_id, name)
 
     def _targets_changed(self) -> None:
-        """The campaign changed: tell the web plugin about both providers."""
-        self._provider_changed(PROVIDER_MOBSLEFT)
+        """The campaign changed: tell the web plugin the summary changed."""
         self._provider_changed(PROVIDER_SUMMARY)
 
     def _questmasters(self) -> list[str]:
