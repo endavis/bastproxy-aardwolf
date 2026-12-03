@@ -33,10 +33,13 @@ on [a102](a102.md), which turns the MUD's map tags on.
   turns it off, so a user who had it on before loses it; a reload leaves it on.
 - **When a map comes.** Aardwolf sends the block only while automap is on, or after the `map` command.
   With no automap, the window keeps the last map.
-- **Capture.** The trigger `minimap_start` matches `<MAPSTART>` and turns on the trigger group
-  `plugins.aardwolf.minimap.map`. Its triggers match each line and the closing `<MAPEND>`, which turns the
-  group off. Each line is kept as colour-coded text, spaces and all. Outside a map the group is off and
-  costs nothing.
+- **Capture.** The triggers `minimap_start` and `minimap_end` match `<MAPSTART>` and `<MAPEND>` and turn
+  a capturing flag on and off. Between them the plugin reads each line from core's built-in `all` trigger
+  (`t_plugins.core.triggers_all`), which is raised for every line the MUD sends. It does not use a regex
+  line trigger: the MUD sends a blank map row as a colour code plus spaces, core strips it to an empty
+  line, and core raises only the `all` trigger for an empty line. Blank rows are therefore kept, as empty
+  lines, and the centring pads them. Each line is kept as colour-coded text, spaces and all; the two tag
+  lines are not kept. Outside a map the callback returns at once.
 - **Guards.** A new `<MAPSTART>` starts the block again. A block over 60 lines is dropped with a warning,
   as the end tag was lost. A block with no lines keeps the old map. A disconnect drops a block in
   progress and keeps the last map.
@@ -58,7 +61,7 @@ Changed with `#bp.aardwolf.minimap.set <name> <value>`:
 
 | Setting | Default | Meaning |
 | :--- | :--- | :--- |
-| `gag` | `True` | Hide the `<MAPSTART>`, map and `<MAPEND>` lines from the client. |
+| `gag` | `True` | Hide the `<MAPSTART>`, map (blank rows too) and `<MAPEND>` lines from the client. |
 
 With `gag` on, a `map` you type shows the map only in the window, not in the terminal. Turn it off to see
 the map in both. The setting takes effect at once.

@@ -3,15 +3,15 @@
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
-GROUP_MAP = "map"
+# the id of the built-in trigger raised for every line, empty ones included
+ALL_LINES_ID = "t_plugins.core.triggers_all"
 
 TRIGGER_START = "minimap_start"
-TRIGGER_LINE = "minimap_line"
 TRIGGER_END = "minimap_end"
 MAP_START_REGEX = r"^<MAPSTART>$"
 MAP_END_REGEX = r"^<MAPEND>$"
-# any line except the two tags
-MAP_LINE_REGEX = r"^(?!<MAPSTART>$|<MAPEND>$).*$"
+MAP_START_TAG = "<MAPSTART>"
+MAP_END_TAG = "<MAPEND>"
 # a block longer than this is not a map: the end tag was lost
 MAX_MAP_LINES = 60
 

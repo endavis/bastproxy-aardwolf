@@ -10,7 +10,6 @@ import pytest
 from aardwolf.minimap.libs import (
     MAP_END_REGEX,
     MAP_HINTS,
-    MAP_LINE_REGEX,
     MAP_START_REGEX,
     build_map_view,
     center_map,
@@ -40,11 +39,6 @@ def test_regexes_match_the_tags_and_lines() -> None:
     assert not re.search(MAP_START_REGEX, "<MAPSTART> x")
     assert re.search(MAP_END_REGEX, "<MAPEND>")
     assert not re.search(MAP_END_REGEX, "<MAPSTART>")
-    assert re.search(MAP_LINE_REGEX, "  [#]  ")
-    assert re.search(MAP_LINE_REGEX, "")
-    assert not re.search(MAP_LINE_REGEX, "<MAPSTART>")
-    assert not re.search(MAP_LINE_REGEX, "<MAPEND>")
-    assert re.search(MAP_LINE_REGEX, "<MAPSTART> x")
 
 
 def test_line_text_returns_the_colour_coded_text() -> None:

@@ -14,7 +14,6 @@ import aardwolf
 from aardwolf.minimap.libs import (
     MAP_END_REGEX,
     MAP_HINTS,
-    MAP_LINE_REGEX,
     MAP_START_REGEX,
     MAX_MAP_LINES,
 )
@@ -101,15 +100,19 @@ class Env:
 
     def start(self) -> None:
         """Run the start trigger."""
+        self.line("<MAPSTART>")
         self.plugin._trigger_start()
 
-    def line(self, text: object) -> None:
-        """Run the line trigger on a line with this colour-coded text."""
-        self.fake.record = {"line": SimpleNamespace(colorcoded=text)}
-        self.plugin._trigger_line()
+    def line(self, text: object) -> SimpleNamespace:
+        """Run the all-lines callback on a line with this colour-coded text; return the line."""
+        line = SimpleNamespace(colorcoded=text, send=True)
+        self.fake.record = {"line": line}
+        self.plugin._all_line()
+        return line
 
     def end(self) -> None:
         """Run the end trigger."""
+        self.line("<MAPEND>")
         self.plugin._trigger_end()
 
     def block(self, *lines: str) -> None:
@@ -151,21 +154,10 @@ def test_after_load(env: Env) -> None:
         (PLUGIN_ID, "gag", True, bool, env.fake.settings_added[0][4])
     ]
     adds = {name: (regex, kwargs) for name, regex, kwargs in env.fake.trigger_adds}
-    assert [name for name, _, _ in env.fake.trigger_adds] == [
-        "minimap_start",
-        "minimap_line",
-        "minimap_end",
-    ]
+    assert [name for name, _, _ in env.fake.trigger_adds] == ["minimap_start", "minimap_end"]
     assert adds["minimap_start"] == (MAP_START_REGEX, {"omit": True})
-    assert adds["minimap_line"] == (
-        MAP_LINE_REGEX,
-        {"omit": True, "enabled": False, "group": GROUP},
-    )
-    assert adds["minimap_end"] == (
-        MAP_END_REGEX,
-        {"omit": True, "enabled": False, "group": GROUP},
-    )
-    assert set(env.fake.trigger_regs) == set(adds)
+    assert adds["minimap_end"] == (MAP_END_REGEX, {"omit": True})
+    assert set(env.fake.trigger_regs) == set(adds) | {"t_plugins.core.triggers_all"}
     assert env.fake.provider_adds == [(PLUGIN_ID, "map", env.plugin._provider_map)]
     assert env.fake.provider_kwargs == [{"kind": "view", "hints": MAP_HINTS}]
 
@@ -174,7 +166,7 @@ def test_gag_off_does_not_omit(env: Env) -> None:
     """With the gag setting off no trigger omits."""
     env.fake.settings["gag"] = False
     env.plugin._phook_initialize()
-    assert [kwargs["omit"] for _, _, kwargs in env.fake.trigger_adds] == [False, False, False]
+    assert [kwargs["omit"] for _, _, kwargs in env.fake.trigger_adds] == [False, False]
 
 
 def test_after_load_requests_maptags_once(env: Env) -> None:
@@ -225,13 +217,13 @@ def test_capture_keeps_exact_lines(env: Env) -> None:
 
 
 def test_group_toggles_around_a_block(env: Env) -> None:
-    """The start turns the group on and the end turns it off."""
+    """The start turns capturing on and the end turns it off."""
     env.plugin._phook_initialize()
     env.start()
-    assert env.fake.toggles == [(GROUP, True)]
+    assert env.plugin._capturing is True
     env.line("x")
     env.end()
-    assert env.fake.toggles == [(GROUP, True), (GROUP, False)]
+    assert env.fake.toggles == []
     assert env.plugin._capturing is False
 
 
@@ -284,7 +276,7 @@ def test_overflow_aborts(env: Env) -> None:
         env.line("x")
     assert env.plugin._capturing is False
     assert env.plugin._buffer == []
-    assert env.fake.toggles == [(GROUP, True), (GROUP, False)]
+    assert env.fake.toggles == []
     assert env.plugin.map_lines == ["keep"]
     env.end()
     assert env.plugin.map_lines == ["keep"]
@@ -306,7 +298,7 @@ def test_disconnect_clears_buffer_keeps_map(env: Env) -> None:
     env.line("partial")
     env.fake.toggles.clear()
     env.plugin._eventcb_disconnect()
-    assert env.fake.toggles == [(GROUP, False)]
+    assert env.fake.toggles == []
     assert env.plugin._buffer == []
     assert env.plugin._capturing is False
     assert env.plugin.map_lines == ["keep"]
@@ -334,15 +326,11 @@ def test_gag_modified_toggles_omit(env: Env) -> None:
     env.plugin._phook_initialize()
     env.fake.record = {"newvalue": False, "oldvalue": True}
     env.plugin._eventcb_gag_modified()
-    assert env.fake.omits == [
-        ("minimap_start", False),
-        ("minimap_line", False),
-        ("minimap_end", False),
-    ]
+    assert env.fake.omits == [("minimap_start", False), ("minimap_end", False)]
     env.fake.omits.clear()
     env.fake.record = {"newvalue": True, "oldvalue": False}
     env.plugin._eventcb_gag_modified()
-    assert [flag for _, flag in env.fake.omits] == [True, True, True]
+    assert [flag for _, flag in env.fake.omits] == [True, True]
 
 
 def test_provider_before_and_after(env: Env) -> None:
@@ -401,3 +389,61 @@ def test_provider_view_is_centred_but_map_lines_are_not(env: Env) -> None:
     assert len(lines) == 7
     assert lines[3] == "@g[#]"
     assert lines[4] == "ab "
+
+
+def test_blank_rows_are_kept_in_map_and_view(env: Env) -> None:
+    """Empty lines inside a block stay in map_lines and in the view."""
+    env.plugin._phook_initialize()
+    env.block("ab", "", "[#]", "")
+    assert env.plugin.map_lines == ["ab", "", "[#]", ""]
+    view = env.plugin._provider_map()
+    assert view is not None
+    lines = ["".join(s["text"] for s in line["spans"]) for line in view["body"][0]["lines"]]
+    assert lines[3] == "[#]"
+    assert lines[2] == "   "
+    assert lines[1] == "ab "
+
+
+def test_blank_rows_are_gagged_when_gag_is_on(env: Env) -> None:
+    """With the gag on, blank and text rows are hidden from the client."""
+    env.plugin._phook_initialize()
+    env.start()
+    assert env.line("").send is False
+    assert env.line("x").send is False
+
+
+def test_rows_are_shown_when_gag_is_off(env: Env) -> None:
+    """With the gag off no captured row is hidden."""
+    env.fake.settings["gag"] = False
+    env.plugin._phook_initialize()
+    env.start()
+    assert env.line("").send is True
+    assert env.line("x").send is True
+
+
+def test_gag_change_applies_to_captured_rows(env: Env) -> None:
+    """A gag change is honoured by the next captured row."""
+    env.plugin._phook_initialize()
+    env.fake.record = {"newvalue": False, "oldvalue": True}
+    env.plugin._eventcb_gag_modified()
+    env.start()
+    assert env.line("").send is True
+
+
+def test_tag_lines_are_not_captured(env: Env) -> None:
+    """The tag lines never become map lines."""
+    env.plugin._phook_initialize()
+    env.start()
+    env.line("a")
+    env.line("<MAPSTART>")
+    env.line("")
+    env.end()
+    assert env.plugin.map_lines == ["a", ""]
+
+
+def test_lines_outside_a_block_are_not_gagged(env: Env) -> None:
+    """A line outside a block, blank or not, is neither kept nor hidden."""
+    env.plugin._phook_initialize()
+    assert env.line("").send is True
+    assert env.line("a").send is True
+    assert env.plugin._buffer == []
