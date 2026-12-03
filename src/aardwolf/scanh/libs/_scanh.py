@@ -1,6 +1,6 @@
 """Constants and pure helpers of the scan highlight plugin. No bastproxy imports."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple
 
 GROUP_SCAN = "scan"
@@ -32,6 +32,12 @@ API_A102_TAG_TOGGLE = "plugins.aardwolf.a102:tag.toggle"
 SCAN_TAG = "SCAN"
 CP_MOBS_API = "plugins.aardwolf.cp:mobs.left.get"
 CP_ONCP_API = "plugins.aardwolf.cp:oncp"
+GMCP_VALUE_API = "libs.net.protocols:gmcp.value.get"
+GMCP_ZONE = "room.info.zone"
+GMCP_AREA = "room.area"
+MAPPER_AREA_GET_API = "plugins.client.mapper:area.get"
+MAPPER_AREA_LIST_API = "plugins.client.mapper:area.list"
+MAPPER_ROOM_LIST_API = "plugins.client.mapper:room.list"
 
 
 class Source(NamedTuple):
@@ -61,18 +67,89 @@ SETTINGS: tuple[tuple[str, str, str], ...] = (
 )
 
 
-def mob_names(mobs: object) -> list[str]:
-    """Return the lower-cased names of mob dicts, from nocolorname or name; skip the empty."""
-    names: list[str] = []
+def normalise(text: object) -> str:
+    """Return the text stripped and case-folded, for comparing names; "" for None."""
+    if text is None:
+        return ""
+    return str(text).strip().casefold()
+
+
+def mob_targets(mobs: object, location_key: str = "location") -> list[tuple[str, str]]:
+    """Return (lower-cased name, normalised location) of mob dicts; skip the empty names.
+
+    The name comes from nocolorname or name; a missing location is "".
+    """
+    targets: list[tuple[str, str]] = []
     if not isinstance(mobs, Sequence) or isinstance(mobs, str):
-        return names
+        return targets
     for mob in mobs:
         if not isinstance(mob, dict):
             continue
         name = str(mob.get("nocolorname") or mob.get("name") or "").lower().strip()
         if name:
-            names.append(name)
+            targets.append((name, normalise(mob.get(location_key))))
+    return targets
+
+
+def mob_names(mobs: object) -> list[str]:
+    """Return the lower-cased names of mob dicts, from nocolorname or name; skip the empty."""
+    return [name for name, _ in mob_targets(mobs)]
+
+
+def area_name_set(areas: object) -> set[str]:
+    """Return the normalised, non-empty names of area dicts."""
+    names: set[str] = set()
+    if not isinstance(areas, Sequence) or isinstance(areas, str):
+        return names
+    for area in areas:
+        if isinstance(area, dict):
+            name = normalise(area.get("name"))
+            if name:
+                names.add(name)
     return names
+
+
+def room_area_uids(rooms: object, location: str) -> set[str]:
+    """Return the area uids of the rooms whose normalised name equals the location.
+
+    The room list matches a part of a name, so the rooms are filtered for the exact name.
+    """
+    uids: set[str] = set()
+    wanted = normalise(location)
+    if not wanted or not isinstance(rooms, Sequence) or isinstance(rooms, str):
+        return uids
+    for room in rooms:
+        if isinstance(room, dict) and normalise(room.get("name")) == wanted:
+            uids.add(str(room.get("area")))
+    return uids
+
+
+def targets_in_area(
+    targets: Mapping[str, Sequence[tuple[str, str]]],
+    area: str | None,
+    resolve: Callable[[str, str], str | None],
+) -> dict[str, list[str]]:
+    """Return the target names of each source that can be in the area.
+
+    ``resolve(source, location)`` gives the normalised area name of a location, or None when it
+    cannot tell. An unknown area, an empty location and an unresolved one keep the name; a
+    location that resolves to another area drops it. A name at several locations is kept when
+    any of them passes, once, in order.
+    """
+    result: dict[str, list[str]] = {}
+    for source, pairs in targets.items():
+        names: list[str] = []
+        for name, location in pairs:
+            if name in names:
+                continue
+            if area is None or not location:
+                names.append(name)
+                continue
+            resolved = resolve(source, location)
+            if resolved is None or resolved == area:
+                names.append(name)
+        result[source] = names
+    return result
 
 
 def name_ends_line(line: str, name: str) -> bool:
