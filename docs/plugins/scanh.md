@@ -38,8 +38,10 @@ and `room.list`, to tell which area a target is in. It works without the mapper.
   `plugins.aardwolf.scanh.scan`. Its triggers match each line that starts with a space and the
   closing `{/scan}`, which turns the group off. Outside a scan the group is off and costs nothing.
 - **Matching.** A line is lower-cased and stripped, and must end with the name of a target. The
-  character before the name must be the start of the text or not a letter, so the target `rat` does
-  not highlight `pirat`. An empty name never matches.
+  text before the name must be empty once whitespace, dashes and `(...)` or `[...]` flag groups are
+  removed, so the target `rat` does not highlight `pirat` and `Paul Bunyan` does not highlight
+  `- Baby Paul Bunyan`, while `(Invis) (Hostile) a big rat` matches `a big rat`. An empty name never
+  matches.
 - **Area.** A target is highlighted only when it can be in the area the character is in. Each
   target keeps its location (the campaign and gquest `location`, the quest `mobarea`). The current
   area is the `name` of the `room.area` GMCP value when its `id` is the `room.info.zone`, else the

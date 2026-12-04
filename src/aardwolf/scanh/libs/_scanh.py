@@ -1,5 +1,6 @@
 """Constants and pure helpers of the scan highlight plugin. No bastproxy imports."""
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple
 
@@ -38,6 +39,9 @@ GMCP_AREA = "room.area"
 MAPPER_AREA_GET_API = "plugins.client.mapper:area.get"
 MAPPER_AREA_LIST_API = "plugins.client.mapper:area.list"
 MAPPER_ROOM_LIST_API = "plugins.client.mapper:room.list"
+
+
+_PREFIX_RE = re.compile(r"(?:\s|-|\([^)]*\)|\[[^\]]*\])*")
 
 
 class Source(NamedTuple):
@@ -153,13 +157,18 @@ def targets_in_area(
 
 
 def name_ends_line(line: str, name: str) -> bool:
-    """Return True when the line ends with the name, at the start or after a non-letter."""
+    """Return True when the line is the name, with only a dash and flag groups before it.
+
+    The line and the name are lower-cased and stripped. The line must end with the name, and the
+    text before the name must be empty once whitespace, dashes and ``(...)`` or ``[...]`` flag
+    groups are removed, so ``- (Hostile) a big rat`` matches ``a big rat`` but ``- baby a big rat``
+    does not. An empty name never matches.
+    """
     text = line.lower().strip()
     wanted = name.lower().strip()
     if not wanted or not text.endswith(wanted):
         return False
-    start = len(text) - len(wanted)
-    return start == 0 or not text[start - 1].isalpha()
+    return _PREFIX_RE.fullmatch(text[: len(text) - len(wanted)]) is not None
 
 
 def matching_sources(line: str, targets: Mapping[str, Sequence[str]]) -> list[Source]:

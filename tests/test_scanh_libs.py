@@ -47,6 +47,33 @@ def test_name_ends_line_no_match(line: str, name: str) -> None:
     assert not name_ends_line(line, name)
 
 
+@pytest.mark.parametrize(
+    ("line", "name"),
+    [
+        ("(Invis) (Hostile) a big rat", "a big rat"),
+        ("     - [Sanc] a big rat", "a big rat"),
+        ("  - (Invis) [Sanc] a big rat  ", "A Big Rat"),
+    ],
+)
+def test_name_ends_line_matches_flag_groups(line: str, name: str) -> None:
+    """Dashes and flag groups before the name do not stop a match."""
+    assert name_ends_line(line, name)
+
+
+@pytest.mark.parametrize(
+    ("line", "name"),
+    [
+        ("- baby paul bunyan", "paul bunyan"),
+        ("     - Baby Paul Bunyan", "Paul Bunyan"),
+        ("(Hostile) baby a big rat", "a big rat"),
+        ("[Sanc] the big rat", "big rat"),
+    ],
+)
+def test_name_ends_line_no_match_longer_name(line: str, name: str) -> None:
+    """A longer name that ends with the target is not the target (#283)."""
+    assert not name_ends_line(line, name)
+
+
 def test_matching_sources_in_fixed_order() -> None:
     """Every matching source is returned in CP, GQ, Quest order (bug 2)."""
     targets = {"quest": ["a rat"], "gq": ["a rat"], "cp": ["a rat"]}
