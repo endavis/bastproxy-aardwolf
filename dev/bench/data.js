@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796410802508,
+  "lastUpdate": 1796414528682,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5167,6 +5167,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.061699564147027e-7",
             "extra": "mean: 3.7477145044630444 usec\nrounds: 142370"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e09783c6bda0fcfac87313f1688ff277ae3d19f1",
+          "message": "fix: raise a mobk kill when the corpse is not sacrificed, so cp and gq remove the mob (merges PR #289, addresses #285)\n\nfix: raise a mobk kill at the next prompt when the corpse is not sacrificed\n\nmobk raised its kill event only on a sacrifice or consume, so a kill whose\ncorpse was left alone never reached cp, gq or anything else that listens.\nA pending kill (an xp line was seen) is now raised at the next prompt, or\nwhen the xp line or finisher of a new kill arrives first, so each mob of a\nmulti-kill block gets its own event. A sacrifice after the prompt adds\nnothing, and the GMCP enemy no longer names a pending kill.\n\nAddresses #285\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-04T20:01:31Z",
+          "tree_id": "d9e5287673ddc1681307a0afb8a5a758791ed814",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/e09783c6bda0fcfac87313f1688ff277ae3d19f1"
+        },
+        "date": 1796414527785,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3015935.567684016,
+            "unit": "iter/sec",
+            "range": "stddev: 5.12969501343911e-8",
+            "extra": "mean: 331.5720702773221 nsec\nrounds: 199204"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 171402.81284868193,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000010368959187456357",
+            "extra": "mean: 5.834209972288036 usec\nrounds: 175747"
           }
         ]
       }
