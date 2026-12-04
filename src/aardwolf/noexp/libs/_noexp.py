@@ -9,7 +9,6 @@ EVENT_LEVEL_GAIN = "ev_plugins.aardwolf.level_gain"
 # raised by the cp plugin once per campaign, when its mobs are first known
 EVENT_CAMPAIGN_START = "ev_plugins.aardwolf.cp_mobsorig"
 EVENT_DISCONNECT = "ev_libs.net.mud_muddisconnect"
-API_CHARACTER_ACTIVE = "libs.api:character.is.active"
 
 SETTING_AUTO = "auto"
 NOEXP_CMD = "noexp"
@@ -18,7 +17,7 @@ GAIN_TYPE_LEVEL = "level"
 
 EVENTS: dict[str, dict[str, Any]] = {
     SUFFIX_CHANGED: {
-        "description": ["raised when the noexp state changes, including back to unknown"],
+        "description": ["raised when the noexp state changes"],
         "arg_descriptions": {"noexp": "True when noexp is on, False when off, None when unknown"},
     },
 }

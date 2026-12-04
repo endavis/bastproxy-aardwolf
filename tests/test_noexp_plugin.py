@@ -294,8 +294,8 @@ def test_campaign_after_manual_noexp_sends_nothing(env: Env) -> None:
     assert env.mud == []
 
 
-def test_campaign_with_auto_off_or_unknown_state_sends_nothing(env: Env) -> None:
-    """Auto off, or an unknown state, sends nothing."""
+def test_campaign_with_auto_off_sends_nothing(env: Env) -> None:
+    """Auto off sends nothing."""
     env.fake.feed(OFF_MSG)
     env.level()
     env.fake.feed(ON_MSG)
@@ -303,8 +303,10 @@ def test_campaign_with_auto_off_or_unknown_state_sends_nothing(env: Env) -> None
     env.fake.settings["auto"] = False
     env.campaign()
     assert env.mud == []
-    env.fake.settings["auto"] = True
-    env.plugin._eventcb_disconnect()
+
+
+def test_campaign_with_unknown_state_sends_nothing(env: Env) -> None:
+    """An unknown state sends nothing."""
     env.campaign()
     assert env.mud == []
 
@@ -319,16 +321,45 @@ def test_the_off_line_clears_the_auto_flag(env: Env) -> None:
     assert env.mud == []
 
 
-def test_disconnect_resets_to_unknown(env: Env) -> None:
-    """A disconnect forgets the state, raises the change and drops a pending send."""
+def test_disconnect_keeps_the_state_and_the_auto_flag(env: Env) -> None:
+    """A disconnect keeps the state and byauto, raises nothing, and a campaign still sends."""
     env.fake.feed(OFF_MSG)
     env.level()
+    env.fake.feed(ON_MSG)
+    env.mud.clear()
     env.plugin._eventcb_disconnect()
-    assert env.plugin._api_state_get() is None
-    assert env.fake.changes() == [False, None]
+    assert env.plugin._api_state_get() is True
+    assert env.plugin.state.get("byauto") is True
+    assert env.fake.changes() == [False, True]
+    env.campaign()
+    assert env.mud == ["noexp"]
+
+
+def test_disconnect_while_pending_clears_only_the_pending_flag(env: Env) -> None:
+    """The lost reply no longer blocks a send; the state and byauto stay."""
     env.fake.feed(OFF_MSG)
+    env.level()
+    assert env.mud == ["noexp"]
+    env.plugin._eventcb_disconnect()
+    assert env.plugin._pending is False
+    assert env.plugin._api_state_get() is False
+    assert env.plugin.state.get("byauto") is True
+    assert env.fake.changes() == [False]
     env.level()
     assert env.mud == ["noexp", "noexp"]
+
+
+def test_the_off_line_after_a_disconnect_still_clears_the_auto_flag(env: Env) -> None:
+    """A line after a disconnect corrects the kept state."""
+    env.fake.feed(OFF_MSG)
+    env.level()
+    env.fake.feed(ON_MSG)
+    env.plugin._eventcb_disconnect()
+    env.fake.feed(OFF_MSG)
+    assert env.plugin.state.get("byauto") is False
+    env.mud.clear()
+    env.campaign()
+    assert env.mud == []
 
 
 def test_disconnect_when_already_unknown_raises_nothing(env: Env) -> None:
@@ -354,16 +385,16 @@ def test_state_survives_a_rebuild_when_the_character_is_active(
     assert mud == ["noexp"]
 
 
-def test_state_is_forgotten_on_load_when_the_character_is_not_active(
+def test_state_is_kept_on_load_when_the_character_is_not_active(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A state saved in an old session is unknown until a line arrives."""
+    """A load while no character is active keeps the saved state and raises nothing."""
     env.fake.feed(ON_MSG)
     fake = FakeApi()
     fake.active = False
     again = build(monkeypatch, env.home, fake, [])
-    assert again._api_state_get() is None
-    assert fake.changes() == [None]
+    assert again._api_state_get() is True
+    assert fake.changes() == []
 
 
 def test_apis(env: Env) -> None:
