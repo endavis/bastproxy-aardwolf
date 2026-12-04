@@ -49,15 +49,12 @@ and `room.list`, to tell which area a target is in. It works without the mapper.
     - Quest: `mobarea` is an area name and is compared directly.
     - Campaign and gquest, in order: the location equals the current area; it equals the name of an
       area in `area.list`; it equals the name of rooms in `room.list` that all lie in one area
-      (several areas are ambiguous, so unresolved); or no room has that name and another location
-      of the same campaign or gquest is an area by the first two rules, so this one is taken as an
-      area name too. That last rule is an inference, not measured: a campaign or gquest lists only
-      areas or only rooms.
+      (several areas are ambiguous, so unresolved). A location that is neither an area name nor
+      the name of a mapped room is unresolvable and keeps the target matched by name.
     - An unknown current area (for example just after connecting) matches every target by name, with
       no mapper calls.
-    - A limit: the mapper only knows the areas it has received from `room.area`. A campaign with one
-      area the character has never entered, and no other area the mapper knows, cannot tell the
-      area from a room, so that target is matched by name.
+    - A limit: a location the mapper knows neither as an area (it only knows the areas it has
+      received from `room.area`) nor as a room is matched by name.
   The result is worked out on the first scan line after the targets change or a `{scan}` starts,
   with at most one `area.list` call and one `room.list` call for each location.
 - **Output.** The line becomes `<text><back><line> - (CP) (Quest)@x`: the plain text of the line in

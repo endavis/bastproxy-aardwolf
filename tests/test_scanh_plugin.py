@@ -489,7 +489,9 @@ def hit(env: Env, name: str) -> bool:
 
 
 def test_cp_area_targets_in_other_area_not_highlighted(env: Env) -> None:
-    """Without the mapper, a cp target whose area is another area is dropped (step 2a, 2d)."""
+    """With the areas known to the mapper, a cp target in another area is dropped (step 2a, 2d)."""
+    env.fake.mapper_exists = True
+    env.fake.areas = {"ratwarren": "Rat Warren", "batcave": "Bat Cave"}
     env.set_cp_at(("a big rat", "Rat Warren"), ("a bat", "Bat Cave"))
     env.in_area("ratwarren", "Rat Warren")
     assert hit(env, "a big rat")
@@ -515,10 +517,33 @@ def test_cp_area_known_via_area_list(env: Env) -> None:
 
 def test_gq_both_ways(env: Env) -> None:
     """A gq target in another area is dropped; one in the current area is kept."""
+    env.fake.mapper_exists = True
+    env.fake.areas = {"ratwarren": "Rat Warren", "batcave": "Bat Cave"}
     env.set_gq_at(("a big rat", "Rat Warren"), ("a bat", "Bat Cave"))
     env.in_area("batcave", "Bat Cave")
     assert hit(env, "a bat")
     assert not hit(env, "a big rat")
+
+
+def test_gq_unmapped_room_matched_by_name_next_to_area_location(env: Env) -> None:
+    """A room the mapper does not know is not guessed to be an area because another location is."""
+    env.fake.mapper_exists = True
+    env.fake.areas = {"ratwarren": "Rat Warren", "batcave": "Bat Cave"}
+    env.set_gq_at(("a big rat", "Rat Warren"), ("a bat", "Moss Hollow"))
+    env.in_area("batcave", "Bat Cave")
+    assert hit(env, "a bat")
+    assert not hit(env, "a big rat")
+
+
+def test_gq_mapped_room_in_other_area_dropped(env: Env) -> None:
+    """A room the mapper knows in another area drops its gq mob."""
+    env.fake.mapper_exists = True
+    env.fake.areas = {"ratwarren": "Rat Warren", "batcave": "Bat Cave"}
+    env.fake.rooms = [{"uid": "1", "name": "Moss Hollow", "area": "ratwarren"}]
+    env.set_gq_at(("a bat", "Moss Hollow"), ("a big rat", "Bat Cave"))
+    env.in_area("batcave", "Bat Cave")
+    assert not hit(env, "a bat")
+    assert hit(env, "a big rat")
 
 
 def test_quest_by_mobarea(env: Env) -> None:
@@ -621,6 +646,8 @@ def test_stale_room_area_reply_without_mapper_is_unknown(env: Env) -> None:
 
 def test_cache_follows_scan_start_and_targets(env: Env) -> None:
     """The result is cached for a scan; a scan start, _set and _clear reset it."""
+    env.fake.mapper_exists = True
+    env.fake.areas = {"ratwarren": "Rat Warren", "batcave": "Bat Cave"}
     env.set_cp_at(("a bat", "Bat Cave"), ("a big rat", "Rat Warren"))
     env.in_area("ratwarren", "Rat Warren")
     assert not hit(env, "a bat")
@@ -651,6 +678,12 @@ def test_room_list_once_per_location_per_scan(env: Env) -> None:
 
 def test_name_at_two_locations_kept_if_either_matches(env: Env) -> None:
     """A name listed at two locations is highlighted when one is the current area."""
+    env.fake.mapper_exists = True
+    env.fake.areas = {
+        "ratwarren": "Rat Warren",
+        "batcave": "Bat Cave",
+        "darkland": "Dark Land",
+    }
     env.set_cp_at(("a bat", "Bat Cave"), ("a bat", "Rat Warren"))
     env.in_area("ratwarren", "Rat Warren")
     assert hit(env, "a bat")
