@@ -14,7 +14,10 @@ from ..libs import (
     API_A102_OPTION_TOGGLE,
     API_COLORCODE_STRIP,
     API_COLORCODE_TO_TOKENS,
+    API_GMCP_VALUE,
     EVENT_DISCONNECT,
+    EVENT_GMCP_ROOM,
+    GMCP_ROOM_NAME,
     MAP_END_REGEX,
     MAP_END_TAG,
     MAP_HINTS,
@@ -113,7 +116,7 @@ class MinimapPlugin(BasePlugin):
         centred = center_map(
             self.map_lines, self.api(API_COLORCODE_STRIP), self.api(API_COLORCODE_TO_TOKENS)
         )
-        return build_map_view(builder, centred)
+        return build_map_view(builder, centred, self.api(API_GMCP_VALUE)(GMCP_ROOM_NAME))
 
     def _provider_changed(self, name: str) -> None:
         """Tell the web plugin a provider changed, when it was accepted."""
@@ -163,6 +166,12 @@ class MinimapPlugin(BasePlugin):
     def _eventcb_disconnect(self) -> None:
         """The mud disconnected: a block cut short must not leave the group on."""
         self._abort()
+
+    @RegisterToEvent(event_name=EVENT_GMCP_ROOM)
+    def _eventcb_room_info(self) -> None:
+        """The room changed: refresh the view so its name is not one room behind."""
+        if self.map_lines:
+            self._provider_changed(PROVIDER_MAP)
 
     @RegisterToEvent(event_name="ev_{plugin_id}_var_gag_modified")
     def _eventcb_gag_modified(self) -> None:
