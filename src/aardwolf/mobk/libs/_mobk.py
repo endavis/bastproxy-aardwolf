@@ -7,6 +7,9 @@ from typing import Any, NamedTuple
 # plugin id
 SUFFIX_KILL = "kill"
 
+# the id of the triggers plugin trigger that matches every line, as in the cp plugin
+ALL_LINES_ID = "t_plugins.core.triggers_all"
+
 EVENT_GMCP_STATUS = "ev_libs.net.mud_gmcp_char.status"
 
 # the API of an eq plugin, which does not exist yet: it returns the item worn in a slot
@@ -43,7 +46,10 @@ _KILL_KEYS = {
 
 EVENTS: dict[str, dict[str, Any]] = {
     SUFFIX_KILL: {
-        "description": ["raised once for each kill, when the corpse is gone, with a copy"],
+        "description": [
+            "raised once for each kill, at the sacrifice or consume of its corpse, at the start",
+            "of the next kill or at the next prompt, with a copy",
+        ],
         "arg_descriptions": dict(_KILL_KEYS),
     },
 }

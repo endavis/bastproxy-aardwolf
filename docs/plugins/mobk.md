@@ -13,8 +13,7 @@ tags:
 # The mobk Plugin
 
 The `mobk` plugin follows the combat output of Aardwolf and GMCP `char.status`, collects the facts of
-a kill (experience, gold, damage, special kills) and raises one event with a copy when the kill is
-over. The [statdb plugin](statdb.md) listens to `mobk_kill` and records the kills.
+a kill (experience, gold, damage, special kills) and raises one event with a copy for each kill. The [statdb plugin](statdb.md) listens to `mobk_kill` and records the kills.
 
 ## Loading
 
@@ -42,7 +41,8 @@ which asks the MUD for the GMCP `char` module. Loading the plugin loads `connect
 - **Blessing and bonus.** The daily blessing line also reads like a bonus line. `mobk_bonusxp` has a
   negative lookahead for ` from your daily blessing`, so each line reaches one trigger and no
   trigger needs a priority or stops the evaluation of the others.
-- **The mob.** GMCP `char.status.enemy` sets the name when none is set. The string carries `@`
+- **The mob.** GMCP `char.status.enemy` sets the name when none is set and the kill is not pending (once the
+  mob is dead, the enemy is already the next mob). The string carries `@`
   colour codes (the connect plugin turns on `rawcolor`), so the plugin strips them with
   `plugins.core.colors:colorcode.strip`. `mobk_switch` sets the name and resets the damage;
   `mobk_flee` and `mobk_retreat` clear the name and the damage. A damage line with no name set
@@ -60,9 +60,21 @@ which asks the MUD for the GMCP `char` module. Loading the plugin loads `connect
 - **Special kills.** `mobk_trivia` and `mobk_trivia2` set `tp`; `mobk_vorpal`, `mobk_assassin` and
   `mobk_deathblow` set their flags. `mobk_corpseget` (`You get ... corpse of`) only logs at debug
   level.
-- **When a kill is raised.** On `mobk_sac` or `mobk_consume` when a name is set, and at once on
-  `mobk_slit`, `mobk_disintegrate` and `mobk_banish`. The event is raised only when an experience
-  line was seen for the kill; either way the kill is then reset, so a kill raises once.
+- **When a kill is raised.** A kill is pending once an experience line was seen. A pending kill is
+  raised at the first of these:
+    - `mobk_sac` or `mobk_consume`, so an autosacrifice before the prompt still counts, with the
+      gold of the corpse. A sacrifice with no pending kill, such as one typed after the prompt,
+      raises nothing and leaves the next fight's data alone.
+    - The next prompt, when the corpse was not sacrificed. The plugin watches every line for the
+      prompt only while a kill is pending.
+    - The start of another kill before the prompt: an experience line (`mobk_xp`, `mobk_xpptless`)
+      or a finisher (`mobk_assassin`, `mobk_deathblow`, `mobk_slit`, `mobk_disintegrate`,
+      `mobk_banish`) of another mob, or one whose flag is already set, raises the pending kill
+      first. Each mob of an area attack gets its own event and data.
+
+  `mobk_slit`, `mobk_disintegrate` and `mobk_banish` raise at once. The event is raised only when
+  an experience line was seen; either way the kill is then reset, so a kill raises once. The plugin
+  sends no commands to the MUD.
 - **Weapons.** `wielded_weapon` and `second_weapon` are the serials of the items in slots 24 and 25.
   The [eq plugin](eq.md) provides `plugins.aardwolf.eq:eq.worn.get`. The plugin calls it only when
   `libs.api:api.exists` says it exists, and leaves the serials empty otherwise. The API name is the
@@ -87,7 +99,7 @@ unloads. With no kill since the plugin loaded, the command says so.
 
 | Event | When | Payload keys |
 | :--- | :--- | :--- |
-| `ev_plugins.aardwolf.mobk_kill` | a kill is over | `name`, `xp`, `rarexp`, `bonusxp`, `blessingxp`, `totalxp`, `noexp`, `gold`, `tp`, `time`, `vorpal`, `banishment`, `assassinate`, `slit`, `disintegrate`, `deathblow`, `wielded_weapon`, `second_weapon`, `room_id`, `level`, `damage`, `immunities`, `starttime`, `finishtime` |
+| `ev_plugins.aardwolf.mobk_kill` | a kill is raised (sacrifice, next kill or prompt) | `name`, `xp`, `rarexp`, `bonusxp`, `blessingxp`, `totalxp`, `noexp`, `gold`, `tp`, `time`, `vorpal`, `banishment`, `assassinate`, `slit`, `disintegrate`, `deathblow`, `wielded_weapon`, `second_weapon`, `room_id`, `level`, `damage`, `immunities`, `starttime`, `finishtime` |
 
 The payload is a deep copy; changing it does not change the next kill. statdb stores the columns of
 its `mobkills` table and ignores the keys it has no column for (`damage`, `immunities`, `starttime`
@@ -108,6 +120,9 @@ it.
 
 Fixes in the port:
 
+- **Unsacrificed kills.** The old plugin raised only at the sacrifice or consume, so a corpse left
+  to decompose raised nothing and [cp](cp.md) and [gq](gq.md) kept the mob in their windows. The
+  kill is now raised at the next prompt or when another kill starts (#285).
 - **Summed experience.** `123+45` was added up and then thrown away. It is now `xp`, and the kill is
   marked as worth raising.
 - **Immunity.** The `immunity` handler is dropped: no trigger called it.

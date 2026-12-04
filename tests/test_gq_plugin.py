@@ -1108,3 +1108,21 @@ def test_summary_view_escapes_mud_text(env: Env) -> None:
     """An @ in a mob name or location survives the colour converter as a plain @."""
     env.join("You still have to kill 1 * A @rat (Sew@ers)")
     assert view_rows(env.fake.providers["summary"][0]()) == [["1", "A @rat", "Sew@ers"]]
+
+
+def test_several_kills_before_a_prompt_remove_each_mob(env: Env) -> None:
+    """Kill 1 is raised by xp2, kill 2 by xp3 and kill 3 by the prompt: one mob each."""
+    env.join(RAT, BAT)
+
+    def left() -> list[Any]:
+        return [(m["name"], m["num"]) for m in env.plugin.track["mobsleft"]]
+
+    env.fake.feed(DEAD)  # DEAD1
+    env.kill("A rat")  # xp2 raises kill 1
+    assert left() == [("A rat", 1), ("A bat", 1)]
+    env.fake.feed(DEAD)  # DEAD2
+    env.kill("A rat")  # xp3 raises kill 2
+    assert left() == [("A bat", 1)]
+    env.fake.feed(DEAD)  # DEAD3
+    env.kill("A bat")  # the prompt raises kill 3
+    assert left() == []

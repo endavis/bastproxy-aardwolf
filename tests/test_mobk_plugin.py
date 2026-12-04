@@ -14,7 +14,7 @@ from statdb_support import make_db
 
 import aardwolf
 from aardwolf._libs.aardu import actual_level
-from aardwolf.mobk.libs import DAMAGE_COLUMNS, EQ_WORN_API, TRIGGERS
+from aardwolf.mobk.libs import ALL_LINES_ID, DAMAGE_COLUMNS, EQ_WORN_API, TRIGGERS
 from aardwolf.mobk.libs import EVENTS as SUFFIX_EVENTS
 
 if TYPE_CHECKING:
@@ -45,7 +45,7 @@ class FakeApi:
         self.raised: list[tuple[str, dict[str, Any]]] = []
         self.triggers: dict[str, str] = {}
         self.argtypes: dict[str, dict[str, Callable[[str], Any]]] = {}
-        self.trigger_cbs: dict[str, list[Callable[..., Any]]] = {}
+        self.trigger_cbs: dict[str, list[Callable[..., Any]]] = {ALL_LINES_ID: []}
         self.add_ok = True
         self.record: dict[str, Any] = {}
         self.eq_items: dict[int, Any] | None = None
@@ -57,6 +57,7 @@ class FakeApi:
             "plugins.core.events:event.current.record.get": lambda: self.record,
             "plugins.core.triggers:trigger.add": self._trigger_add,
             "plugins.core.triggers:trigger.register": self._trigger_register,
+            "plugins.core.triggers:trigger.unregister": self._trigger_unregister,
             "plugins.core.colors:colorcode.strip": lambda text: re.sub(r"@[a-zA-Z]", "", text),
             "plugins.core.utils:table.format": self._table_format,
             "libs.net.protocols:gmcp.value.get": self.gmcp.get,
@@ -97,8 +98,12 @@ class FakeApi:
         self.trigger_cbs[trigger_id].append(func)
         return True
 
-    def feed(self, *lines: str) -> None:
-        """Run each line through the triggers, as the triggers plugin does."""
+    def _trigger_unregister(self, trigger_id: str, func: Callable[..., Any]) -> bool:
+        self.trigger_cbs[trigger_id].remove(func)
+        return True
+
+    def feed(self, *lines: str, prompt: bool = False) -> None:
+        """Run each line through the triggers, then the every-line callbacks."""
         for line in lines:
             for name, regex in list(self.triggers.items()):
                 match = re.match(regex, line)
@@ -110,6 +115,10 @@ class FakeApi:
                 self.record = {"matches": groups, "line": SimpleNamespace(noansi=line)}
                 for func in list(self.trigger_cbs[name]):
                     func()
+            line_obj = SimpleNamespace(noansi=line, is_prompt=prompt)
+            self.record = {"matches": {}, "line": line_obj}
+            for func in list(self.trigger_cbs[ALL_LINES_ID]):
+                func()
 
     def kills(self) -> list[dict[str, Any]]:
         """The payloads of the raised kills."""
@@ -575,3 +584,158 @@ def test_kill_with_only_a_critical_hit_has_damage(env: Env) -> None:
     kill = fake.kills()[0]
     assert kill["damage"] == {"stab": {"hits": 1, "misses": 0, "damage": 40}}
     assert kill["starttime"]
+
+
+PROMPT = "<100/100hp 100/100mn 100/100mv>"
+XP2 = "You receive 200 experience points."
+XP3 = "You receive 300 experience points."
+
+
+def gold_line(name: str, amount: int) -> str:
+    """The line of the gold taken from a corpse."""
+    return f"You get {amount} gold coins from the corpse of {name}."
+
+
+def sac_line(name: str) -> str:
+    """The line of an autosacrifice."""
+    return f"Mocktar gives you 5 gold coins for the corpse of {name}."
+
+
+def test_kill_with_autosac_raises_once_with_the_gold(env: Env) -> None:
+    """An autosac before the prompt raises the kill with its gold; the prompt adds nothing."""
+    env.fake.feed(HIT, XP, GOLD, SAC)
+    assert len(env.fake.kills()) == 1
+    assert env.fake.kills()[0]["gold"] == 1234
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+    env.fake.feed(PROMPT, prompt=True)
+    assert len(env.fake.kills()) == 1
+
+
+def test_kill_without_a_sac_raises_at_the_prompt(env: Env) -> None:
+    """With no sacrifice, the kill is raised at the prompt, not before."""
+    env.fake.feed(HIT, XP, GOLD)
+    assert env.fake.kills() == []
+    env.fake.feed("A line that is not a prompt")
+    assert env.fake.kills() == []
+    env.fake.feed(PROMPT, prompt=True)
+    assert len(env.fake.kills()) == 1
+    kill = env.fake.kills()[0]
+    assert (kill["name"], kill["xp"], kill["gold"]) == ("A rat", 100, 1234)
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+    assert env.plugin._pending is False
+
+
+def test_two_kills_before_one_prompt_with_gold(env: Env) -> None:
+    """Each mob gets its own event, name, gold and xp."""
+    env.fake.feed(
+        HIT,
+        XP,
+        gold_line("A rat", 10),
+        "You get 20 gold coins from the corpse of A bat.",
+        "[1] Your slash hits A bat! [5]",
+        XP2,
+        gold_line("A bat", 20),
+    )
+    assert len(env.fake.kills()) == 1
+    env.fake.feed(PROMPT, prompt=True)
+    first, second = env.fake.kills()
+    assert (first["name"], first["xp"]) == ("A rat", 100)
+    assert (second["name"], second["xp"]) == ("A bat", 200)
+    assert second["gold"] == 20
+
+
+def test_two_kills_before_one_prompt_without_gold(env: Env) -> None:
+    """With no gold line, the damage names each kill and the xp is not mixed."""
+    env.fake.feed(
+        HIT,
+        XP,
+        "You receive 7 bonus experience points.",
+        XP2,
+    )
+    env.fake.feed(PROMPT, prompt=True)
+    first, second = env.fake.kills()
+    assert (first["xp"], first["bonusxp"]) == (100, 7)
+    assert (second["xp"], second["bonusxp"]) == (200, 0)
+    assert first["name"] == "A rat"
+
+
+def test_three_kills_before_one_prompt(env: Env) -> None:
+    """Three kills give three events in order, each with its own xp and gold."""
+    env.fake.feed(
+        "[1] Your slash hits A rat! [5]",
+        XP,
+        gold_line("A rat", 1),
+        "[1] Your slash hits A bat! [5]",
+        XP2,
+        gold_line("A bat", 2),
+        "[1] Your slash hits A cat! [5]",
+        XP3,
+        gold_line("A cat", 3),
+    )
+    assert len(env.fake.kills()) == 2
+    env.fake.feed(PROMPT, prompt=True)
+    kills = env.fake.kills()
+    assert [k["name"] for k in kills] == ["A rat", "A bat", "A cat"]
+    assert [k["xp"] for k in kills] == [100, 200, 300]
+    assert [k["gold"] for k in kills] == [1, 2, 3]
+
+
+def test_sac_after_the_prompt_raises_nothing(env: Env) -> None:
+    """A manual sac after the prompt adds nothing and keeps the next fight's data."""
+    env.fake.feed(HIT, XP, GOLD)
+    env.fake.feed(PROMPT, prompt=True)
+    assert len(env.fake.kills()) == 1
+    env.fake.feed("[1] Your slash hits A bat! [5]")
+    env.fake.feed(SAC)
+    assert len(env.fake.kills()) == 1
+    assert env.plugin.kill["name"] == "A bat"
+    assert env.plugin.kill["damage"]["slash"]["damage"] == 5
+
+
+def test_gmcp_enemy_does_not_name_a_pending_kill(env: Env) -> None:
+    """With a kill pending the enemy is the next mob: it names the next kill only."""
+    env.fake.feed(XP)
+    env.gmcp_enemy("@RA bat@w")
+    assert env.plugin.kill["name"] == ""
+    env.fake.feed(PROMPT, prompt=True)
+    assert env.fake.kills()[0]["name"] == "Unknown"
+    env.gmcp_enemy("@RA bat@w")
+    assert env.plugin.kill["name"] == "A bat"
+
+
+def test_finisher_raises_the_pending_kill_first(env: Env) -> None:
+    """A finisher for another mob raises the pending kill, then raises its own."""
+    env.fake.feed(XP, gold_line("A rat", 5), "You have disintegrated A bat!")
+    first, second = env.fake.kills()
+    assert (first["name"], first["disintegrate"]) == ("A rat", 0)
+    assert (second["name"], second["disintegrate"]) == ("A bat", 1)
+
+
+@pytest.mark.parametrize(
+    ("line", "key"),
+    [
+        ("You assassinate A bat with cold efficiency.", "assassinate"),
+        ("Your death blow CLEAVES A bat in two!", "deathblow"),
+    ],
+)
+def test_flagged_finisher_for_another_mob_raises_the_pending_kill(
+    env: Env, line: str, key: str
+) -> None:
+    """An assassination or death blow of another mob does not land on the pending kill."""
+    env.fake.feed(XP, gold_line("A rat", 5), line, XP2)
+    env.fake.feed(PROMPT, prompt=True)
+    first, second = env.fake.kills()
+    assert (first["name"], first[key], first["xp"]) == ("A rat", 0, 100)
+    assert (second["name"], second[key], second["xp"]) == ("A bat", 1, 200)
+
+
+def test_prompt_with_nothing_pending_raises_nothing(env: Env) -> None:
+    """A prompt with no pending kill raises nothing and drops the every-line callback."""
+    env.fake.feed(XP)
+    assert len(env.fake.trigger_cbs[ALL_LINES_ID]) == 1
+    env.plugin._pending = False
+    env.fake.feed(PROMPT, prompt=True)
+    assert env.fake.kills() == []
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+    env.fake.feed(PROMPT, prompt=True)
+    assert env.fake.kills() == []

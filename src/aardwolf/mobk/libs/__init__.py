@@ -1,6 +1,7 @@
 """Pure helpers for the mobk plugin."""
 
 from ._mobk import (
+    ALL_LINES_ID,
     DAMAGE_COLUMNS,
     EQ_WORN_API,
     EVENT_GMCP_STATUS,
@@ -21,6 +22,7 @@ from ._mobk import (
 )
 
 __all__ = [
+    "ALL_LINES_ID",
     "DAMAGE_COLUMNS",
     "EQ_WORN_API",
     "EVENTS",
