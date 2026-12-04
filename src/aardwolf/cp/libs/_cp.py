@@ -20,6 +20,12 @@ EVENT_DISCONNECT = "ev_libs.net.mud_muddisconnect"
 # because a plugin never imports another plugin's package
 EVENT_QUESTMASTERS_CHANGED = "ev_plugins.aardwolf.config_questmasters_changed"
 API_QUESTMASTERS_GET = "plugins.aardwolf.config:questmasters.get"
+# the noexp plugin's APIs, events and command, used by name: a plugin never imports another
+API_NOEXP_STATE = "plugins.aardwolf.noexp:state.get"
+API_NOEXP_AUTO = "plugins.aardwolf.noexp:auto.get"
+EVENT_NOEXP_CHANGED = "ev_plugins.aardwolf.noexp_changed"
+EVENT_NOEXP_AUTO_MODIFIED = "ev_plugins.aardwolf.noexp_var_auto_modified"
+NOEXP_SET_COMMAND = "#bp.aardwolf.noexp.set"
 # the id of the core trigger that fires for every line, which belongs to plugins.core.triggers
 ALL_LINES_ID = "t_plugins.core.triggers_all"
 # the most lines hidden after the opening line; enough for an info with many targets.
@@ -510,12 +516,16 @@ def cp_summary(state: Mapping[str, Any], now: float) -> dict[str, Any]:
 class _ViewBuilder(Protocol):
     """The part of the core ViewBuilder the campaign view uses."""
 
-    def spans(self, text: str) -> list[dict[str, Any]]:
-        """The spans of one line of text."""
+    def spans(self, text: str, *, link: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+        """The spans of one line of text, each with the link when one is given."""
         ...
 
     def countdown(self, end: float, text: str = "", *, format: str | None = None) -> dict[str, Any]:
         """One span that shows the time left until ``end``."""
+        ...
+
+    def link(self, command: str, args: str | list[str] | None = None) -> dict[str, Any]:
+        """A link a client runs on a click."""
         ...
 
     def column(self, _id: str, _header: str, /) -> dict[str, Any]:
@@ -550,11 +560,34 @@ def _text(builder: _ViewBuilder, spans: list[dict[str, Any]]) -> dict[str, Any]:
     return {"type": "text", "lines": [{"spans": spans}]}
 
 
+def noexp_footer_lines(
+    builder: _ViewBuilder, noexp: bool | None, auto_noexp: bool | None
+) -> list[Mapping[str, Any]]:
+    """Return the footer lines about noexp, none when ``auto_noexp`` is None (no noexp plugin).
+
+    A line says noexp is on, only when it is. A line gives the auto setting and a link that runs
+    the setting command to switch it.
+    """
+    if auto_noexp is None:
+        return []
+    lines: list[Mapping[str, Any]] = []
+    if noexp is True:
+        lines.append({"spans": builder.spans("@R** NOEXP is on **")})
+    link = builder.link(NOEXP_SET_COMMAND, ["auto", "false" if auto_noexp else "true"])
+    spans = builder.spans(f"@wAuto noexp: {'@Gon' if auto_noexp else '@Roff'} ")
+    spans += builder.spans("@C[turn off]" if auto_noexp else "@C[turn on]", link=link)
+    lines.append({"spans": spans})
+    return lines
+
+
 def build_summary_view(
     builder: _ViewBuilder,
     state: Mapping[str, Any],
     now: float,
     current_level: int | None,
+    *,
+    noexp: bool | None = None,
+    auto_noexp: bool | None = None,
 ) -> dict[str, Any] | None:
     """Return the campaign window as a view, or None when nothing is known yet.
 
@@ -563,7 +596,8 @@ def build_summary_view(
     footer with a countdown to the campaign's end and its level, plus a line saying whether another
     campaign can be taken once ``cantake`` is known. Off a campaign it is one line:
     ``cantake`` is checked before ``shtime``, because ``shtime`` is never cleared once set. MUD
-    text is escaped.
+    text is escaped. With ``auto_noexp`` not None, ``noexp_footer_lines`` adds its lines after
+    the others; with None the view is as it was.
     """
     if "oncp" not in state:
         return None
@@ -574,6 +608,9 @@ def build_summary_view(
             line = f"@wYou can take a campaign in: {_escape(state['shtime'])}"
         else:
             line = "@wYou may not take a campaign yet"
+        extra = noexp_footer_lines(builder, noexp, auto_noexp)
+        if extra:
+            return builder.view(_text(builder, builder.spans(line)), footer=extra)
         return builder.view(_text(builder, builder.spans(line)))
     mobs = list(state.get("mobsleft", []))
     header = {"spans": builder.spans(f"@YCampaign mobs left: @w{len(mobs)}")}
@@ -608,4 +645,5 @@ def build_summary_view(
     elif cantake is False:
         text = "@wYou will have to level before you can go on another campaign."
         footer_lines.append({"spans": builder.spans(text)})
+    footer_lines += noexp_footer_lines(builder, noexp, auto_noexp)
     return builder.view(table, header=[header], footer=footer_lines)

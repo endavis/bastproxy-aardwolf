@@ -46,6 +46,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The minimap Plugin](plugins/minimap.md) - Show the Aardwolf minimap in a web client window
 - [The mobk Plugin](plugins/mobk.md) - Follow the combat output of Aardwolf and raise an event for each mob kill
 - [The move Plugin](plugins/move.md) - Raise an event when the character moves to another room on Aardwolf
+- [The noexp Plugin](plugins/noexp.md) - Track the noexp state and optionally toggle it around levels and campaigns
 - [The promptfix Plugin](plugins/promptfix.md) - Make the Aardwolf prompt and battle prompt end in %c so the next line never sticks to them, and mark prompt lines as prompts
 - [The quest Plugin](plugins/quest.md) - Turn the GMCP quest messages of Aardwolf into quest events and keep the current quest
 - [The repop Plugin](plugins/repop.md) - Send a message to a channel when an Aardwolf area repops
@@ -147,6 +148,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The minimap Plugin](plugins/minimap.md) - Show the Aardwolf minimap in a web client window
 - [The mobk Plugin](plugins/mobk.md) - Follow the combat output of Aardwolf and raise an event for each mob kill
 - [The move Plugin](plugins/move.md) - Raise an event when the character moves to another room on Aardwolf
+- [The noexp Plugin](plugins/noexp.md) - Track the noexp state and optionally toggle it around levels and campaigns
 - [The promptfix Plugin](plugins/promptfix.md) - Make the Aardwolf prompt and battle prompt end in %c so the next line never sticks to them, and mark prompt lines as prompts
 - [The quest Plugin](plugins/quest.md) - Turn the GMCP quest messages of Aardwolf into quest events and keep the current quest
 - [The repop Plugin](plugins/repop.md) - Send a message to a channel when an Aardwolf area repops
@@ -274,6 +276,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The minimap Plugin](plugins/minimap.md) - Show the Aardwolf minimap in a web client window
 - [The mobk Plugin](plugins/mobk.md) - Follow the combat output of Aardwolf and raise an event for each mob kill
 - [The move Plugin](plugins/move.md) - Raise an event when the character moves to another room on Aardwolf
+- [The noexp Plugin](plugins/noexp.md) - Track the noexp state and optionally toggle it around levels and campaigns
 - [The promptfix Plugin](plugins/promptfix.md) - Make the Aardwolf prompt and battle prompt end in %c so the next line never sticks to them, and mark prompt lines as prompts
 - [The quest Plugin](plugins/quest.md) - Turn the GMCP quest messages of Aardwolf into quest events and keep the current quest
 - [The repop Plugin](plugins/repop.md) - Send a message to a channel when an Aardwolf area repops

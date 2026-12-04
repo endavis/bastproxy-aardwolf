@@ -47,6 +47,7 @@ lists every discovered plugin, loaded or not.
 | [itemkeep](itemkeep.md) | `plugins.aardwolf.itemkeep` | Keeps items of chosen types with a hidden `keep` when they reach the inventory. |
 | [aarch](aarch.md) | `plugins.aardwolf.aarch` | Lists the Aarchaeology pieces still needed to complete the set, from the items eq has cached. |
 | [idle](idle.md) | `plugins.aardwolf.idle` | Sends a command (default `look`) when Aardwolf warns that the character is idle, so it is not disconnected. |
+| [noexp](noexp.md) | `plugins.aardwolf.noexp` | Tracks whether noexp is on, and with the `auto` setting turns it on after a level and back off when a campaign is taken. |
 | [hunger](hunger.md) | `plugins.aardwolf.hunger` | Drinks from a chosen container when the character is hungry or thirsty, and fills it at a stored liquid source. |
 | [daily](daily.md) | `plugins.aardwolf.daily` | Raises an event when the daily blessing can be received, and shows when the next one is with `next`. |
 | [afk](afk.md) | `plugins.aardwolf.afk` | Sets an AFK title and keeps the tells while no client that can play is connected. |
