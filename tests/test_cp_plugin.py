@@ -1668,3 +1668,23 @@ def test_noexp_events_refresh_the_window(env: Env) -> None:
     env.fake.provider_changes.clear()
     env.plugin._eventcb_noexp_changed()
     assert changes(env) == SUMMARY_CHANGE
+
+
+def test_several_kills_before_a_prompt_remove_each_mob(env: Env) -> None:
+    """Kills 1 and 2 are raised by the next xp line, kill 3 by the prompt: one mob each."""
+    cat = "You still have to kill * A cat (Alley)"
+    env.take_cp(RAT, BAT, cat)
+
+    def left() -> list[Any]:
+        return [m["name"] for m in env.plugin.cp["mobsleft"]]
+
+    env.fake.feed(DEAD)  # DEAD1, after xp1
+    assert left() == ["A rat", "A bat", "A cat"]
+    env.kill("A rat")  # xp2 raises kill 1 before the second congratulations
+    assert left() == ["A bat", "A cat"]
+    env.fake.feed(DEAD)  # DEAD2
+    env.kill("A bat")  # xp3 raises kill 2
+    assert left() == ["A cat"]
+    env.fake.feed(DEAD)  # DEAD3
+    env.kill("A cat")  # the prompt raises kill 3
+    assert left() == []

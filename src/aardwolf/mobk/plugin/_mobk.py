@@ -15,6 +15,7 @@ from aardwolf._libs import aardu
 from aardwolf._libs.eventu import own_event, own_events
 
 from ..libs import (
+    ALL_LINES_ID,
     DAMAGE_COLUMNS,
     EQ_WORN_API,
     EVENT_GMCP_STATUS,
@@ -47,7 +48,7 @@ SPECIAL_FLAGS = (
 
 
 class MobkPlugin(BasePlugin):
-    """Collect the facts of a kill and raise an event once, when the corpse is gone."""
+    """Collect the facts of a kill and raise an event once, at the sacrifice or the next prompt."""
 
     @RegisterPluginHook("__init__")
     def _phook_init_plugin(self) -> None:
@@ -55,6 +56,8 @@ class MobkPlugin(BasePlugin):
         self.kill: dict[str, Any] = new_kill()
         # True once an xp line was seen for the kill, so it is worth raising
         self._pending = False
+        # True while the prompt callback is registered on every line
+        self._waiting_prompt = False
         # a copy of the last raised kill, kept in memory only
         self.last_kill: dict[str, Any] | None = None
         self.mobdamcache: dict[str, dict[str, Any]] = {}
@@ -142,9 +145,50 @@ class MobkPlugin(BasePlugin):
         return str(self.api("plugins.core.colors:colorcode.strip")(text))
 
     def _reset_kill(self) -> None:
-        """Start a new kill."""
+        """Start a new kill and stop waiting for the prompt."""
         self.kill = new_kill()
         self._pending = False
+        self._stop_waiting_prompt()
+
+    def _mark_pending(self) -> None:
+        """The kill is worth raising: wait for the prompt, once, to raise it."""
+        self._pending = True
+        if self._waiting_prompt:
+            return
+        registered = self.api("plugins.core.triggers:trigger.register")(
+            ALL_LINES_ID, self._after_kill_line
+        )
+        self._waiting_prompt = bool(registered)
+
+    def _stop_waiting_prompt(self) -> None:
+        """Stop looking at every line for the prompt."""
+        if self._waiting_prompt:
+            self.api("plugins.core.triggers:trigger.unregister")(
+                ALL_LINES_ID, self._after_kill_line
+            )
+            self._waiting_prompt = False
+
+    def _after_kill_line(self) -> None:
+        """Raise the pending kill at the prompt, when no sacrifice or consume came first."""
+        line = self._record().get("line")
+        if not getattr(line, "is_prompt", False):
+            return
+        if self._pending:
+            self._raise_kill()
+        else:
+            self._stop_waiting_prompt()
+
+    def _raise_pending(self) -> None:
+        """Raise the kill that is pending, before the lines of the next kill touch it."""
+        if self._pending:
+            self._raise_kill()
+
+    def _finisher_starts_new_kill(self, flag: str, name: str) -> bool:
+        """Return True when a finisher line belongs to a new kill, not the pending one."""
+        if not self._pending:
+            return False
+        known = self.kill["name"]
+        return bool((known and known != name) or self.kill[flag])
 
     def _reset_damage(self) -> None:
         """Forget the damage and the times of the kill."""
@@ -158,8 +202,9 @@ class MobkPlugin(BasePlugin):
     def _trigger_xp(self) -> None:
         """The experience of the kill."""
         matches = self._matches()
+        self._raise_pending()
         self.kill["xp"] = sum_xp(str(matches.get("xp", "")))
-        self._pending = True
+        self._mark_pending()
         if matches.get("dont"):
             self.kill["noexp"] = 1
 
@@ -177,8 +222,9 @@ class MobkPlugin(BasePlugin):
 
     def _trigger_pointless(self) -> None:
         """A kill with no experience."""
+        self._raise_pending()
         self.kill["xp"] = 0
-        self._pending = True
+        self._mark_pending()
 
     # the mob
 
@@ -210,9 +256,12 @@ class MobkPlugin(BasePlugin):
         )
 
     def _trigger_corpse(self) -> None:
-        """The corpse was sacrificed or consumed."""
-        if self.kill["name"]:
-            self._raise_kill()
+        """The corpse was sacrificed or consumed: raise the pending kill, if any."""
+        if not self._pending:
+            return
+        if not self.kill["name"]:
+            self.kill["name"] = self._matches().get("name", "")
+        self._raise_kill()
 
     def _trigger_trivia(self) -> None:
         """A trivia point mob."""
@@ -224,21 +273,30 @@ class MobkPlugin(BasePlugin):
 
     def _trigger_assassinate(self) -> None:
         """An assassination."""
-        self.kill["name"] = self._matches().get("name", "")
+        name = self._matches().get("name", "")
+        if self._finisher_starts_new_kill("assassinate", name):
+            self._raise_kill()
+        self.kill["name"] = name
         self.kill["assassinate"] = 1
 
     def _trigger_deathblow(self) -> None:
         """A death blow."""
-        self.kill["name"] = self._matches().get("name", "")
+        name = self._matches().get("name", "")
+        if self._finisher_starts_new_kill("deathblow", name):
+            self._raise_kill()
+        self.kill["name"] = name
         self.kill["deathblow"] = 1
 
     def _trigger_finisher(self, flag: str) -> Callable[[], None]:
         """Return the callback of a kill with no corpse, which raises the kill at once."""
 
         def callback() -> None:
-            self.kill["name"] = self._matches().get("name", "")
+            name = self._matches().get("name", "")
+            if self._finisher_starts_new_kill(flag, name):
+                self._raise_kill()
+            self.kill["name"] = name
             self.kill[flag] = 1
-            self._pending = True
+            self._mark_pending()
             self._raise_kill()
 
         return callback
@@ -267,9 +325,12 @@ class MobkPlugin(BasePlugin):
 
     @RegisterToEvent(event_name=EVENT_GMCP_STATUS)
     def _eventcb_char_status(self) -> None:
-        """Take the enemy of GMCP char.status as the mob, when there is none yet."""
+        """Take the enemy of GMCP char.status as the mob, when there is none yet.
+
+        A pending kill is never named here: its mob is dead, so the enemy is the next mob.
+        """
         enemy = self._gmcp_value("char.status.enemy")
-        if enemy and isinstance(enemy, str) and not self.kill["name"]:
+        if enemy and isinstance(enemy, str) and not self.kill["name"] and not self._pending:
             self.kill["name"] = self._strip_colour(enemy)
             self._reset_damage()
 
