@@ -38,7 +38,8 @@ _KILL_KEYS = {
     "second_weapon": "the serial of the second weapon, empty when unknown",
     "room_id": "the room of the kill, -1 when unknown",
     "level": "the total level of the character",
-    "damage": "the damage done, by damage type, each with hits, misses and damage",
+    "damage": "the damage done, by damage type, each with hits, misses, damage, crits and "
+    "critdamage",
     "immunities": "the immunities seen, always empty for now",
     "starttime": "the time of the first damage line, or None",
     "finishtime": "the time the kill finished, in seconds since the epoch",
@@ -145,7 +146,7 @@ def to_int(value: object) -> int:
 
 def damage_default() -> dict[str, int]:
     """Return a default damage entry."""
-    return {"hits": 0, "misses": 0, "damage": 0}
+    return {"hits": 0, "misses": 0, "damage": 0, "crits": 0, "critdamage": 0}
 
 
 def add_to_damage(
@@ -154,7 +155,8 @@ def add_to_damage(
     """Add a parsed damage line to a damage table, by damage type, and return the table.
 
     An empty damage type is ``Unknown``. A ``misses`` verb adds its hits to the misses; any other
-    verb adds its hits and its damage.
+    verb adds its hits and its damage; a critical hit also adds its hits to ``crits`` and its damage
+    to ``critdamage``. A missed critical counts as a miss only.
     """
     damtype = tdam.get("damtype") or "Unknown"
     entry = table.setdefault(damtype, damage_default())
@@ -163,6 +165,9 @@ def add_to_damage(
     else:
         entry["hits"] += tdam.get("hits", 0)
         entry["damage"] += tdam.get("damage", 0)
+        if tdam.get("crit"):
+            entry["crits"] += tdam.get("hits", 0)
+            entry["critdamage"] += tdam.get("damage", 0)
     return table
 
 

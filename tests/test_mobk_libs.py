@@ -98,7 +98,13 @@ def test_event_describes_every_key() -> None:
 
 def test_damage_default() -> None:
     """A default entry is all zero, and a new one each call."""
-    assert damage_default() == {"hits": 0, "misses": 0, "damage": 0}
+    assert damage_default() == {
+        "hits": 0,
+        "misses": 0,
+        "damage": 0,
+        "crits": 0,
+        "critdamage": 0,
+    }
     assert damage_default() is not damage_default()
 
 
@@ -108,14 +114,14 @@ def test_add_to_damage_hit_and_accumulate() -> None:
     tdam = {"damtype": "slash", "damverb": "hits", "hits": 2, "damage": 30}
     assert add_to_damage(tdam, table) is table
     add_to_damage(tdam, table)
-    assert table == {"slash": {"hits": 4, "misses": 0, "damage": 60}}
+    assert table == {"slash": {"hits": 4, "misses": 0, "damage": 60, "crits": 0, "critdamage": 0}}
 
 
 def test_add_to_damage_miss() -> None:
     """A miss adds its hits to the misses and no damage."""
     table: dict[str, dict[str, int]] = {}
     add_to_damage({"damtype": "slash", "damverb": "misses", "hits": 3, "damage": 0}, table)
-    assert table == {"slash": {"hits": 0, "misses": 3, "damage": 0}}
+    assert table == {"slash": {"hits": 0, "misses": 3, "damage": 0, "crits": 0, "critdamage": 0}}
 
 
 def test_add_to_damage_unknown_type() -> None:
@@ -190,3 +196,30 @@ def test_damage_table_data() -> None:
         {"damtype": "bash", "hits": "2", "misses": "0", "damage": "0"},
     ]
     assert damage_table_data({}) == []
+
+
+def test_add_to_damage_crit_counts_every_hit() -> None:
+    """A critical line adds its hits to crits and its damage to critdamage, and to the totals."""
+    table: dict[str, dict[str, int]] = {}
+    add_to_damage(
+        {"damtype": "stab", "damverb": "hits", "hits": 3, "damage": 90, "crit": True}, table
+    )
+    add_to_damage({"damtype": "stab", "damverb": "hits", "hits": 1, "damage": 10}, table)
+    assert table == {"stab": {"hits": 4, "misses": 0, "damage": 100, "crits": 3, "critdamage": 90}}
+
+
+def test_add_to_damage_missed_crit_is_only_a_miss() -> None:
+    """A missed critical counts as a miss and adds no crit."""
+    table: dict[str, dict[str, int]] = {}
+    add_to_damage(
+        {"damtype": "stab", "damverb": "misses", "hits": 2, "damage": 0, "crit": True}, table
+    )
+    assert table == {"stab": {"hits": 0, "misses": 2, "damage": 0, "crits": 0, "critdamage": 0}}
+
+
+def test_add_to_damage_entry_without_crit_fields_adds_nothing() -> None:
+    """A parsed line with no crit key leaves crits and critdamage at zero."""
+    table: dict[str, dict[str, int]] = {}
+    add_to_damage({"damtype": "stab", "damverb": "hits", "hits": 1, "damage": 5}, table)
+    assert table["stab"]["crits"] == 0
+    assert table["stab"]["critdamage"] == 0

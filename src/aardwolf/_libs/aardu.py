@@ -127,6 +127,7 @@ class DamageLine(TypedDict):
     damtype: str
     damverb: str
     enemy: str
+    crit: bool
 
 
 def actual_level(level: int, remort: int, tier: int, redos: int) -> int:
@@ -213,16 +214,27 @@ def parse_damage_line(line: str) -> DamageLine:
             A critical hit has a leading ``*``, before the hits or before ``Your``.
 
     Returns:
-        The damage, hits, damage type, verb and enemy. Hits defaults to 1, damage to 0 and
-        the strings to ``""`` when the line has no recognised damage verb.
+        The damage, hits, damage type, verb, enemy and whether it was a critical hit. Hits
+        defaults to 1, damage to 0 and the strings to ``""`` when the line has no recognised
+        damage verb.
 
     """
-    result: DamageLine = {"damage": 0, "hits": 1, "damtype": "", "damverb": "", "enemy": ""}
+    result: DamageLine = {
+        "damage": 0,
+        "hits": 1,
+        "damtype": "",
+        "damverb": "",
+        "enemy": "",
+        "crit": False,
+    }
+    result["crit"] = line.startswith("*")
     words = line.removeprefix("*").split(" ")
     if hits := re.match(r"^\[(?P<hits>\d+)\]$", words[0]):
         result["hits"] = int(hits.group("hits"))
         del words[0]
         if words:
+            if words[0].startswith("*"):
+                result["crit"] = True
             words[0] = words[0].removeprefix("*")
     if words and words[0] == "Your":
         del words[0]

@@ -224,7 +224,13 @@ def test_ordinary_kill(env: Env) -> None:
     assert kill["starttime"] == 1000.0
     assert kill["finishtime"] == 1010.0
     assert kill["time"] == 1010.0
-    assert kill["damage"]["slash"] == {"hits": 4, "misses": 1, "damage": 60}
+    assert kill["damage"]["slash"] == {
+        "hits": 4,
+        "misses": 1,
+        "damage": 60,
+        "crits": 0,
+        "critdamage": 0,
+    }
 
 
 def test_summed_experience(env: Env) -> None:
@@ -342,12 +348,20 @@ def test_damage_cache(env: Env) -> None:
     plugin = env.plugin
     env.fake.feed("You switch targets and direct your attacks at A rat!.", HIT)
     env.fake.feed("[1] Your slash hits A bat! [10]")
-    assert plugin.mobdamcache == {"A bat": {"slash": {"hits": 1, "misses": 0, "damage": 10}}}
+    assert plugin.mobdamcache == {
+        "A bat": {"slash": {"hits": 1, "misses": 0, "damage": 10, "crits": 0, "critdamage": 0}}
+    }
     assert plugin.kill["damage"]["slash"]["damage"] == 30
     env.fake.feed("You switch targets and direct your attacks at A bat!.")
     env.fake.feed("[1] Your slash hits A bat! [5]")
     assert plugin.mobdamcache == {}
-    assert plugin.kill["damage"]["slash"] == {"hits": 2, "misses": 0, "damage": 15}
+    assert plugin.kill["damage"]["slash"] == {
+        "hits": 2,
+        "misses": 0,
+        "damage": 15,
+        "crits": 0,
+        "critdamage": 0,
+    }
 
 
 def test_damage_sets_the_name(env: Env) -> None:
@@ -582,7 +596,9 @@ def test_kill_with_only_a_critical_hit_has_damage(env: Env) -> None:
     fake = env.fake
     fake.feed(CRIT, XP, "Mocktar gives you 5 gold coins for the corpse of a lazy pupil.")
     kill = fake.kills()[0]
-    assert kill["damage"] == {"stab": {"hits": 1, "misses": 0, "damage": 40}}
+    assert kill["damage"] == {
+        "stab": {"hits": 1, "misses": 0, "damage": 40, "crits": 1, "critdamage": 40}
+    }
     assert kill["starttime"]
 
 
@@ -739,3 +755,21 @@ def test_prompt_with_nothing_pending_raises_nothing(env: Env) -> None:
     assert env.fake.trigger_cbs[ALL_LINES_ID] == []
     env.fake.feed(PROMPT, prompt=True)
     assert env.fake.kills() == []
+
+
+def test_kill_counts_crits_and_crit_damage_per_type(env: Env) -> None:
+    """A kill carries the crit count and crit damage of each damage type."""
+    fake = env.fake
+    fake.feed(
+        "*[3] Your stab ERADICATES a lazy pupil. [90]",
+        NORMAL,
+        "[2] Your slash hits a lazy pupil. [30]",
+        XP,
+        "Mocktar gives you 5 gold coins for the corpse of a lazy pupil.",
+    )
+    damage = fake.kills()[0]["damage"]
+    assert damage["stab"]["crits"] == 3
+    assert damage["stab"]["critdamage"] == 90
+    assert damage["stab"]["damage"] == 116
+    assert damage["slash"]["crits"] == 0
+    assert damage["slash"]["critdamage"] == 0

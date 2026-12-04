@@ -80,17 +80,17 @@ def test_docstring_example_line_by_line() -> None:
     assert lines == [
         DIV,
         INFO
-        + "-" * 17
+        + "-" * 32
         + "  @Wthe dwarven barkeeper@x033 : @W06@x033s@x033 - @W72@x033xp  "
-        + "-" * 17,
+        + "-" * 32,
         DIV,
-        "@x033Dam Type             @x033: @x033   Hits      Damage   (  0%)   Misses    Average  ",
+        "@x033Dam Type             @x033: @x033   Hits      Damage   (  0%)   Misses     Crits     Crit Dam  (  0%)  Average  ",  # noqa: E501  # a table row snapshot, kept on one line
         DIV,
-        "@Wbackstab             @x033: @W    2         982     ( 37%)     1         491    ",
-        "@Wcleave               @x033: @W    3         976     ( 37%)     2         325    ",
-        "@Wpierce               @x033: @W    2         665     ( 25%)     0         332    ",
+        "@Wbackstab             @x033: @W    2         982     ( 37%)     1          0          0      (  0%)    491    ",  # noqa: E501  # a table row snapshot, kept on one line
+        "@Wcleave               @x033: @W    3         976     ( 37%)     2          0          0      (  0%)    325    ",  # noqa: E501  # a table row snapshot, kept on one line
+        "@Wpierce               @x033: @W    2         665     ( 25%)     0          0          0      (  0%)    332    ",  # noqa: E501  # a table row snapshot, kept on one line
         DIV,
-        "@WTotal                @x033: @W    7         2623    (100%)     3         374    ",
+        "@WTotal                @x033: @W    7         2623    (100%)     3          0          0      (  0%)    374    ",  # noqa: E501  # a table row snapshot, kept on one line
         DIV,
     ]
 
@@ -203,3 +203,14 @@ def test_line_length_parameter_sets_the_width() -> None:
     assert format_kill(kill(), "@W", "@x033", HELPERS) == format_kill(
         kill(), "@W", "@x033", HELPERS, LINE_LENGTH
     )
+
+
+def test_crit_columns() -> None:
+    """Crit count and crit damage with its share of the row's damage, in the row and the total."""
+    data = kill()
+    data["damage"]["cleave"].update({"crits": 1, "critdamage": 244})
+    data["damage"]["pierce"].update({"crits": 2, "critdamage": 665})
+    lines = format_kill(data, STAT, INFO, HELPERS).split("\n")
+    assert "     1         244     ( 25%)" in lines[6]
+    assert "     2         665     (100%)" in lines[7]
+    assert "     3         909     ( 35%)" in lines[9]

@@ -30,13 +30,14 @@ is not required, so it does not load until asked. It has no commands and sends n
 
 ## Behaviour
 
-- **A table for each kill.** The table is `linelength` columns wide (72 by default): a divider, a title with the mob name, the
+- **A table for each kill.** The table is `linelength` columns wide (102 by default): a divider, a title with the mob name, the
   fight time and the experience, a header, one row for each damage type, and a `Total` row.
 - **The time** is shown only when the kill has both a start and a finish time.
 - **The rows** are sorted by damage type. A `backstab` entry with an `incombat` key is labelled
   `backstab (in)`.
-- **Each row** shows the hits, the damage, its share of the total damage, the misses and the average
-  damage per hit (a whole number, rounded down). The `Total` row is 100%; its average is the total
+- **Each row** shows the hits, the damage, its share of the total damage, the misses, the critical hits (`Crits`), the damage of the
+  critical hits (`Crit Dam`) with its share of that row's damage, and the average
+  damage per hit (a whole number, rounded down). A kill without crit data shows 0 for both crit columns. The `Total` row is 100%; its average is the total
   damage divided by the total hits.
 - **The table is shown at the next empty line**, not at once, so it does not land in the middle of
   the output of the kill. The old plugin did the same. Tables of kills that happen before that line
@@ -46,17 +47,17 @@ is not required, so it does not load until asked. It has no commands and sends n
 ### Example output
 
 ```text
-------------------------------------------------------------------------
------------------  the dwarven barkeeper : 06s - 72xp  -----------------
-------------------------------------------------------------------------
-Dam Type             :    Hits      Damage   (  0%)   Misses    Average
-------------------------------------------------------------------------
-backstab             :     2         982     ( 37%)     1         491
-cleave               :     3         976     ( 37%)     2         325
-pierce               :     2         665     ( 25%)     0         332
-------------------------------------------------------------------------
-Total                :     7         2623    (100%)     3         374
-------------------------------------------------------------------------
+------------------------------------------------------------------------------------------------------
+--------------------------------  the dwarven barkeeper : 06s - 72xp  --------------------------------
+------------------------------------------------------------------------------------------------------
+Dam Type             :    Hits      Damage   (  0%)   Misses     Crits     Crit Dam  (  0%)  Average
+------------------------------------------------------------------------------------------------------
+backstab             :     2         982     ( 37%)     1          1         546     ( 56%)    491
+cleave               :     3         976     ( 37%)     2          1         244     ( 25%)    325
+pierce               :     2         665     ( 25%)     0          0          0      (  0%)    332
+------------------------------------------------------------------------------------------------------
+Total                :     7         2623    (100%)     3          2         790     ( 30%)    374
+------------------------------------------------------------------------------------------------------
 ```
 
 ## Settings
@@ -65,7 +66,7 @@ Total                :     7         2623    (100%)     3         374
 | :--- | :--- | :--- |
 | `statcolor` | `@W` | the color of the stats |
 | `infocolor` | `@x033` | the color of the dividers and the labels |
-| `linelength` | `72` | the width of the table, 1 to 500; read for each kill, a value out of range is refused |
+| `linelength` | `102` | the width of the table, 1 to 500; read for each kill, a value out of range is refused |
 
 ## Events
 

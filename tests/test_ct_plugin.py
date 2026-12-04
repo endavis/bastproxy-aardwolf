@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import aardwolf
-from aardwolf.ct.libs import EMPTYLINE_ID, EVENT_MOBK_KILL, SETTINGS
+from aardwolf.ct.libs import EMPTYLINE_ID, EVENT_MOBK_KILL, LINE_LENGTH, SETTINGS
 
 if TYPE_CHECKING:
     from aardwolf.ct.plugin._ct import CtPlugin
@@ -155,7 +155,7 @@ def test_settings_added(env: Env) -> None:
     assert set(env.fake.setting_defs) == set(SETTINGS) | {"linelength"}
     assert env.fake.setting_defs["statcolor"][:2] == ("@W", "color")
     assert env.fake.setting_defs["infocolor"][:2] == ("@x033", "color")
-    assert env.fake.setting_defs["linelength"][:2] == (72, int)
+    assert env.fake.setting_defs["linelength"][:2] == (LINE_LENGTH, int)
 
 
 def test_linelength_setting_sets_the_table_width(env: Env) -> None:
@@ -228,7 +228,7 @@ def test_settings_colors_are_used(env: Env) -> None:
     env.fake.settings["infocolor"] = "@G"
     env.kill()
     env.empty_line()
-    assert env.sent[0].startswith("@G" + "-" * 72)
+    assert env.sent[0].startswith("@G" + "-" * LINE_LENGTH)
     assert "@Rslash" in env.sent[0]
 
 
@@ -236,7 +236,7 @@ def test_helpers_are_used(env: Env) -> None:
     """The title goes through the center helper and the time through the duration helper."""
     env.kill()
     env.empty_line()
-    assert "CENTER[-72]" in env.sent[0]
+    assert f"CENTER[-{LINE_LENGTH}]" in env.sent[0]
     assert "@W03@x033s" in env.sent[0]
 
 
