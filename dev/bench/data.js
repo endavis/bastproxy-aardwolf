@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796406644330,
+  "lastUpdate": 1796410802508,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5129,6 +5129,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.534143535187024e-7",
             "extra": "mean: 5.884008624297408 usec\nrounds: 176710"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "48620a06866f17c4ac02db7de7824162038f1177",
+          "message": "fix: highlight a scanned mob only when its whole name is a target's (merges PR #284, addresses #283)\n\nfix: highlight a scan line only when its mob name is the target's name\n\nname_ends_line accepted any line that ended with a target's name after a\nnon-letter, so \"- Baby Paul Bunyan\" matched the target \"Paul Bunyan\". The\ntext before the name must now be empty once whitespace, dashes and (...)\nor [...] flag groups are removed.\n\nAddresses #283\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-04T18:59:17Z",
+          "tree_id": "9085d0fc26e35050f4c5e441a3ae2242ec237fdd",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/48620a06866f17c4ac02db7de7824162038f1177"
+        },
+        "date": 1796410801636,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5067405.41657228,
+            "unit": "iter/sec",
+            "range": "stddev: 1.6047045372248298e-8",
+            "extra": "mean: 197.3396477672049 nsec\nrounds: 53317"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 266829.2899069897,
+            "unit": "iter/sec",
+            "range": "stddev: 5.061699564147027e-7",
+            "extra": "mean: 3.7477145044630444 usec\nrounds: 142370"
           }
         ]
       }
