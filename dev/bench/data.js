@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796321954015,
+  "lastUpdate": 1796391159131,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -4977,6 +4977,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000011946038182652664",
             "extra": "mean: 4.594837192430576 usec\nrounds: 113714"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1a359a0ceac82c8d977731ee8e54eb5774e72a04",
+          "message": "feat: turn noexp on after a level and off when a campaign is taken (merges PR #275, addresses #274)\n\nfeat: add aardwolf.noexp to track noexp and send it after a level (addresses #274)\n\nAdd the aardwolf.noexp plugin. It follows the three MUD noexp lines, keeps\nthe state as on, off or unknown, raises noexp_changed on a change and\nexposes state.get and auto.get.\n\nWith the auto setting on (default off) it sends one noexp after a level\ngain when the state is known off, and one more when a campaign starts if\nauto noexp turned it on. It never sends while the state is unknown.\n\nThe campaign window shows a NOEXP line and an auto noexp line with a link\nthat toggles the setting.\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-04T13:32:05Z",
+          "tree_id": "6b9bcf5593540dddeab2938960f9e0beff53d6fb",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/1a359a0ceac82c8d977731ee8e54eb5774e72a04"
+        },
+        "date": 1796391158472,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3731378.574187872,
+            "unit": "iter/sec",
+            "range": "stddev: 3.398853647113314e-8",
+            "extra": "mean: 267.99746531150305 nsec\nrounds: 193574"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 205720.11397331077,
+            "unit": "iter/sec",
+            "range": "stddev: 6.301145107129771e-7",
+            "extra": "mean: 4.860973390913713 usec\nrounds: 108027"
           }
         ]
       }
