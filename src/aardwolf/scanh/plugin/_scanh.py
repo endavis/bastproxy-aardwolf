@@ -217,7 +217,6 @@ class ScanhPlugin(BasePlugin):
         """
         area_names: set[str] | None = None
         classified: dict[str, tuple[str, str | None]] = {}
-        source_has_area: dict[str, bool] = {}
 
         def is_area(location: str) -> bool:
             nonlocal area_names
@@ -256,16 +255,8 @@ class ScanhPlugin(BasePlugin):
             kind, name = classified[location]
             if kind == "room":
                 return name
-            if kind != "none":
-                return None
-            # No room has that name. A campaign or gquest lists only areas or only rooms
-            # (inference, not measured), so when another location of the source is an area
-            # this one is an area too, one the mapper has not received.
-            if source not in source_has_area:
-                source_has_area[source] = any(
-                    is_area(other) for _, other in self.target_locations.get(source, ())
-                )
-            return location if source_has_area[source] else None
+            # "ambiguous", or no room has that name: the target keeps matching by name
+            return None
 
         return resolve
 
