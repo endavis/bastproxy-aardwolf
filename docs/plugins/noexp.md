@@ -36,8 +36,11 @@ required, so it does not load until asked.
 - Three triggers, always enabled, follow the state (see [MUD output](#mud-output)). The state is
   on, off or unknown. A line that repeats the state raises no event.
 - The state is saved in `noexp.txt` in the plugin's data directory, with a flag saying whether this
-  plugin turned noexp on (`byauto`). It is unknown after a disconnect, and when the plugin loads
-  while no character is active, because no GMCP field carries it.
+  plugin turned noexp on (`byauto`). The state is kept across disconnects and proxy restarts. It is
+  unknown only until the first saved state or noexp line, because no GMCP field carries it. A
+  disconnect clears only the wait for a reply (see Level gain).
+- **Known limit.** If noexp is changed from another client while the proxy is offline, the kept
+  state stays wrong until the next noexp line arrives.
 - **Level gain.** With `auto` on, a gain of type `level` (not a powerup) while the state is known
   off sends `noexp` once, sets `byauto`, and waits for the reply line before sending anything
   else, so two quick levels never toggle it back off.
@@ -72,7 +75,7 @@ The first two set the state on, the last sets it off and clears `byauto`.
 
 | Event | Raised when | Payload |
 | :--- | :--- | :--- |
-| `ev_plugins.aardwolf.noexp_changed` | the state changes, including back to unknown | `noexp`: True, False or None |
+| `ev_plugins.aardwolf.noexp_changed` | the state changes | `noexp`: True, False or None |
 
 The plugin also raises the core setting event `ev_plugins.aardwolf.noexp_var_auto_modified` when
 `auto` changes.

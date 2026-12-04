@@ -1,7 +1,6 @@
 """Pure constants and helpers for the noexp plugin."""
 
 from ._noexp import (
-    API_CHARACTER_ACTIVE,
     EVENT_CAMPAIGN_START,
     EVENT_DISCONNECT,
     EVENT_LEVEL_GAIN,
@@ -17,7 +16,6 @@ from ._noexp import (
 )
 
 __all__ = [
-    "API_CHARACTER_ACTIVE",
     "EVENTS",
     "EVENT_CAMPAIGN_START",
     "EVENT_DISCONNECT",

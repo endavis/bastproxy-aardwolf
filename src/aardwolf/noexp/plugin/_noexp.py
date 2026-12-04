@@ -14,7 +14,6 @@ from bastproxy.plugins.core.events import RegisterToEvent
 from aardwolf._libs.eventu import own_event, own_events
 
 from ..libs import (
-    API_CHARACTER_ACTIVE,
     EVENT_CAMPAIGN_START,
     EVENT_DISCONNECT,
     EVENT_LEVEL_GAIN,
@@ -37,12 +36,12 @@ class NoexpPlugin(BasePlugin):
         self.state = PersistentDict(
             self.plugin_id, self.plugin_info.data_directory / "noexp.txt", "c"
         )
-        # True from a sent noexp until the next noexp line or disconnect
+        # True from a sent noexp until the next noexp line or disconnect (not saved)
         self._pending = False
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
-        """Add the event, the setting and the triggers; forget a state from an old session."""
+        """Add the event, the setting and the triggers."""
         add_event = self.api("plugins.core.events:event.add")
         for event_name, info in own_events(self.plugin_id, EVENTS).items():
             add_event(
@@ -67,8 +66,6 @@ class NoexpPlugin(BasePlugin):
             self.api("plugins.core.triggers:trigger.register")(
                 result.trigger.trigger_id, callbacks[spec.name]
             )
-        if not self.api(API_CHARACTER_ACTIVE)():
-            self._reset()
 
     def _trigger_callbacks(self) -> dict[str, Callable[[], None]]:
         """Return the callback of each trigger, by trigger name."""
@@ -104,10 +101,6 @@ class NoexpPlugin(BasePlugin):
         if changed:
             self._raise_changed()
 
-    def _reset(self) -> None:
-        """Forget the state: it is unknown until the next noexp line."""
-        self._set_state(None)
-
     def _send_noexp(self) -> None:
         """Send one noexp straight to the mud and wait for its reply line."""
         self._pending = True
@@ -141,8 +134,8 @@ class NoexpPlugin(BasePlugin):
 
     @RegisterToEvent(event_name=EVENT_DISCONNECT)
     def _eventcb_disconnect(self) -> None:
-        """The MUD link closed: the state is unknown until a line arrives."""
-        self._reset()
+        """The MUD link closed: keep the state, and stop waiting for a reply that cannot come."""
+        self._pending = False
 
     # APIs
 
