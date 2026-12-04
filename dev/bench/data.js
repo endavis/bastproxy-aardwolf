@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796404154255,
+  "lastUpdate": 1796405279159,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5053,6 +5053,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000009633236109023538",
             "extra": "mean: 6.104830886739067 usec\nrounds: 179501"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1fca453bc1d1f6bfcb5ea662da351c07ccf2ca32",
+          "message": "fix: let every test import bastproxy without BASTPROXY_HOME set (merges PR #280, addresses #279)\n\nImporting bastproxy raises unless BASTPROXY_HOME is an existing\ndirectory, and a failed first import breaks every later import in that\nprocess. Tests that import it without setting a home passed only when\nthe shell exported one, so the Daily Check failed depending on how\nxdist split the tests across workers.\n\nAdd a session-scoped autouse fixture in tests/conftest.py that points\nBASTPROXY_HOME at a tmp_path_factory directory when it is unset or not\na directory, and restores it at session end. Add a regression test that\nchecks the fixture provides a usable home.\n\nAddresses #279\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-04T17:27:13Z",
+          "tree_id": "a53d2d2995d18aec886a07ec609041e814cde02f",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/1fca453bc1d1f6bfcb5ea662da351c07ccf2ca32"
+        },
+        "date": 1796405278261,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5052907.3912311895,
+            "unit": "iter/sec",
+            "range": "stddev: 1.4921867948465272e-8",
+            "extra": "mean: 197.9058634115082 nsec\nrounds: 52640"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 267743.2345262206,
+            "unit": "iter/sec",
+            "range": "stddev: 4.882382808470995e-7",
+            "extra": "mean: 3.7349216377755687 usec\nrounds: 142390"
           }
         ]
       }
