@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796414528682,
+  "lastUpdate": 1796416823713,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5205,6 +5205,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000010368959187456357",
             "extra": "mean: 5.834209972288036 usec\nrounds: 175747"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d0632cd9f8a3f7a93ac38c74c2a134dc90b25f98",
+          "message": "feat: track critical hits and their damage in the combat tracker (merges PR #290, addresses #286)\n\nparse_damage_line returns a crit flag. mobk counts crits and crit damage per\ndamage type (a multi-hit critical counts all its hits; a missed critical is\nonly a miss). The ct table gains a Crits and a Crit Dam (with share of the\nrow's damage) column per type and in the total row; the default line length\ngrows from 72 to 102. Entries without the fields show 0.\n\nAddresses #286\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-04T20:39:46Z",
+          "tree_id": "d290ad880001af015a2960730882fc7d8e5d9dc4",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/d0632cd9f8a3f7a93ac38c74c2a134dc90b25f98"
+        },
+        "date": 1796416822989,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4115561.027251952,
+            "unit": "iter/sec",
+            "range": "stddev: 2.463630453687591e-8",
+            "extra": "mean: 242.9802385089941 nsec\nrounds: 46623"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 208003.5113464294,
+            "unit": "iter/sec",
+            "range": "stddev: 7.733252507056677e-7",
+            "extra": "mean: 4.807611148133466 usec\nrounds: 120020"
           }
         ]
       }
