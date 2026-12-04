@@ -19,6 +19,10 @@ MAX_MAP_LINES = 60
 API_A102_OPTION_TOGGLE = "plugins.aardwolf.a102:option.toggle"
 MAP_OPTION = "MAPTAGS"
 EVENT_DISCONNECT = "ev_libs.net.mud_muddisconnect"
+# the room name comes from the GMCP cache; room.info raises its own event on every change
+API_GMCP_VALUE = "libs.net.protocols:gmcp.value.get"
+GMCP_ROOM_NAME = "room.info.name"
+EVENT_GMCP_ROOM = "ev_libs.net.mud_gmcp_room.info"
 
 # the core web plugin APIs, used by name
 WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
@@ -52,8 +56,13 @@ class _ViewBuilder(Protocol):
         """A text node, one line for each argument."""
         ...
 
-    def view(self, *body: dict[str, Any], center: bool = False) -> dict[str, Any]:
-        """The root of a view; ``center`` asks the window to centre the body."""
+    def view(
+        self,
+        *body: dict[str, Any],
+        header: Sequence[str] | None = None,
+        center: bool = False,
+    ) -> dict[str, Any]:
+        """The root of a view; ``header`` lines sit above the body, ``center`` centres the body."""
         ...
 
 
@@ -66,9 +75,16 @@ def line_text(line: object) -> str | None:
     return text if isinstance(text, str) else None
 
 
-def build_map_view(builder: _ViewBuilder, lines: Sequence[str]) -> dict[str, Any]:
-    """Return the map as a view: one text line for each map line, centred in its window."""
-    return builder.view(builder.text(*lines), center=True)
+def build_map_view(
+    builder: _ViewBuilder, lines: Sequence[str], name: object = None
+) -> dict[str, Any]:
+    """Return the map as a view: one text line for each map line, centred in its window.
+
+    A non-empty ``name`` (the room name, colour-coded) is the first line, above the map. It is the
+    view's header, so it is outside the centred body and the map's padding.
+    """
+    header = [name] if isinstance(name, str) and name.strip() else None
+    return builder.view(builder.text(*lines), header=header, center=True)
 
 
 def find_marker(stripped: Sequence[str]) -> tuple[int, int] | None:

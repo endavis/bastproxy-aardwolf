@@ -221,3 +221,30 @@ def test_no_magenta_marker_falls_back_to_neighbours() -> None:
     lines = ["@w<@w#@w>", "abc"]
     assert find_magenta_marker(lines, tokens) is None
     assert center_map(lines, strip, tokens) == center_map(lines, strip)
+
+
+def test_map_view_name_is_a_header_above_the_map() -> None:
+    """The name is the first line, outside the body, so the map lines are not changed."""
+    from bastproxy.libs.webview import validate_view
+
+    view = build_map_view(make_builder(), ["a", "b"], "@GHall")
+    validate_view(view)
+    assert [s["text"] for line in view["header"] for s in line["spans"]] == ["@GHall"]
+    assert len(view["body"][0]["lines"]) == 2
+    assert view["center"] is True
+
+
+@pytest.mark.parametrize("name", [None, "", "  ", 5])
+def test_map_view_without_a_usable_name_has_no_header(name: object) -> None:
+    """A missing, blank or non-text name adds no header."""
+    view = build_map_view(make_builder(), ["a"], name)
+    assert "header" not in view
+
+
+def test_name_does_not_change_centring() -> None:
+    """center_map works on the map rows only; the name never enters its padding."""
+    lines = ["<#>", "ab"]
+    centred = center_map(lines, strip)
+    view = build_map_view(make_builder(), centred, "A very long room name indeed")
+    body = ["".join(s["text"] for s in line["spans"]) for line in view["body"][0]["lines"]]
+    assert body == centred

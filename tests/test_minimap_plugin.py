@@ -42,6 +42,7 @@ class FakeApi:
         self.provider_kwargs: list[dict[str, object]] = []
         self.changes: list[tuple[str, str]] = []
         self.spans_seen: list[str] = []
+        self.gmcp: dict[str, object] = {}
 
     def __call__(self, name: str) -> Callable[..., Any]:
         """Return the fake for an API name."""
@@ -62,6 +63,7 @@ class FakeApi:
             "plugins.core.web:web.provider.changed.raise": lambda pid, name: self.changes.append(
                 (pid, name)
             ),
+            "libs.net.protocols:gmcp.value.get": lambda path: self.gmcp.get(path),
             "plugins.core.colors:colorcode.to.spans": self._to_spans,
             "plugins.core.colors:colorcode.to.tokens": lambda text: [
                 (part, "" if re.fullmatch(r"@[a-zA-Z]", part) else part)
@@ -451,3 +453,72 @@ def test_lines_outside_a_block_are_not_gagged(env: Env) -> None:
     assert env.line("").send is True
     assert env.line("a").send is True
     assert env.plugin._buffer == []
+
+
+def header_texts(view: dict[str, Any]) -> list[str]:
+    """Return the text of each header line of a view."""
+    return ["".join(s["text"] for s in line["spans"]) for line in view.get("header", [])]
+
+
+def test_view_has_the_room_name_first_with_colours(env: Env) -> None:
+    """The room name is the header, colour codes kept for to_spans; the map is unchanged."""
+    from bastproxy.libs.webview import validate_view
+
+    env.plugin._phook_initialize()
+    env.fake.gmcp["room.info.name"] = "@GThe Hall@w"
+    env.block("@g[#]", "ab")
+    view = env.plugin._provider_map()
+    assert view is not None
+    validate_view(view)
+    assert header_texts(view) == ["@GThe Hall@w"]
+    assert "@GThe Hall@w" in env.fake.spans_seen
+    lines = ["".join(s["text"] for s in line["spans"]) for line in view["body"][0]["lines"]]
+    assert len(lines) == 7
+    assert lines[3] == "@g[#]"
+    assert lines[4] == "ab "
+
+
+@pytest.mark.parametrize("name", [None, "", "   ", 12, ["x"]])
+def test_view_without_a_usable_room_name_has_no_header(env: Env, name: object) -> None:
+    """A missing, empty or non-text name leaves the view as it was, with no error."""
+    env.plugin._phook_initialize()
+    if name is not None:
+        env.fake.gmcp["room.info.name"] = name
+    env.block("@g[#]", "ab")
+    view = env.plugin._provider_map()
+    assert view is not None
+    assert "header" not in view
+
+
+def test_no_map_is_none_even_with_a_room_name(env: Env) -> None:
+    """The provider stays empty until a map exists."""
+    env.plugin._phook_initialize()
+    env.fake.gmcp["room.info.name"] = "Hall"
+    assert env.plugin._provider_map() is None
+
+
+def test_room_info_after_the_map_refreshes_the_view(env: Env) -> None:
+    """room.info arriving after the map block re-raises the provider with the new name."""
+    env.plugin._phook_initialize()
+    env.fake.gmcp["room.info.name"] = "Old"
+    env.block("@g[#]")
+    env.fake.changes.clear()
+    env.fake.gmcp["room.info.name"] = "New"
+    env.plugin._eventcb_room_info()
+    assert env.fake.changes == [(PLUGIN_ID, "map")]
+    view = env.plugin._provider_map()
+    assert view is not None
+    assert header_texts(view) == ["New"]
+
+
+def test_room_info_before_the_map_uses_the_name_at_map_time(env: Env) -> None:
+    """room.info before the block raises nothing (no map yet); the map then carries the name."""
+    env.plugin._phook_initialize()
+    env.fake.gmcp["room.info.name"] = "Hall"
+    env.plugin._eventcb_room_info()
+    assert env.fake.changes == []
+    env.block("@g[#]")
+    assert env.fake.changes == [(PLUGIN_ID, "map")]
+    view = env.plugin._provider_map()
+    assert view is not None
+    assert header_texts(view) == ["Hall"]
