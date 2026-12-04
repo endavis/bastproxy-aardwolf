@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796416823713,
+  "lastUpdate": 1796417510348,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5243,6 +5243,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 7.733252507056677e-7",
             "extra": "mean: 4.807611148133466 usec\nrounds: 120020"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "77317934a51176467624b8fdb18abcae839d8659",
+          "message": "fix: keep the noexp state across disconnects so a campaign turns experience back on (merges PR #292, addresses #291)\n\nA disconnect and a restart reset the noexp state to unknown and cleared\nbyauto, so a campaign start after a restart sent nothing and experience\nstayed off. Aardwolf keeps noexp on the character across logins, so the\nplugin now keeps its saved state and byauto. A disconnect clears only\nthe pending flag, so a reply lost with the link does not block the next\nsend. MUD lines still correct the state.\n\nAddresses #291\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-04T20:51:11Z",
+          "tree_id": "25863ad05328ea405c3d86a1b8617f1167a35078",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/77317934a51176467624b8fdb18abcae839d8659"
+        },
+        "date": 1796417509396,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2984977.9679060318,
+            "unit": "iter/sec",
+            "range": "stddev: 9.497170751824179e-8",
+            "extra": "mean: 335.0108479030088 nsec\nrounds: 189790"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 169688.22662743967,
+            "unit": "iter/sec",
+            "range": "stddev: 8.20229448702535e-7",
+            "extra": "mean: 5.893160768280985 usec\nrounds: 178891"
           }
         ]
       }
