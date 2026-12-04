@@ -28,6 +28,7 @@ from aardwolf.cp.libs import (
     new_campaign_regex,
     new_mob,
     new_state,
+    noexp_footer_lines,
     parse_time_left,
     remove_mob,
     reward_key,
@@ -513,11 +514,18 @@ def _to_spans(text: str) -> list[dict[str, object]]:
     return [{"text": text, "fg": None, "bg": None, "bold": False}]
 
 
-def _summary(state: dict[str, object], level: int | None = 50) -> dict[str, object] | None:
+def _summary(
+    state: dict[str, object],
+    level: int | None = 50,
+    noexp: bool | None = None,
+    auto_noexp: bool | None = None,
+) -> dict[str, object] | None:
     """Build the summary view of a state with a core ViewBuilder."""
     from bastproxy.libs.webview import ViewBuilder, validate_view
 
-    view = build_summary_view(ViewBuilder(_to_spans), state, 1000.0, level)
+    view = build_summary_view(
+        ViewBuilder(_to_spans), state, 1000.0, level, noexp=noexp, auto_noexp=auto_noexp
+    )
     if view is not None:
         validate_view(view)
     return view
@@ -673,3 +681,70 @@ def test_level_allows_campaign(
 ) -> None:
     """Only a level above the campaign's own level allows another campaign."""
     assert level_allows_campaign(campaign_level, current_level) is expected
+
+
+def _link_args(view: dict[str, object] | None) -> list[object]:
+    """Return the link of each span in the footer, as (command, args)."""
+    assert view is not None
+    return [
+        (span["link"]["command"], span["link"].get("args"))
+        for line in view["footer"]  # type: ignore[attr-defined]
+        for span in line["spans"]
+        if "link" in span
+    ]
+
+
+def test_summary_without_the_auto_argument_is_unchanged() -> None:
+    """With auto_noexp None the view has no noexp lines, whatever noexp is."""
+    plain = _summary(_on_cp())
+    assert _summary(_on_cp(), noexp=True) == plain
+    assert len(_footer_texts(plain)) == 1
+    off: dict[str, object] = {"oncp": False, "cantake": True}
+    assert _summary(off, noexp=True) == _summary(off)
+
+
+def test_summary_noexp_line_only_when_on() -> None:
+    """The NOEXP line shows when noexp is on, not when it is off or unknown."""
+    on = _footer_texts(_summary(_on_cp(), noexp=True, auto_noexp=False))
+    assert on[-2] == ["@R** NOEXP is on **"]
+    for value in (False, None):
+        footer = _footer_texts(_summary(_on_cp(), noexp=value, auto_noexp=False))
+        assert len(footer) == 2
+        assert not any("NOEXP" in text for line in footer for text in line)
+
+
+def test_summary_auto_line_and_link() -> None:
+    """The auto line shows the setting and a link that runs the set command to switch it."""
+    off = _summary(_on_cp(), auto_noexp=False)
+    assert _footer_texts(off)[-1] == ["@wAuto noexp: @Roff ", "@C[turn on]"]
+    assert _link_args(off) == [("#bp.aardwolf.noexp.set", ["auto", "true"])]
+    on = _summary(_on_cp(), auto_noexp=True)
+    assert _footer_texts(on)[-1] == ["@wAuto noexp: @Gon ", "@C[turn off]"]
+    assert _link_args(on) == [("#bp.aardwolf.noexp.set", ["auto", "false"])]
+
+
+def test_summary_noexp_lines_come_after_the_cantake_line() -> None:
+    """The noexp lines are the last footer lines."""
+    footer = _footer_texts(_summary(_on_cp(cantake=True), noexp=True, auto_noexp=True))
+    assert footer[1] == ["@wYou may take a campaign at this level."]
+    assert footer[2] == ["@R** NOEXP is on **"]
+    assert len(footer) == 4
+
+
+def test_summary_off_a_campaign_has_the_noexp_footer() -> None:
+    """Off a campaign the one line keeps its place and the noexp lines form the footer."""
+    view = _summary({"oncp": False, "cantake": True}, noexp=True, auto_noexp=False)
+    assert view is not None
+    assert _line(view) == "@wYou can take a campaign at this level"
+    assert [line[0] for line in _footer_texts(view)] == [
+        "@R** NOEXP is on **",
+        "@wAuto noexp: @Roff ",
+    ]
+    assert _link_args(view) == [("#bp.aardwolf.noexp.set", ["auto", "true"])]
+
+
+def test_noexp_footer_lines_without_the_setting_is_empty() -> None:
+    """No auto setting known means no lines."""
+    from bastproxy.libs.webview import ViewBuilder
+
+    assert noexp_footer_lines(ViewBuilder(_to_spans), True, None) == []

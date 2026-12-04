@@ -19,6 +19,8 @@ from aardwolf._libs.eventu import own_event, own_events
 
 from ..libs import (
     ALL_LINES_ID,
+    API_NOEXP_AUTO,
+    API_NOEXP_STATE,
     API_QUESTMASTERS_GET,
     CHECK_HIDE_START,
     CMD,
@@ -31,6 +33,8 @@ from ..libs import (
     EVENT_DISCONNECT,
     EVENT_LEVEL_GAIN,
     EVENT_MOBK_KILL,
+    EVENT_NOEXP_AUTO_MODIFIED,
+    EVENT_NOEXP_CHANGED,
     EVENT_QUESTMASTERS_CHANGED,
     EVENTS,
     GROUP_CHECK,
@@ -161,7 +165,19 @@ class CpPlugin(BasePlugin):
         """The campaign view, the can-take line off a campaign, else None (empty text)."""
         builder = ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans"))
         level = aardu.actual_level_from_gmcp(self._gmcp_value)
-        return build_summary_view(builder, self.cp, self._now(), level)
+        noexp, auto_noexp = self._noexp_status()
+        return build_summary_view(
+            builder, self.cp, self._now(), level, noexp=noexp, auto_noexp=auto_noexp
+        )
+
+    def _noexp_status(self) -> tuple[bool | None, bool | None]:
+        """Return the noexp state and the auto setting, or (None, None) without the plugin."""
+        if not (
+            self.api("libs.api:api.exists")(API_NOEXP_STATE)
+            and self.api("libs.api:api.exists")(API_NOEXP_AUTO)
+        ):
+            return None, None
+        return self.api(API_NOEXP_STATE)(), bool(self.api(API_NOEXP_AUTO)())
 
     def _provider_changed(self, name: str) -> None:
         """Tell the web plugin a provider changed, when it was accepted."""
@@ -570,6 +586,12 @@ class CpPlugin(BasePlugin):
                 self.cp["cantake"] = True
                 self.cp.sync()
             self._provider_changed(PROVIDER_SUMMARY)
+
+    @RegisterToEvent(event_name=EVENT_NOEXP_CHANGED)
+    @RegisterToEvent(event_name=EVENT_NOEXP_AUTO_MODIFIED)
+    def _eventcb_noexp_changed(self) -> None:
+        """The noexp state or the auto setting changed: refresh the window."""
+        self._provider_changed(PROVIDER_SUMMARY)
 
     @RegisterToEvent(event_name=EVENT_DISCONNECT)
     def _eventcb_disconnect(self) -> None:

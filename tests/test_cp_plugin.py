@@ -133,6 +133,10 @@ class FakeApi:
         self.questmasters = ["Commander Barcett", "A QuestoR"]
         self.record: dict[str, Any] = {}
         self.active = False
+        # the APIs api.exists reports; the noexp plugin is absent until a test adds its APIs
+        self.exists: set[str] = set()
+        self.noexp: bool | None = None
+        self.auto_noexp = False
         self.omitted: list[str] = []
         self.shown: list[str] = []
         self.hidden: list[str] = []
@@ -167,6 +171,9 @@ class FakeApi:
             "plugins.core.web:web.provider.add": self._provider_add,
             "plugins.core.web:web.provider.changed.raise": self._provider_changed,
             "libs.api:character.is.active": lambda: self.active,
+            "libs.api:api.exists": lambda name: name in self.exists,
+            "plugins.aardwolf.noexp:state.get": lambda: self.noexp,
+            "plugins.aardwolf.noexp:auto.get": lambda: self.auto_noexp,
             "plugins.core.colors:colorcode.to.spans": self._to_spans,
         }
 
@@ -1612,3 +1619,52 @@ def test_campaign_footer_follows_the_cantake_lines(env: Env) -> None:
     footer = env.fake.providers["summary"][0]()["footer"]
     expected = "You will have to level before you can go on another campaign."
     assert footer[-1]["spans"][0]["text"].endswith(expected)
+
+
+NOEXP_APIS = {"plugins.aardwolf.noexp:state.get", "plugins.aardwolf.noexp:auto.get"}
+
+
+def _footer_lines(env: Env) -> list[list[dict[str, Any]]]:
+    """Return the spans of each footer line of the summary."""
+    return [line["spans"] for line in env.fake.providers["summary"][0]()["footer"]]
+
+
+def test_summary_has_no_noexp_lines_without_the_noexp_plugin(env: Env) -> None:
+    """With no noexp APIs the footer is the one time and level line."""
+    env.fake.noexp = True
+    env.take_cp(RAT)
+    assert len(_footer_lines(env)) == 1
+
+
+def test_summary_reads_noexp_through_the_apis(env: Env) -> None:
+    """With the noexp APIs the footer says noexp is on and links the auto setting."""
+    from bastproxy.libs.webview import validate_view
+
+    env.fake.exists = set(NOEXP_APIS)
+    env.fake.noexp = True
+    env.fake.auto_noexp = False
+    env.take_cp(RAT)
+    validate_view(env.fake.providers["summary"][0]())
+    lines = _footer_lines(env)
+    assert lines[-2][0]["text"].endswith("** NOEXP is on **")
+    link = next(span["link"] for span in lines[-1] if "link" in span)
+    assert link == {"command": "#bp.aardwolf.noexp.set", "args": ["auto", "true"]}
+
+
+def test_summary_with_only_one_noexp_api_has_no_noexp_lines(env: Env) -> None:
+    """Both APIs must exist for the window to show noexp."""
+    env.fake.exists = {"plugins.aardwolf.noexp:state.get"}
+    env.take_cp(RAT)
+    assert len(_footer_lines(env)) == 1
+
+
+def test_noexp_events_refresh_the_window(env: Env) -> None:
+    """A noexp state change or an auto setting change raises the summary change."""
+    registered = {reg["event_name"] for reg in env.plugin._eventcb_noexp_changed.event_registration}
+    assert registered == {
+        "ev_plugins.aardwolf.noexp_changed",
+        "ev_plugins.aardwolf.noexp_var_auto_modified",
+    }
+    env.fake.provider_changes.clear()
+    env.plugin._eventcb_noexp_changed()
+    assert changes(env) == SUMMARY_CHANGE
