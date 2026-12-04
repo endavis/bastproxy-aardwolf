@@ -48,8 +48,8 @@ which asks the MUD for the GMCP `char` module. Loading the plugin loads `connect
   `mobk_flee` and `mobk_retreat` clear the name and the damage. A damage line with no name set
   takes the enemy from the line. `mobk_gold` sets the name from the corpse when none is set.
 - **Damage.** `mobk_damage` and `mobk_damage2` parse the line with
-  `aardwolf._libs.aardu.parse_damage_line` and add it to `damage`, by damage type, as `hits`, `misses`
-  and `damage`. A critical hit has a leading `*`, which both triggers accept (before `Your`, and for
+  `aardwolf._libs.aardu.parse_damage_line` and add it to `damage`, by damage type, as `hits`, `misses`,
+  `damage`, `crits` and `critdamage`. A critical hit (a `*` on the line) adds its hits to `crits` and its damage to `critdamage`; a missed critical counts as a miss only. A critical hit has a leading `*`, which both triggers accept (before `Your`, and for
   the counted form before or after the `[n]`). A live fight gave `*Your stab ERADICATES a lazy pupil.
   [40]` next to `Your stab mars a lazy pupil. [26]`; both add to the `stab` damage. The first damage
   line sets `starttime`. Damage to an enemy other than the current

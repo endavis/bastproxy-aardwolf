@@ -9,7 +9,7 @@ EVENT_MOBK_KILL = "ev_plugins.aardwolf.mobk_kill"
 EMPTYLINE_ID = "t_plugins.core.triggers_emptyline"
 
 # the default of the linelength setting, and the name of that setting
-LINE_LENGTH = 72
+LINE_LENGTH = 102
 SETTING_LINE_LENGTH = "linelength"
 LABEL_WIDTH = 20
 
@@ -21,7 +21,7 @@ SETTINGS: dict[str, tuple[str, str]] = {
 
 _ROW = (
     "{stat}{label} {info}: {stat}{hits:^10} {damage:^10} ({percent:4.0%}) "
-    "{misses:^10} {average:^10}"
+    "{misses:^10} {crits:^10} {critdamage:^10} ({critpercent:4.0%}) {average:^10}"
 )
 
 
@@ -84,6 +84,9 @@ def _row(
     damage: object,
     pct: float,
     misses: object,
+    crits: object,
+    critdamage: object,
+    critpct: float,
     ave: object,
 ) -> str:
     """Return a row of the table."""
@@ -95,6 +98,9 @@ def _row(
         damage=damage,
         percent=pct,
         misses=misses,
+        crits=crits,
+        critdamage=critdamage,
+        critpercent=critpct,
         average=ave,
     )
 
@@ -122,16 +128,25 @@ def format_kill(
             "Damage",
             0,
             "Misses",
+            "Crits",
+            "Crit Dam",
+            0,
             "Average",
         ),
         divider,
     ]
     total_hits = 0
     total_misses = 0
+    total_crits = 0
+    total_critdamage = 0
     for damage_type in sorted(damage):
         entry = damage[damage_type]
         total_hits += entry["hits"]
         total_misses += entry["misses"]
+        crits = entry.get("crits", 0)
+        critdamage = entry.get("critdamage", 0)
+        total_crits += crits
+        total_critdamage += critdamage
         label = pad_label(damage_label(damage_type, entry), helpers.escape)
         lines.append(
             _row(
@@ -142,6 +157,9 @@ def format_kill(
                 entry["damage"],
                 percent(entry["damage"], total),
                 entry["misses"],
+                crits,
+                critdamage,
+                percent(critdamage, entry["damage"]),
                 average(entry["damage"], entry["hits"]),
             )
         )
@@ -155,6 +173,9 @@ def format_kill(
             total,
             1,
             total_misses,
+            total_crits,
+            total_critdamage,
+            percent(total_critdamage, total),
             average(total, total_hits or 1),
         )
     )
