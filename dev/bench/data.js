@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796391159131,
+  "lastUpdate": 1796404154255,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5015,6 +5015,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 6.301145107129771e-7",
             "extra": "mean: 4.860973390913713 usec\nrounds: 108027"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0679f5d8dfc45fdbe31b2087c26ae8ceee6180e8",
+          "message": "fix: keep scan highlights for a target whose room is not mapped yet (merges PR #278, addresses #277)\n\n_resolver guessed that a location no mapped room has was an area name when\nanother location of the same source matched an area. A room the mapper had\nnot received yet was then taken for an area, never equalled the current\narea, and its target was dropped. A location that is neither an area name\nnor a mapped room now resolves to None, which keeps the target matched by\nname. The docs no longer describe the guess.\n\nTests: an unmapped room next to an area-name location keeps its mob; a\nmapped room in another area still drops it. Four existing tests gain the\nmapper areas their other-area targets need; their assertions are unchanged.\n\nAddresses #277\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-04T17:08:38Z",
+          "tree_id": "6775eb1ed6287c5e8a3f0251bbe99c063556fd08",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/0679f5d8dfc45fdbe31b2087c26ae8ceee6180e8"
+        },
+        "date": 1796404153725,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3034192.011034601,
+            "unit": "iter/sec",
+            "range": "stddev: 4.096050376767745e-8",
+            "extra": "mean: 329.57703281903355 nsec\nrounds: 199243"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 163804.70131813202,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000009633236109023538",
+            "extra": "mean: 6.104830886739067 usec\nrounds: 179501"
           }
         ]
       }
