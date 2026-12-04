@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796405279159,
+  "lastUpdate": 1796406644330,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5091,6 +5091,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.882382808470995e-7",
             "extra": "mean: 3.7349216377755687 usec\nrounds: 142390"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "dac741ce54e0dacea96e0997adfd65a499ac2517",
+          "message": "feat: show the room name at the top of the minimap window (merges PR #282, addresses #281)\n\nThe minimap view now carries the current room's name, read from the cached\nGMCP room.info.name through the core gmcp.value.get API, as a header above\nthe centred map. A new room.info redraws the view so the name is never one\nroom behind. A missing name adds no header. The map centring is unchanged.\n\nAddresses #281\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-04T17:50:09Z",
+          "tree_id": "e121f8e0a64efe6ea76e1d00e89f41bf323e4f1e",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/dac741ce54e0dacea96e0997adfd65a499ac2517"
+        },
+        "date": 1796406643608,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2899715.7817177163,
+            "unit": "iter/sec",
+            "range": "stddev: 7.551919090360056e-8",
+            "extra": "mean: 344.86138479669404 nsec\nrounds: 192308"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 169952.16422195625,
+            "unit": "iter/sec",
+            "range": "stddev: 9.534143535187024e-7",
+            "extra": "mean: 5.884008624297408 usec\nrounds: 176710"
           }
         ]
       }
