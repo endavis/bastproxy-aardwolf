@@ -1629,33 +1629,62 @@ def _footer_lines(env: Env) -> list[list[dict[str, Any]]]:
     return [line["spans"] for line in env.fake.providers["summary"][0]()["footer"]]
 
 
-def test_summary_has_no_noexp_lines_without_the_noexp_plugin(env: Env) -> None:
-    """With no noexp APIs the footer is the one time and level line."""
+def _summary_view(env: Env) -> dict[str, Any]:
+    """Return the summary view the provider gives."""
+    view: dict[str, Any] = env.fake.providers["summary"][0]()
+    return view
+
+
+def test_summary_has_no_noexp_menu_without_the_noexp_plugin(env: Env) -> None:
+    """With no noexp APIs the window has no menu and no badge."""
     env.fake.noexp = True
     env.take_cp(RAT)
+    view = _summary_view(env)
     assert len(_footer_lines(env)) == 1
+    assert "menu" not in view
+    assert "badge" not in view
 
 
 def test_summary_reads_noexp_through_the_apis(env: Env) -> None:
-    """With the noexp APIs the footer says noexp is on and links the auto setting."""
+    """With the noexp APIs the menu and badge show noexp and the footer is unchanged."""
     from bastproxy.libs.webview import validate_view
 
     env.fake.exists = set(NOEXP_APIS)
     env.fake.noexp = True
     env.fake.auto_noexp = False
     env.take_cp(RAT)
-    validate_view(env.fake.providers["summary"][0]())
-    lines = _footer_lines(env)
-    assert lines[-2][0]["text"].endswith("** NOEXP is on **")
-    link = next(span["link"] for span in lines[-1] if "link" in span)
-    assert link == {"command": "#bp.aardwolf.noexp.set", "args": ["auto", "true"]}
+    view = _summary_view(env)
+    validate_view(view)
+    assert len(_footer_lines(env)) == 1
+    assert [span["text"] for span in view["badge"]] == ["@RNOEXP"]
+    assert view["menu"][0] == {
+        "label": "Auto noexp",
+        "command": "#bp.aardwolf.noexp.set",
+        "args": ["auto", "true"],
+        "checked": False,
+    }
+    assert view["menu"][1] == {"label": "Noexp is on", "checked": True}
+    assert "command" not in view["menu"][1]
 
 
-def test_summary_with_only_one_noexp_api_has_no_noexp_lines(env: Env) -> None:
+def test_summary_has_no_badge_while_noexp_is_off(env: Env) -> None:
+    """With noexp off the menu says so and there is no badge."""
+    env.fake.exists = set(NOEXP_APIS)
+    env.fake.noexp = False
+    env.take_cp(RAT)
+    view = _summary_view(env)
+    assert "badge" not in view
+    assert view["menu"][1] == {"label": "Noexp is off", "checked": False}
+
+
+def test_summary_with_only_one_noexp_api_has_no_noexp_menu(env: Env) -> None:
     """Both APIs must exist for the window to show noexp."""
     env.fake.exists = {"plugins.aardwolf.noexp:state.get"}
     env.take_cp(RAT)
+    view = _summary_view(env)
     assert len(_footer_lines(env)) == 1
+    assert "menu" not in view
+    assert "badge" not in view
 
 
 def test_noexp_events_refresh_the_window(env: Env) -> None:
