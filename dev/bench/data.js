@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796417510348,
+  "lastUpdate": 1796473753921,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5281,6 +5281,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 8.20229448702535e-7",
             "extra": "mean: 5.893160768280985 usec\nrounds: 178891"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8cb0b7423621be252dcca46ca7f43cb943770a79",
+          "message": "fix: do not report exit changes of a maze room as a map mismatch (merges PR #295, addresses #294)\n\nStore a room whose GMCP details contain \"maze\" with the ignoreexits flag, so\nthe core mapper neither compares nor holds its exits. Name, terrain and area\ndifferences are still reported.\n\nAddresses #294\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-05T12:28:40Z",
+          "tree_id": "75e4dd53047e2c4778f4b6a433aac1a50f24097d",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/8cb0b7423621be252dcca46ca7f43cb943770a79"
+        },
+        "date": 1796473753191,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2988186.05970672,
+            "unit": "iter/sec",
+            "range": "stddev: 7.136687989097566e-8",
+            "extra": "mean: 334.6511830318044 nsec\nrounds: 196117"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 164883.2542038818,
+            "unit": "iter/sec",
+            "range": "stddev: 9.666943600443247e-7",
+            "extra": "mean: 6.0648972803719525 usec\nrounds: 171204"
           }
         ]
       }
