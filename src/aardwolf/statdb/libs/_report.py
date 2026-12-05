@@ -14,13 +14,24 @@ and blanks instead of failing, and the finish and start times are compared to th
 (the old code compared them to the text ``'-1'``, which was always true).
 """
 
-import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 
 from aardwolf._libs.aardu import convert_level
+from aardwolf._libs.golinks import (
+    GO_COLUMN,
+    GO_TEXT,
+    GOTO_COMMAND,
+    GOTO_TEXT,
+    WALK_COMMAND,
+    WALK_TEXT,
+    GoLinks,
+    go_cell,
+    link_go_lines,
+)
+from aardwolf._libs.golinks import real_room as golinks_real_room
 
 from ._db import ReadDb
 from ._store import StatStore
@@ -1362,20 +1373,17 @@ MOBKILL_BRIEF_COLUMNS: list[dict[str, str]] = [
 ]
 MOBKILL_TITLE = "Recent mob kills"
 # the trailing column added when the mapper is loaded: the plain text of the two links
-MOBKILL_GO_COLUMN: dict[str, str] = {"name": "Go", "key": "go"}
-MOBKILL_GO_TEXT = "(w) (g)"
-MOBKILL_WALK_TEXT = "(w)"
-MOBKILL_GOTO_TEXT = "(g)"
-MOBKILL_WALK_COMMAND = "client.mapper.walkto"
-MOBKILL_GOTO_COMMAND = "client.mapper.goto"
-# a colour code (``@x123`` or ``@G``) in a raw table line
-_COLOR_CODE = re.compile(r"@(?:x\d{1,3}|.)")
+MOBKILL_GO_COLUMN: dict[str, str] = GO_COLUMN
+MOBKILL_GO_TEXT = GO_TEXT
+MOBKILL_WALK_TEXT = WALK_TEXT
+MOBKILL_GOTO_TEXT = GOTO_TEXT
+MOBKILL_WALK_COMMAND = WALK_COMMAND
+MOBKILL_GOTO_COMMAND = GOTO_COMMAND
 
 
 def real_room(item: dict[str, Any]) -> int:
     """Return the room number of a kill, or 0 when it has none (empty, 0 or -1)."""
-    room = int(item["room_id"])
-    return room if room > 0 else 0
+    return golinks_real_room(item["room_id"])
 
 
 def mobkill_data(items: Sequence[dict[str, Any]], fmt: Formatters) -> list[dict[str, str]]:
@@ -1400,31 +1408,15 @@ def mobkill_data(items: Sequence[dict[str, Any]], fmt: Formatters) -> list[dict[
             }
         )
         if fmt.mapper_loaded:
-            data[-1]["go"] = MOBKILL_GO_TEXT if real_room(item) else ""
+            data[-1]["go"] = go_cell(item["room_id"])
     return data
 
 
-def _go_link(line: str, room: int, fmt: Formatters) -> str | None:
-    """Return ``line`` with its last cell linked, or None when the last cell is not link text."""
-    for text in (MOBKILL_GO_TEXT, MOBKILL_WALK_TEXT, MOBKILL_GOTO_TEXT):
-        start = line.rfind(text)
-        if start < 0:
-            continue
-        end = start + len(text)
-        # only padding and the table's right edge may follow the last cell
-        if _COLOR_CODE.sub("", line[end:]).strip(" ") != "|":
-            continue
-        if fmt.output_link is None or fmt.link_line is None:
-            return None
-        walk = fmt.output_link(MOBKILL_WALK_TEXT, MOBKILL_WALK_COMMAND, [str(room)])
-        goto = fmt.output_link(MOBKILL_GOTO_TEXT, MOBKILL_GOTO_COMMAND, [str(room)])
-        links: dict[str, list[Any]] = {
-            MOBKILL_GO_TEXT: [walk, " ", goto],
-            MOBKILL_WALK_TEXT: [walk],
-            MOBKILL_GOTO_TEXT: [goto],
-        }
-        return fmt.link_line(line[:start], *links[text], line[end:])
-    return None
+def _go_links(fmt: Formatters | None) -> GoLinks | None:
+    """Return the link helpers of the formatters, or None when they lack them."""
+    if fmt is None or fmt.output_link is None or fmt.link_line is None:
+        return None
+    return GoLinks(fmt.output_link, fmt.link_line)
 
 
 def link_mobkill_lines(
@@ -1432,31 +1424,9 @@ def link_mobkill_lines(
 ) -> list[str]:
     """Make the walk and goto links of the table lines; ``rooms`` are those of the linked rows.
 
-    A row's ``go`` cell sits in the last column, so a line whose last cell is the link text is
-    one of that row's lines; the cell may be wrapped in two lines. The rows are matched with
-    those lines in order. If they do not match (the table was squeezed so a cell broke inside a
-    word) the lines are returned unchanged, with no links.
+    See ``aardwolf._libs.golinks.link_go_lines``.
     """
-    out: list[str] = []
-    index = 0
-    walked = False
-    for line in lines:
-        room = rooms[index] if index < len(rooms) else 0
-        linked = _go_link(line, room, fmt) if room and fmt else None
-        if linked is None:
-            out.append(line)
-            continue
-        out.append(linked)
-        if MOBKILL_GO_TEXT in line or (walked and MOBKILL_GOTO_TEXT in line):
-            walked = False
-            index += 1
-        elif MOBKILL_WALK_TEXT in line:
-            walked = True
-        else:
-            return lines
-    if index != len(rooms) or walked:
-        return lines
-    return out
+    return link_go_lines(lines, rooms, _go_links(fmt))
 
 
 def no_kills_of(name: str, exact: bool = False) -> str:

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from bastproxy.libs.logger import log_to
+from bastproxy.libs.outputlink import OutputLink, link_line
 from bastproxy.libs.records import (
     NetworkData,
     NetworkDataLine,
@@ -20,6 +21,7 @@ from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.commands import AddArgument, AddCommand, AddParser, CommandResult
 from bastproxy.plugins.core.events import RegisterToEvent
 
+from aardwolf._libs.golinks import GoLinks, go_table
 from aardwolf._libs.validate import int_validator
 
 from ..libs import (
@@ -1421,13 +1423,34 @@ class MapperPlugin(BasePlugin):
                 )
         return rows
 
+    def _go_links(self) -> GoLinks | None:
+        """Return the link helpers of the Go column, or None when the core mapper is not loaded."""
+        if not self.api("libs.plugins.loader:plugin.is.loaded")(MAPPER):
+            return None
+        return GoLinks(OutputLink, link_line)
+
     def _text_table(
-        self, title: str, columns: list[dict[str, str]], rows: Iterable[Sequence[str]]
+        self,
+        title: str,
+        columns: list[dict[str, str]],
+        rows: Iterable[Sequence[str]],
+        room_column: int | None = None,
     ) -> list[str]:
-        """Return a table of text lines formatted by the core ``table.format``."""
-        return list(
-            self.api("plugins.core.utils:table.format")(title, table_data(columns, rows), columns)
-        )
+        """Return a table of text lines formatted by the core ``table.format``.
+
+        With ``room_column``, the index of the cell holding a room number, and the core mapper
+        loaded, the table gets a trailing Go column with walk and goto links to that room.
+        """
+        row_list = list(rows)
+        data = table_data(columns, row_list)
+
+        def table(name: str, items: list[dict[str, str]], cols: list[dict[str, str]]) -> list[str]:
+            return list(self.api("plugins.core.utils:table.format")(name, items, cols))
+
+        if room_column is None:
+            return table(title, data, columns)
+        rooms = [row[room_column] for row in row_list]
+        return go_table(table, title, data, columns, rooms, self._go_links())
 
     def _search(self, kind: str) -> CommandResult:
         """List the rooms of an area that match a search, in room uid order."""
@@ -1440,7 +1463,7 @@ class MapperPlugin(BasePlugin):
         if not rows:
             return CommandResult(True, [f"No {kind} found in {where}"])
         title = f"Mapper {kind} in {where}: {len(rows)} rooms"
-        return CommandResult(True, self._text_table(title, PLACE_TEXT_COLUMNS, rows))
+        return CommandResult(True, self._text_table(title, PLACE_TEXT_COLUMNS, rows, 0))
 
     @AddCommand()
     @AddParser(description="list the shops and banks of an area")
@@ -1617,7 +1640,7 @@ class MapperPlugin(BasePlugin):
         if not rows:
             return CommandResult(True, [f"No custom exits found in {where}"])
         title = f"Mapper custom exits in {where}: {len(rows)}"
-        return CommandResult(True, self._text_table(title, CEXIT_TEXT_COLUMNS, rows))
+        return CommandResult(True, self._text_table(title, CEXIT_TEXT_COLUMNS, rows, 0))
 
     @AddCommand()
     @AddParser(description="delete a custom exit, or all of them, of the current room")
@@ -1849,7 +1872,7 @@ class MapperPlugin(BasePlugin):
         if not rows:
             return CommandResult(True, ["No portals found"])
         title = f"Mapper portals: {len(rows)}"
-        return CommandResult(True, self._text_table(title, PORTAL_TEXT_COLUMNS, rows))
+        return CommandResult(True, self._text_table(title, PORTAL_TEXT_COLUMNS, rows, 4))
 
     def _portal_rows(self, wanted: str) -> list[tuple[str, ...]]:
         """Return the (#, kind, area, name, to, command, level) rows of the portals whose room
