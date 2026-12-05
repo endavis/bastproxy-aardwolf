@@ -14,5 +14,5 @@ def test_url_is_https_repo_url() -> None:
     assert aardwolf.__url__ == REPO_URL
 
 
-def test_title_is_not_set() -> None:
-    assert not hasattr(aardwolf, "__title__")
+def test_title_is_aardwolf_plugins() -> None:
+    assert aardwolf.__title__ == "Aardwolf Plugins"
