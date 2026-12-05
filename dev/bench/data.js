@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796475226672,
+  "lastUpdate": 1796479778631,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5357,6 +5357,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.7383713770649997e-7",
             "extra": "mean: 3.8592462237294187 usec\nrounds: 137704"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "974f4fee959957afe7619227b806b3e883c2f13d",
+          "message": "feat: search statdb mobkills by name and link rooms to the mapper (merges PR #297, addresses #287, #288)\n\n* feat: search statdb mobkills by mob name\n\nAdd an optional name argument to #bp.aardwolf.statdb.mobkills. With a\nname, only kills whose mob name contains it are listed, ignoring case,\nnewest first, limited by -c. The match runs in SQL with a bound\nparameter and the %, _ and escape characters in the name escaped, so\nthey match literally. A search with no match prints \"No kills of\n<name>\", and the table title names the search.\n\nAddresses #287\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: add an exact-name search and mapper links to statdb mobkills\n\nmobkills <name> -e (--exact) matches the whole mob name, ignoring case,\nwith a bound parameter. Without -e the substring search is unchanged;\n-e without a name is ignored.\n\nWhen the mapper plugin is loaded, a trailing Go column shows (w) and (g)\nfor each kill with a real room number (not empty, 0 or -1). In a web\nclient they are links that run client.mapper.walkto and\nclient.mapper.goto with the room. Other clients see the same aligned\ntext. Without the mapper the table is unchanged.\n\nAddresses #287\nAddresses #288\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: keep the statdb report module free of bastproxy imports\n\nThe mobkill links imported bastproxy.libs.outputlink at the top of\nlibs/_report.py, which needs BASTPROXY_HOME at import time and broke the\ntest suite without it. The plugin now passes OutputLink and link_line in\nthrough Formatters, like the other core helpers.\n\nAddresses #287\nAddresses #288\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: show only name, level and room in statdb mobkills by default\n\nThe mobkills table now lists Name, Lvl, Room and, when the mapper is\nloaded, the (w) (g) links. -d (--details) shows every column as before.\n-d combines with a name, -e and -c.\n\nAddresses #287\nAddresses #288\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-05T14:09:06Z",
+          "tree_id": "ea6a3ace6a30f58cc961bd03dae78438388d71ef",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/974f4fee959957afe7619227b806b3e883c2f13d"
+        },
+        "date": 1796479778172,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3167934.3122498128,
+            "unit": "iter/sec",
+            "range": "stddev: 3.9778913984331393e-8",
+            "extra": "mean: 315.6631108584499 nsec\nrounds: 191242"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 163558.09336116427,
+            "unit": "iter/sec",
+            "range": "stddev: 9.52549499529917e-7",
+            "extra": "mean: 6.1140355665055885 usec\nrounds: 169148"
           }
         ]
       }
