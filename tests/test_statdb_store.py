@@ -356,3 +356,26 @@ def test_on_milestone_is_called_for_an_added_milestone(db: "Sqldb") -> None:
     assert store.add_milestone("") == -1
     store.save_level({"type": "pup", "level": 10, "totallevels": 10, "starttime": 5})
     assert added == ["start", "early"]
+
+
+def test_recent_mobkills_exact(store: "StatStore") -> None:
+    """Exact matches the whole mob name, ignoring ASCII case; wildcard characters are literal."""
+    store.save_whois(WHOIS)
+    for name in ("A Cat", "a cat lord", "the a cat", "a cat", "100% cat", "x_y", "xay"):
+        store.save_mobkill({"name": name})
+
+    def names(text: str, exact: bool = True) -> list[object]:
+        return [row["name"] for row in store.recent_mobkills(10, text, exact)]
+
+    assert names("a cat") == ["a cat", "A Cat"]
+    assert names("A CAT") == ["a cat", "A Cat"]
+    assert names("cat") == []
+    assert names("a cat", exact=False) == ["a cat", "the a cat", "a cat lord", "A Cat"]
+    assert names("%") == []
+    assert names("100%") == []
+    assert names("100% cat") == ["100% cat"]
+    assert names("x_y") == ["x_y"]
+    assert names("x%y") == []
+    assert names("a cat' OR '1'='1") == []
+    assert [row["name"] for row in store.recent_mobkills(1, "a cat", True)] == ["a cat"]
+    assert len(store.recent_mobkills(10, "", True)) == 7

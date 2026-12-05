@@ -368,6 +368,7 @@ class StatdbPlugin(BasePlugin):
             ),
             line_length=int(self.api("plugins.core.proxy:line.length.get")()),
             time_format=str(self._setting(SETTING_TIME_FORMAT)),
+            mapper_loaded=bool(self.api("libs.plugins.loader:plugin.is.loaded")(MAPPER)),
         )
 
     def _chart_limit(self, setting: str) -> int:
@@ -477,10 +478,17 @@ class StatdbPlugin(BasePlugin):
     @AddParser(
         description=(
             "list the most recent mob kills, newest first; with a name, only the kills whose "
-            "mob name contains it, ignoring case"
+            "mob name contains it, ignoring case; with -e the whole mob name must match"
         )
     )
     @AddArgument("name", help="part of the mob name to search for", default="", nargs="?")
+    @AddArgument(
+        "-e",
+        "--exact",
+        help="match the whole mob name instead of part of it (needs a name)",
+        action="store_true",
+        default=False,
+    )
     @AddArgument(
         "-c",
         "--count",
@@ -496,7 +504,10 @@ class StatdbPlugin(BasePlugin):
         if count is None:
             count = int(str(self._setting(SETTING_MOBKILL_COUNT)))
         name = str(self._args()["name"]).strip()
-        return CommandResult(True, mobkill_list(self.statdb, count, self._formatters(), name))
+        exact = bool(self._args()["exact"])
+        return CommandResult(
+            True, mobkill_list(self.statdb, count, self._formatters(), name, exact)
+        )
 
     # web pages
 

@@ -9,7 +9,7 @@ from statdb_old_db import build_old_database
 from statdb_support import TableRecorder, formatters, make_db
 
 if TYPE_CHECKING:
-    from aardwolf.statdb.libs import StatStore
+    from aardwolf.statdb.libs import Formatters, StatStore
 
 
 @pytest.fixture(autouse=True)
@@ -929,3 +929,161 @@ def test_field_names_cover_the_compared_fields() -> None:
     from aardwolf.statdb.libs import FIELD_NAMES, FIELDSTOCOMP
 
     assert set(FIELD_NAMES) == set(FIELDSTOCOMP)
+
+
+def test_mobkill_list_exact(full: "StatStore") -> None:
+    """Exact titles the table as exact, has its own no-match line, and needs a name."""
+    from aardwolf.statdb.libs import MOBKILL_TITLE, mobkill_list, no_kills_of
+
+    rec = TableRecorder()
+    fmt = formatters(table=rec)
+    title = f'{MOBKILL_TITLE} named "A BAT"'
+    assert mobkill_list(full, 10, fmt, "A BAT", True) == [title]
+    ((got, data, _columns),) = rec.calls
+    assert got == title
+    assert len(data) == 1
+    assert mobkill_list(full, 10, fmt, "bat", True) == [no_kills_of("bat", True)]
+    assert no_kills_of("bat", True) == "No kills named bat"
+    assert no_kills_of("bat") == "No kills of bat"
+    rec_none = TableRecorder()
+    assert mobkill_list(full, 10, formatters(table=rec_none), "", True) == [MOBKILL_TITLE]
+    assert len(_recorded(rec_none)) == 3
+
+
+class GoTable:
+    """A stand-in for table.format that pads the cells and caps the lines like the real one."""
+
+    def __init__(self, width: int = 0) -> None:
+        self.width = width  # the width of the last column; 0 is as wide as its cells
+
+    def __call__(
+        self, title: str, data: list[dict[str, str]], columns: list[dict[str, str]]
+    ) -> list[str]:
+        rows = [{c["key"]: c["name"] for c in columns}, *data]
+        widths = [max(len(row[c["key"]]) for row in rows) for c in columns]
+        if self.width:
+            widths[-1] = self.width
+        lines = [title]
+        for row in rows:
+            cells = [row[c["key"]].ljust(w) for c, w in zip(columns, widths, strict=True)]
+            if self.width and cells[-1].strip() == "(w) (g)" and self.width < 7:
+                blank = [" " * len(cell) for cell in cells[:-1]]
+                lines.append(
+                    "@G|@w " + " | ".join([*cells[:-1], "(w)".ljust(self.width)]) + " @G|@w"
+                )
+                lines.append("@G|@w " + " | ".join([*blank, "(g)".ljust(self.width)]) + " @G|@w")
+                continue
+            lines.append("@G|@w " + " | ".join(cells) + " @G|@w")
+        return lines
+
+
+def _go_store(tmp_path: Path, rooms: list[int]) -> "StatStore":
+    from aardwolf.statdb.libs import StatStore
+
+    db = make_db(tmp_path / "go")
+    store = StatStore(db)
+    for number, room in enumerate(rooms):
+        store.save_mobkill(
+            {"name": f"mob {number}", "totalxp": 1, "time": 100 + number, "room_id": room}
+        )
+    return store
+
+
+def _go_fmt(table: GoTable, mapper_loaded: bool = True) -> "Formatters":
+    """Formatters over a Go-aware table, with the mapper loaded or not."""
+    from aardwolf.statdb.libs import Formatters
+
+    return Formatters(
+        format_time=lambda seconds: f"{int(seconds)}s",
+        readable=lambda number: f"<{number}>",
+        table=table,
+        line_length=40,
+        mapper_loaded=mapper_loaded,
+    )
+
+
+def _visible(line: str) -> str:
+    import re
+
+    return re.sub(r"@(?:x\d{1,3}|.)", "", line)
+
+
+def _linked(lines: list[str]) -> list[tuple[str, str, list[str]]]:
+    """Every link of every line as (text, command, args)."""
+    from bastproxy.libs.outputlink import LinkedText
+
+    return [
+        (a.text, a.command, list(a.args or ()))
+        for line in lines
+        if isinstance(line, LinkedText)
+        for a in line.links
+    ]
+
+
+def test_mobkill_list_without_the_mapper_is_unchanged(tmp_path: Path) -> None:
+    from bastproxy.libs.outputlink import LinkedText
+
+    from aardwolf.statdb.libs import MOBKILL_COLUMNS, mobkill_list
+
+    store = _go_store(tmp_path, [5, 0])
+    rec = TableRecorder()
+    lines = mobkill_list(store, 10, formatters(table=rec))
+    assert rec.calls[0][2] == MOBKILL_COLUMNS
+    assert all("go" not in row for row in rec.calls[0][1])
+    assert not any(isinstance(line, LinkedText) for line in lines)
+    plain = mobkill_list(store, 10, _go_fmt(GoTable(), False))
+    assert not any("(w)" in line for line in plain)
+
+
+def test_mobkill_list_links_only_rows_with_a_real_room(tmp_path: Path) -> None:
+    from aardwolf.statdb.libs import mobkill_list
+
+    store = _go_store(tmp_path, [5, 0, -1, 42])
+    fmt = _go_fmt(GoTable())
+    lines = mobkill_list(store, 10, fmt)
+    # newest first: room 42, -1, 0, 5
+    assert _linked(lines) == [
+        ("(w)", "client.mapper.walkto", ["42"]),
+        ("(g)", "client.mapper.goto", ["42"]),
+        ("(w)", "client.mapper.walkto", ["5"]),
+        ("(g)", "client.mapper.goto", ["5"]),
+    ]
+    data_lines = lines[2:]
+    assert [("(w) (g)" in _visible(line)) for line in data_lines] == [True, False, False, True]
+    assert len({len(_visible(line)) for line in lines[1:]}) == 1
+    assert "Go" in lines[1]
+
+
+def test_mobkill_list_links_combine_with_a_name_search(tmp_path: Path) -> None:
+    from aardwolf.statdb.libs import mobkill_list
+
+    store = _go_store(tmp_path, [5, 7, 9])
+    fmt = _go_fmt(GoTable())
+    lines = mobkill_list(store, 10, fmt, "mob 1", True)
+    assert _linked(lines)[0] == ("(w)", "client.mapper.walkto", ["7"])
+    assert len(_linked(lines)) == 2
+    lines = mobkill_list(store, 10, fmt, "mob")
+    assert len(_linked(lines)) == 6
+
+
+def test_mobkill_list_links_a_wrapped_go_cell(tmp_path: Path) -> None:
+    from aardwolf.statdb.libs import mobkill_list
+
+    store = _go_store(tmp_path, [5, 0, 7])
+    fmt = _go_fmt(GoTable(width=3))
+    lines = mobkill_list(store, 10, fmt)
+    assert _linked(lines) == [
+        ("(w)", "client.mapper.walkto", ["7"]),
+        ("(g)", "client.mapper.goto", ["7"]),
+        ("(w)", "client.mapper.walkto", ["5"]),
+        ("(g)", "client.mapper.goto", ["5"]),
+    ]
+
+
+def test_mobkill_list_with_no_matching_cell_gives_plain_lines(tmp_path: Path) -> None:
+    """A table whose Go cells are not found is returned as it is, with no links."""
+    from aardwolf.statdb.libs import link_mobkill_lines
+
+    lines = ["title", "| a |", "| ( |"]
+    assert link_mobkill_lines(lines, [5]) == lines
+    assert _linked(link_mobkill_lines(lines, [5])) == []

@@ -14,10 +14,13 @@ and blanks instead of failing, and the finish and start times are compared to th
 (the old code compared them to the text ``'-1'``, which was always true).
 """
 
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
+
+from bastproxy.libs.outputlink import OutputLink, link_line
 
 from aardwolf._libs.aardu import convert_level
 
@@ -100,6 +103,8 @@ class Formatters:
             and the columns as ``{"name", "key"}`` dicts give the lines.
         line_length: The width of the divider lines.
         time_format: The ``strftime`` pattern of the dates a report shows.
+        mapper_loaded: Whether the core mapper plugin is loaded; the mob kill list then adds
+            walk and goto links after each real room.
     """
 
     format_time: Callable[[float], str]
@@ -107,6 +112,7 @@ class Formatters:
     table: Callable[[str, list[dict[str, str]], list[dict[str, str]]], list[str]]
     line_length: int = 80
     time_format: str = TIME_FORMAT
+    mapper_loaded: bool = False
 
 
 def format_float(item: float | None, addto: str = "") -> str | int:
@@ -1346,10 +1352,28 @@ MOBKILL_COLUMNS: list[dict[str, str]] = [
     {"name": "Flags", "key": "flags"},
 ]
 MOBKILL_TITLE = "Recent mob kills"
+# the trailing column added when the mapper is loaded: the plain text of the two links
+MOBKILL_GO_COLUMN: dict[str, str] = {"name": "Go", "key": "go"}
+MOBKILL_GO_TEXT = "(w) (g)"
+MOBKILL_WALK_TEXT = "(w)"
+MOBKILL_GOTO_TEXT = "(g)"
+MOBKILL_WALK_COMMAND = "client.mapper.walkto"
+MOBKILL_GOTO_COMMAND = "client.mapper.goto"
+# a colour code (``@x123`` or ``@G``) in a raw table line
+_COLOR_CODE = re.compile(r"@(?:x\d{1,3}|.)")
+
+
+def real_room(item: dict[str, Any]) -> int:
+    """Return the room number of a kill, or 0 when it has none (empty, 0 or -1)."""
+    room = int(item["room_id"])
+    return room if room > 0 else 0
 
 
 def mobkill_data(items: Sequence[dict[str, Any]], fmt: Formatters) -> list[dict[str, str]]:
-    """Return the mob kills as table rows; a name is cut to 18 characters."""
+    """Return the mob kills as table rows; a name is cut to 18 characters.
+
+    With the mapper loaded each row also has a ``go`` cell: the text of the links for a real room.
+    """
     data: list[dict[str, str]] = []
     for item in items:
         when = int(item["time"])
@@ -1366,20 +1390,87 @@ def mobkill_data(items: Sequence[dict[str, Any]], fmt: Formatters) -> list[dict[
                 "flags": _flags(item),
             }
         )
+        if fmt.mapper_loaded:
+            data[-1]["go"] = MOBKILL_GO_TEXT if real_room(item) else ""
     return data
 
 
-def no_kills_of(name: str) -> str:
+def _go_link(line: str, room: int) -> str | None:
+    """Return ``line`` with its last cell linked, or None when the last cell is not link text."""
+    for text in (MOBKILL_GO_TEXT, MOBKILL_WALK_TEXT, MOBKILL_GOTO_TEXT):
+        start = line.rfind(text)
+        if start < 0:
+            continue
+        end = start + len(text)
+        # only padding and the table's right edge may follow the last cell
+        if _COLOR_CODE.sub("", line[end:]).strip(" ") != "|":
+            continue
+        walk = OutputLink(MOBKILL_WALK_TEXT, MOBKILL_WALK_COMMAND, [str(room)])
+        goto = OutputLink(MOBKILL_GOTO_TEXT, MOBKILL_GOTO_COMMAND, [str(room)])
+        links: dict[str, list[str | OutputLink]] = {
+            MOBKILL_GO_TEXT: [walk, " ", goto],
+            MOBKILL_WALK_TEXT: [walk],
+            MOBKILL_GOTO_TEXT: [goto],
+        }
+        return link_line(line[:start], *links[text], line[end:])
+    return None
+
+
+def link_mobkill_lines(lines: list[str], rooms: Sequence[int]) -> list[str]:
+    """Make the walk and goto links of the table lines; ``rooms`` are those of the linked rows.
+
+    A row's ``go`` cell sits in the last column, so a line whose last cell is the link text is
+    one of that row's lines; the cell may be wrapped in two lines. The rows are matched with
+    those lines in order. If they do not match (the table was squeezed so a cell broke inside a
+    word) the lines are returned unchanged, with no links.
+    """
+    out: list[str] = []
+    index = 0
+    walked = False
+    for line in lines:
+        room = rooms[index] if index < len(rooms) else 0
+        linked = _go_link(line, room) if room else None
+        if linked is None:
+            out.append(line)
+            continue
+        out.append(linked)
+        if MOBKILL_GO_TEXT in line or (walked and MOBKILL_GOTO_TEXT in line):
+            walked = False
+            index += 1
+        elif MOBKILL_WALK_TEXT in line:
+            walked = True
+        else:
+            return lines
+    if index != len(rooms) or walked:
+        return lines
+    return out
+
+
+def no_kills_of(name: str, exact: bool = False) -> str:
     """The line for a name search that matched no kills."""
-    return f"No kills of {name}"
+    return f"No kills named {name}" if exact else f"No kills of {name}"
 
 
-def mobkill_list(store: StatStore, count: int, fmt: Formatters, name: str = "") -> list[str]:
-    """List the last ``count`` mob kills, newest first, only those matching ``name`` if given."""
+def mobkill_list(
+    store: StatStore, count: int, fmt: Formatters, name: str = "", exact: bool = False
+) -> list[str]:
+    """List the last ``count`` mob kills, newest first, only those matching ``name`` if given.
+
+    ``exact`` matches the whole mob name; without a ``name`` it is ignored.
+    """
     if count < 1:
         return ["The count must be at least 1"]
-    rows = store.recent_mobkills(count, name)
+    rows = store.recent_mobkills(count, name, exact)
     if not rows:
-        return [no_kills_of(name) if name else NO_KILLS]
-    title = f'{MOBKILL_TITLE} matching "{name}"' if name else MOBKILL_TITLE
-    return list(fmt.table(title, mobkill_data(rows, fmt), MOBKILL_COLUMNS))
+        return [no_kills_of(name, exact) if name else NO_KILLS]
+    if not name:
+        title = MOBKILL_TITLE
+    elif exact:
+        title = f'{MOBKILL_TITLE} named "{name}"'
+    else:
+        title = f'{MOBKILL_TITLE} matching "{name}"'
+    if not fmt.mapper_loaded:
+        return list(fmt.table(title, mobkill_data(rows, fmt), MOBKILL_COLUMNS))
+    columns = [*MOBKILL_COLUMNS, MOBKILL_GO_COLUMN]
+    lines = list(fmt.table(title, mobkill_data(rows, fmt), columns))
+    return link_mobkill_lines(lines, [real_room(item) for item in rows if real_room(item)])

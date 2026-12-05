@@ -247,15 +247,23 @@ class StatStore:
         self.add_to_stat("monsterskilled", 1)
         return self._insert("mobkills", info)
 
-    def recent_mobkills(self, count: int, name: str = "") -> list[dict[str, Any]]:
+    def recent_mobkills(
+        self, count: int, name: str = "", exact: bool = False
+    ) -> list[dict[str, Any]]:
         """Return the last ``count`` mob kills, newest first.
 
         With a ``name``, only the kills whose mob name contains it, ignoring ASCII case. The
         text is a literal: ``%``, ``_`` and ``\\`` match themselves, and it is only ever a bound
-        parameter.
+        parameter. With ``exact`` as well, the whole mob name must equal it, ignoring ASCII
+        case; ``exact`` without a ``name`` changes nothing.
         """
         if not name:
             return self.db.select("SELECT * FROM mobkills ORDER BY mk_id DESC LIMIT ?", (count,))
+        if exact:
+            return self.db.select(
+                "SELECT * FROM mobkills WHERE name = ? COLLATE NOCASE ORDER BY mk_id DESC LIMIT ?",
+                (name, count),
+            )
         escaped = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         return self.db.select(
             "SELECT * FROM mobkills WHERE name LIKE ? ESCAPE '\\' ORDER BY mk_id DESC LIMIT ?",

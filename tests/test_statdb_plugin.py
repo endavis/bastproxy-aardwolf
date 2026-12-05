@@ -57,6 +57,8 @@ class FakeApi:
         self.unlisted: set[str] = set()
         self.mapper_rooms: dict[str, dict[str, Any]] | None = None
         self.mapper_areas: dict[str, dict[str, Any]] = {}
+        # the answer of plugin.is.loaded for the mapper plugin
+        self.mapper_loaded = False
         # every table.format call: (title, the rows, the columns)
         self.tables: list[tuple[str, list[dict[str, str]], list[dict[str, str]]]] = []
 
@@ -82,6 +84,9 @@ class FakeApi:
             "plugins.core.web:web.provider.add": self._provider_add,
             "plugins.core.web:web.provider.changed.raise": self._provider_changed,
             "libs.api:api.exists": self._api_exists,
+            "libs.plugins.loader:plugin.is.loaded": lambda plugin_id: (
+                self.mapper_loaded and plugin_id == "plugins.client.mapper"
+            ),
             "plugins.client.mapper:room.get": lambda uid: (self.mapper_rooms or {}).get(uid),
             "plugins.client.mapper:area.get": lambda uid: self.mapper_areas.get(uid),
         }
@@ -557,7 +562,14 @@ def _run(env: Env, command: str, **args: object) -> list[str]:
     """Run a command and return its lines, checking it succeeded."""
     from bastproxy.plugins.core.commands import CommandResult
 
-    defaults = {"milestone1": "", "milestone2": "", "name": "", "count": 0, "number": 0}
+    defaults = {
+        "milestone1": "",
+        "milestone2": "",
+        "name": "",
+        "count": 0,
+        "number": 0,
+        "exact": False,
+    }
     env.fake.args = {**defaults, **args}
     result = getattr(env.plugin, f"_command_{command}")()
     assert isinstance(result, CommandResult)
@@ -645,11 +657,17 @@ def test_command_arguments_are_declared(env: Env) -> None:
 def test_mobkills_argument_is_declared(env: Env) -> None:
     """The count is an optional whole number; with none the mobkillcount setting applies."""
     data = env.plugin._command_mobkills.command_data
-    assert [item["args"] for item in data.arguments] == [("name",), ("-c", "--count")]
+    assert [item["args"] for item in data.arguments] == [
+        ("name",),
+        ("-e", "--exact"),
+        ("-c", "--count"),
+    ]
     assert data.arguments[0]["kwargs"]["nargs"] == "?"
     assert data.arguments[0]["kwargs"]["default"] == ""
-    assert data.arguments[1]["kwargs"]["type"] is int
-    assert data.arguments[1]["kwargs"]["default"] is None
+    assert data.arguments[1]["kwargs"]["action"] == "store_true"
+    assert data.arguments[1]["kwargs"]["default"] is False
+    assert data.arguments[2]["kwargs"]["type"] is int
+    assert data.arguments[2]["kwargs"]["default"] is None
     assert data.command["kwargs"]["group"] == "Stats"
 
 
@@ -664,6 +682,33 @@ def test_mobkills_name_filters_the_list(env: Env) -> None:
     assert len(env.fake.tables[-1][1]) == 3
     assert env.fake.tables[-1][0] == "Recent mob kills"
     assert _run(env, "mobkills", count=10, name="dragon") == ["No kills of dragon"]
+
+
+def test_mobkills_exact_flag_matches_the_whole_name(env: Env) -> None:
+    """The exact flag reaches the report; without a name it is ignored."""
+    for name in ("A Cat", "a cat lord", "a bat"):
+        env.store.save_mobkill({"name": name, "totalxp": 1, "time": 100})
+    _run(env, "mobkills", count=10, name="a cat", exact=True)
+    assert [row["name"] for row in env.fake.tables[-1][1]] == ["A Cat"]
+    assert env.fake.tables[-1][0] == 'Recent mob kills named "a cat"'
+    _run(env, "mobkills", count=10, name="a cat")
+    assert len(env.fake.tables[-1][1]) == 2
+    assert _run(env, "mobkills", count=10, name="cat", exact=True) == ["No kills named cat"]
+    _run(env, "mobkills", count=10, exact=True)
+    assert len(env.fake.tables[-1][1]) == 3
+    assert env.fake.tables[-1][0] == "Recent mob kills"
+
+
+def test_mobkills_links_follow_the_mapper_being_loaded(env: Env) -> None:
+    """The mapper plugin's presence adds the Go column; without it the columns are as before."""
+    env.store.save_mobkill({"name": "a rat", "totalxp": 1, "time": 100, "room_id": 5})
+    _run(env, "mobkills", count=10)
+    assert [column["key"] for column in env.fake.tables[-1][2]][-1] == "flags"
+    assert "go" not in env.fake.tables[-1][1][0]
+    env.fake.mapper_loaded = True
+    _run(env, "mobkills", count=10, name="rat")
+    assert [column["key"] for column in env.fake.tables[-1][2]][-1] == "go"
+    assert env.fake.tables[-1][1][0]["go"] == "(w) (g)"
 
 
 def test_mobkills_count_defaults_to_the_setting(env: Env) -> None:
