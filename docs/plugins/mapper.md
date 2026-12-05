@@ -131,7 +131,8 @@ core `plugins.client.mapper`, so loading it loads them too.
   (name, terrain, coordinates, details, area, exits). The core mapper holds a different area and
   changed exit targets until `#bp.client.mapper.accept <uid>`. A replaced area can still be dropped
   with `#bp.client.mapper.purge -a <old>`, and a room whose exits vary can be set with
-  `#bp.client.mapper.ignoreexits <uid>`.
+  `#bp.client.mapper.ignoreexits <uid>`. A room whose GMCP `details` contain `maze` is stored with the
+  `ignoreexits` flag at once, so a maze room's changing exits are neither held nor reported.
 - **Map markers and colours.** On initialize the plugin registers a room marker callback
   (`room.marker.register`) and the terrain colours (`terrain.color.register`) with the core mapper,
   and takes both back on uninitialize. The core area map draws the markers inside the room box and
