@@ -991,6 +991,8 @@ def _go_store(tmp_path: Path, rooms: list[int]) -> "StatStore":
 
 def _go_fmt(table: GoTable, mapper_loaded: bool = True) -> "Formatters":
     """Formatters over a Go-aware table, with the mapper loaded or not."""
+    from bastproxy.libs.outputlink import OutputLink, link_line
+
     from aardwolf.statdb.libs import Formatters
 
     return Formatters(
@@ -999,6 +1001,8 @@ def _go_fmt(table: GoTable, mapper_loaded: bool = True) -> "Formatters":
         table=table,
         line_length=40,
         mapper_loaded=mapper_loaded,
+        output_link=OutputLink,
+        link_line=link_line,
     )
 
 

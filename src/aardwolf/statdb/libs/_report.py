@@ -20,8 +20,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 
-from bastproxy.libs.outputlink import OutputLink, link_line
-
 from aardwolf._libs.aardu import convert_level
 
 from ._db import ReadDb
@@ -105,6 +103,9 @@ class Formatters:
         time_format: The ``strftime`` pattern of the dates a report shows.
         mapper_loaded: Whether the core mapper plugin is loaded; the mob kill list then adds
             walk and goto links after each real room.
+        output_link: Makes a link from its text, command and args,
+            ``bastproxy.libs.outputlink.OutputLink``; this module imports nothing from bastproxy.
+        link_line: Builds a line with links from its parts, ``bastproxy.libs.outputlink.link_line``.
     """
 
     format_time: Callable[[float], str]
@@ -113,6 +114,8 @@ class Formatters:
     line_length: int = 80
     time_format: str = TIME_FORMAT
     mapper_loaded: bool = False
+    output_link: Callable[[str, str, list[str]], Any] | None = None
+    link_line: Callable[..., str] | None = None
 
 
 def format_float(item: float | None, addto: str = "") -> str | int:
@@ -1395,7 +1398,7 @@ def mobkill_data(items: Sequence[dict[str, Any]], fmt: Formatters) -> list[dict[
     return data
 
 
-def _go_link(line: str, room: int) -> str | None:
+def _go_link(line: str, room: int, fmt: Formatters) -> str | None:
     """Return ``line`` with its last cell linked, or None when the last cell is not link text."""
     for text in (MOBKILL_GO_TEXT, MOBKILL_WALK_TEXT, MOBKILL_GOTO_TEXT):
         start = line.rfind(text)
@@ -1405,18 +1408,22 @@ def _go_link(line: str, room: int) -> str | None:
         # only padding and the table's right edge may follow the last cell
         if _COLOR_CODE.sub("", line[end:]).strip(" ") != "|":
             continue
-        walk = OutputLink(MOBKILL_WALK_TEXT, MOBKILL_WALK_COMMAND, [str(room)])
-        goto = OutputLink(MOBKILL_GOTO_TEXT, MOBKILL_GOTO_COMMAND, [str(room)])
-        links: dict[str, list[str | OutputLink]] = {
+        if fmt.output_link is None or fmt.link_line is None:
+            return None
+        walk = fmt.output_link(MOBKILL_WALK_TEXT, MOBKILL_WALK_COMMAND, [str(room)])
+        goto = fmt.output_link(MOBKILL_GOTO_TEXT, MOBKILL_GOTO_COMMAND, [str(room)])
+        links: dict[str, list[Any]] = {
             MOBKILL_GO_TEXT: [walk, " ", goto],
             MOBKILL_WALK_TEXT: [walk],
             MOBKILL_GOTO_TEXT: [goto],
         }
-        return link_line(line[:start], *links[text], line[end:])
+        return fmt.link_line(line[:start], *links[text], line[end:])
     return None
 
 
-def link_mobkill_lines(lines: list[str], rooms: Sequence[int]) -> list[str]:
+def link_mobkill_lines(
+    lines: list[str], rooms: Sequence[int], fmt: Formatters | None = None
+) -> list[str]:
     """Make the walk and goto links of the table lines; ``rooms`` are those of the linked rows.
 
     A row's ``go`` cell sits in the last column, so a line whose last cell is the link text is
@@ -1429,7 +1436,7 @@ def link_mobkill_lines(lines: list[str], rooms: Sequence[int]) -> list[str]:
     walked = False
     for line in lines:
         room = rooms[index] if index < len(rooms) else 0
-        linked = _go_link(line, room) if room else None
+        linked = _go_link(line, room, fmt) if room and fmt else None
         if linked is None:
             out.append(line)
             continue
@@ -1473,4 +1480,4 @@ def mobkill_list(
         return list(fmt.table(title, mobkill_data(rows, fmt), MOBKILL_COLUMNS))
     columns = [*MOBKILL_COLUMNS, MOBKILL_GO_COLUMN]
     lines = list(fmt.table(title, mobkill_data(rows, fmt), columns))
-    return link_mobkill_lines(lines, [real_room(item) for item in rows if real_room(item)])
+    return link_mobkill_lines(lines, [real_room(item) for item in rows if real_room(item)], fmt)

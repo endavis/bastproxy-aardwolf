@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from bastproxy.libs.logger import log_to
+from bastproxy.libs.outputlink import OutputLink, link_line
 from bastproxy.libs.records import NetworkData, NetworkDataLine, SendDataDirectlyToClient
 from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.commands import AddArgument, AddCommand, AddParser, CommandResult
@@ -369,6 +370,8 @@ class StatdbPlugin(BasePlugin):
             line_length=int(self.api("plugins.core.proxy:line.length.get")()),
             time_format=str(self._setting(SETTING_TIME_FORMAT)),
             mapper_loaded=bool(self.api("libs.plugins.loader:plugin.is.loaded")(MAPPER)),
+            output_link=OutputLink,
+            link_line=link_line,
         )
 
     def _chart_limit(self, setting: str) -> int:
