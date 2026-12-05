@@ -726,3 +726,24 @@ def test_open_command_and_door_direction() -> None:
     assert door_direction({"fromuid": "*", "dir": "e"}) is None
     assert door_direction({"fromuid": "1", "dir": "enter gate"}) is None
     assert door_direction(None) is None
+
+
+def test_room_from_gmcp_maze_gets_ignore_exits() -> None:
+    """A maze room is flagged so the core mapper ignores its exits."""
+    room = room_from_gmcp({"num": 9, "details": "bank,maze"}, "R", ["noportal"])
+    assert room["flags"] == ["noportal", "ignoreexits"]
+
+
+def test_room_from_gmcp_non_maze_has_no_ignore_exits() -> None:
+    """A room without maze in its details, or with none, gets no flag."""
+    assert room_from_gmcp({"num": 9, "details": "bank,mazelike"}, "R", [])["flags"] == []
+    assert room_from_gmcp({"num": 9}, "R", [])["flags"] == []
+
+
+def test_room_from_gmcp_maze_is_case_insensitive_and_comma_separated() -> None:
+    """Case and spaces around the comma do not matter; the flag is not doubled."""
+    assert room_from_gmcp({"num": 9, "details": "Shop, MAZE ,bank"}, "R", [])["flags"] == [
+        "ignoreexits"
+    ]
+    again = room_from_gmcp({"num": 9, "details": "maze"}, "R", ["ignoreexits"])
+    assert again["flags"] == ["ignoreexits"]

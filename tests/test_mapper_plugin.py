@@ -477,6 +477,14 @@ def test_stored_flags_survive(env: Env) -> None:
     assert env.fake.called(f"{MAPPER}:room.add")[0][0]["flags"] == ["noportal"]
 
 
+def test_maze_room_is_stored_with_ignoreexits(env: Env) -> None:
+    """A maze room is sent to the core mapper flagged, so it holds and reports no exit change."""
+    env.move({**ROOM_A, "details": "Maze"})
+    assert env.fake.called(f"{MAPPER}:room.add")[0][0]["flags"] == ["ignoreexits"]
+    env.move(ROOM_B)
+    assert env.fake.called(f"{MAPPER}:room.add")[1][0]["flags"] == []
+
+
 def test_nomap_room(env: Env) -> None:
     """A room with num -1 leads to no calls."""
     env.move({**ROOM_A, "num": -1})

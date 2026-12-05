@@ -69,6 +69,7 @@ FLAG_NOPORTAL = "noportal"
 FLAG_NORECALL = "norecall"
 # mirrors the core mapper's IGNORE_EXITS_FLAG, which a plugin cannot import
 FLAG_IGNORE_EXITS = "ignoreexits"
+MAZE_DETAIL = "maze"
 PLAIN_DIRECTIONS = ("n", "s", "e", "w", "u", "d")
 ANYWHERE = ("*", "**")
 UNKNOWN_UID = "-1"
@@ -236,6 +237,12 @@ def room_from_gmcp(info: Mapping[str, Any], name: str, flags: list[str]) -> dict
     exits = exits if isinstance(exits, dict) else {}
     # Only a continent (cont == 1) has real coordinates; other rooms share their area's.
     on_continent = coord.get("cont") == 1
+    room_flags = list(flags)
+    # A maze room's exits change by design, so the core mapper must not compare or hold them.
+    if FLAG_IGNORE_EXITS not in room_flags and detail_matches(
+        {"details": info.get("details")}, [MAZE_DETAIL]
+    ):
+        room_flags.append(FLAG_IGNORE_EXITS)
     return {
         "uid": room_uid(info),
         "name": name,
@@ -249,7 +256,7 @@ def room_from_gmcp(info: Mapping[str, Any], name: str, flags: list[str]) -> dict
             "coord_id": coord.get("id"),
             "cont": coord.get("cont"),
         },
-        "flags": list(flags),
+        "flags": room_flags,
         "exits": {str(direction): _exit_uid(value) for direction, value in exits.items()},
     }
 
