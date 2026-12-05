@@ -358,6 +358,7 @@ pytest_add_cli_args_test_selection = [
     "tests/test_move_plugin.py",
     "tests/test_noexp_libs.py",
     "tests/test_noexp_plugin.py",
+    "tests/test_package_metadata.py",
     "tests/test_promptfix_libs.py",
     "tests/test_promptfix_plugin.py",
     "tests/test_quest_libs.py",
