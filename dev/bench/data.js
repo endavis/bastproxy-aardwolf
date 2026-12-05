@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796473753921,
+  "lastUpdate": 1796475226672,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5319,6 +5319,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.666943600443247e-7",
             "extra": "mean: 6.0648972803719525 usec\nrounds: 171204"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9de0e2b7786c3920c39fec15787f0df73b5ab1c8",
+          "message": "feat: move the campaign window's noexp controls into its menu and show NOEXP in its title bar (merges PR #296, addresses #293)\n\nfeat: move the campaign window's noexp controls into its menu and title badge\n\nThe noexp lines leave the footer. With the noexp plugin loaded the window\nmenu gets a checked \"Auto noexp\" item that toggles the auto setting and a\ndisplay-only \"Noexp is on/off\" item, and a red NOEXP badge shows in the\ntitle bar while noexp is on. Without the plugin the view is unchanged.\n\nUpdates uv.lock so bastproxy is at 9c6a3980 (core view badge and\ndisplay-only menu items).\n\nAddresses #293\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-05T12:53:02Z",
+          "tree_id": "584dcd802519ae82e7e31d699c2018c37466fc72",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/9de0e2b7786c3920c39fec15787f0df73b5ab1c8"
+        },
+        "date": 1796475226017,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5043071.640513054,
+            "unit": "iter/sec",
+            "range": "stddev: 1.4041479583464976e-8",
+            "extra": "mean: 198.29184895304513 nsec\nrounds: 52116"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 259117.95776369006,
+            "unit": "iter/sec",
+            "range": "stddev: 4.7383713770649997e-7",
+            "extra": "mean: 3.8592462237294187 usec\nrounds: 137704"
           }
         ]
       }
