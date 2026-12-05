@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796506016308,
+  "lastUpdate": 1796506460948,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5471,6 +5471,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.805607412124533e-7",
             "extra": "mean: 4.668037327511973 usec\nrounds: 111446"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "76e35c8de9ca32bcfab71cc42be6cc9a507b5189",
+          "message": "chore: give the aardwolf package a URL for the About dialog (merges PR #301, addresses #298)\n\n* chore: give the aardwolf package a URL for the About dialog\n\nSet __url__ in the aardwolf package and export it, so the web client's\nAbout dialog links the repository as \"aardwolf home page\". __title__\nstays unset, so the row keeps its default title. A test checks the URL\nis an https link, and is added to the mutmut test selection.\n\nAddresses #298\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* chore: title the aardwolf package \"Aardwolf Plugins\" in the About dialog\n\nSet __title__ so the About row reads \"Aardwolf Plugins\" and its link\n\"Aardwolf Plugins home page\". The package metadata test now asserts the\ntitle.\n\nAddresses #298\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-05T21:33:45Z",
+          "tree_id": "853a1d20ab2ff33937f231c4cc20131e42a4c093",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/76e35c8de9ca32bcfab71cc42be6cc9a507b5189"
+        },
+        "date": 1796506459918,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3772194.8145480673,
+            "unit": "iter/sec",
+            "range": "stddev: 3.063869860467322e-8",
+            "extra": "mean: 265.097655121984 nsec\nrounds: 193912"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 213622.30391470264,
+            "unit": "iter/sec",
+            "range": "stddev: 6.689998523202738e-7",
+            "extra": "mean: 4.681159137761619 usec\nrounds: 111570"
           }
         ]
       }
