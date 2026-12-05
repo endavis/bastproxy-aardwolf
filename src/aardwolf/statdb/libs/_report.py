@@ -1369,11 +1369,17 @@ def mobkill_data(items: Sequence[dict[str, Any]], fmt: Formatters) -> list[dict[
     return data
 
 
-def mobkill_list(store: StatStore, count: int, fmt: Formatters) -> list[str]:
-    """List the last ``count`` mob kills, newest first."""
+def no_kills_of(name: str) -> str:
+    """The line for a name search that matched no kills."""
+    return f"No kills of {name}"
+
+
+def mobkill_list(store: StatStore, count: int, fmt: Formatters, name: str = "") -> list[str]:
+    """List the last ``count`` mob kills, newest first, only those matching ``name`` if given."""
     if count < 1:
         return ["The count must be at least 1"]
-    rows = store.recent_mobkills(count)
+    rows = store.recent_mobkills(count, name)
     if not rows:
-        return [NO_KILLS]
-    return list(fmt.table(MOBKILL_TITLE, mobkill_data(rows, fmt), MOBKILL_COLUMNS))
+        return [no_kills_of(name) if name else NO_KILLS]
+    title = f'{MOBKILL_TITLE} matching "{name}"' if name else MOBKILL_TITLE
+    return list(fmt.table(title, mobkill_data(rows, fmt), MOBKILL_COLUMNS))

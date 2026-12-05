@@ -468,6 +468,25 @@ def test_mobkill_list(full: "StatStore") -> None:
     assert len(_recorded(rec_one)) == 1
 
 
+def test_mobkill_list_by_name(full: "StatStore") -> None:
+    """A name titles the table with the search, finds no match with a message, and is optional."""
+    from aardwolf.statdb.libs import MOBKILL_TITLE, mobkill_list, no_kills_of
+
+    rec = TableRecorder()
+    fmt = formatters(table=rec)
+    title = f'{MOBKILL_TITLE} matching "BAT"'
+    assert mobkill_list(full, 10, fmt, "BAT") == [title]
+    ((got, data, _columns),) = rec.calls
+    assert got == title
+    assert len(data) == 1
+    assert "a bat" in data[0]["name"]
+    assert mobkill_list(full, 10, fmt, "zzz") == [no_kills_of("zzz")] == ["No kills of zzz"]
+    assert mobkill_list(full, 0, fmt, "zzz") == ["The count must be at least 1"]
+    rec_all = TableRecorder()
+    assert mobkill_list(full, 10, formatters(table=rec_all), "") == [MOBKILL_TITLE]
+    assert len(_recorded(rec_all)) == 3
+
+
 def test_mobkill_list_edges(empty: "StatStore") -> None:
     """No kills, a bad count, unknown values and several flags."""
     from aardwolf.statdb.libs import NO_KILLS, mobkill_list

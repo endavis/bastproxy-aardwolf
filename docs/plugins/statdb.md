@@ -123,7 +123,7 @@ The commands are `#bp.aardwolf.statdb.<command>`.
 | `cps [count] [-n number]` | Campaign totals and averages, the last `count` campaigns, or one campaign with its mobs. |
 | `gqs [count] [-n number]` | Global quest totals and averages, the last `count`, or one global quest with its mobs. |
 | `mobs [count]` | Mob kill totals and averages, and the last `count` kills. |
-| `mobkills [-c count]` | List the last `count` kills (default the `mobkillcount` setting, 10), newest first, with time (UTC), name, level, total XP, gold, room and special-kill flags (B, V, A, S, D, I). An empty table says "No kills recorded". |
+| `mobkills [name] [-c count]` | List the last `count` kills (default the `mobkillcount` setting, 10), newest first, with time (UTC), name, level, total XP, gold, room and special-kill flags (B, V, A, S, D, I). With a `name`, only the kills whose mob name contains it are listed: the match ignores ASCII case, `%`, `_` and `\` match themselves, and the table title names the search. An empty table says "No kills recorded"; a name that matches nothing says "No kills of <name>". |
 
 The row lists of `list`, `comp`, `quests`, `levels`, `cps`, `gqs`, `mobs` and `mobkills` print through the core
 `plugins.core.utils:table.format`: cells are left-aligned and the table takes the proxy's line length.

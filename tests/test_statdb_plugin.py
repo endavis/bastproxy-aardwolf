@@ -557,7 +557,8 @@ def _run(env: Env, command: str, **args: object) -> list[str]:
     """Run a command and return its lines, checking it succeeded."""
     from bastproxy.plugins.core.commands import CommandResult
 
-    env.fake.args = {"milestone1": "", "milestone2": "", "count": 0, "number": 0, **args}
+    defaults = {"milestone1": "", "milestone2": "", "name": "", "count": 0, "number": 0}
+    env.fake.args = {**defaults, **args}
     result = getattr(env.plugin, f"_command_{command}")()
     assert isinstance(result, CommandResult)
     assert result.success is True
@@ -644,10 +645,25 @@ def test_command_arguments_are_declared(env: Env) -> None:
 def test_mobkills_argument_is_declared(env: Env) -> None:
     """The count is an optional whole number; with none the mobkillcount setting applies."""
     data = env.plugin._command_mobkills.command_data
-    assert [item["args"] for item in data.arguments] == [("-c", "--count")]
-    assert data.arguments[0]["kwargs"]["type"] is int
-    assert data.arguments[0]["kwargs"]["default"] is None
+    assert [item["args"] for item in data.arguments] == [("name",), ("-c", "--count")]
+    assert data.arguments[0]["kwargs"]["nargs"] == "?"
+    assert data.arguments[0]["kwargs"]["default"] == ""
+    assert data.arguments[1]["kwargs"]["type"] is int
+    assert data.arguments[1]["kwargs"]["default"] is None
     assert data.command["kwargs"]["group"] == "Stats"
+
+
+def test_mobkills_name_filters_the_list(env: Env) -> None:
+    """A name lists only the kills matching it, ignoring case and outer spaces."""
+    for name in ("a Rat", "a bat", "a ratty cat"):
+        env.store.save_mobkill({"name": name, "totalxp": 1, "time": 100})
+    _run(env, "mobkills", count=10, name="  RAT ")
+    assert [row["name"] for row in env.fake.tables[-1][1]] == ["a ratty cat", "a Rat"]
+    assert env.fake.tables[-1][0] == 'Recent mob kills matching "RAT"'
+    _run(env, "mobkills", count=10)
+    assert len(env.fake.tables[-1][1]) == 3
+    assert env.fake.tables[-1][0] == "Recent mob kills"
+    assert _run(env, "mobkills", count=10, name="dragon") == ["No kills of dragon"]
 
 
 def test_mobkills_count_defaults_to_the_setting(env: Env) -> None:

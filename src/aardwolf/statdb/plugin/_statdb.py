@@ -474,7 +474,13 @@ class StatdbPlugin(BasePlugin):
         return CommandResult(True, mob_report(self.statdb, args["count"], self._formatters()))
 
     @AddCommand(group="Stats")
-    @AddParser(description="list the most recent mob kills, newest first")
+    @AddParser(
+        description=(
+            "list the most recent mob kills, newest first; with a name, only the kills whose "
+            "mob name contains it, ignoring case"
+        )
+    )
+    @AddArgument("name", help="part of the mob name to search for", default="", nargs="?")
     @AddArgument(
         "-c",
         "--count",
@@ -489,7 +495,8 @@ class StatdbPlugin(BasePlugin):
         count = self._args()["count"]
         if count is None:
             count = int(str(self._setting(SETTING_MOBKILL_COUNT)))
-        return CommandResult(True, mobkill_list(self.statdb, count, self._formatters()))
+        name = str(self._args()["name"]).strip()
+        return CommandResult(True, mobkill_list(self.statdb, count, self._formatters(), name))
 
     # web pages
 

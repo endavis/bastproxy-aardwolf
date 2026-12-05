@@ -207,6 +207,28 @@ def test_recent_mobkills(store: "StatStore") -> None:
     assert [row["name"] for row in store.recent_mobkills(2)] == ["a cat", "a bat"]
 
 
+def test_recent_mobkills_by_name(store: "StatStore") -> None:
+    """A name matches as a literal part of the mob name, any ASCII case, newest first."""
+    store.save_whois(WHOIS)
+    for name in ("a Rat", "a bat", "100% rat_x", "a ratxx", "it's \\ rat", "a rat"):
+        store.save_mobkill({"name": name})
+
+    def names(text: str, count: int = 10) -> list[object]:
+        return [row["name"] for row in store.recent_mobkills(count, text)]
+
+    assert names("RAT") == ["a rat", "it's \\ rat", "a ratxx", "100% rat_x", "a Rat"]
+    assert names("rat", 2) == ["a rat", "it's \\ rat"]
+    assert names("% rat") == ["100% rat_x"]
+    assert names("t_x") == ["100% rat_x"]
+    assert names("%") == ["100% rat_x"]
+    assert names("_") == ["100% rat_x"]
+    assert names("'s \\ ") == ["it's \\ rat"]
+    assert names("\\") == ["it's \\ rat"]
+    assert names("x'; DROP TABLE mobkills; --") == []
+    assert names("nothing") == []
+    assert len(store.recent_mobkills(10)) == 6
+
+
 def test_payload_is_not_changed(store: "StatStore") -> None:
     """No save method changes the dict it is given."""
     store.save_whois(WHOIS)
