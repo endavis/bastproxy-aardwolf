@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796484464656,
+  "lastUpdate": 1796506016308,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5433,6 +5433,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000013982126300097158",
             "extra": "mean: 6.0697148462645725 usec\nrounds: 170329"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "487c2a219ba160b8d5d456d18edcda895e1cb805",
+          "message": "chore: bump filelock to 4.3.3 to clear pip-audit findings (merges PR #303, addresses #302)\n\nThe locked filelock 4.2.4 has known vulnerabilities fixed in 4.3.0, so\ndoit audit failed on every branch. filelock is a dev-only transitive\ndependency (pre-commit/virtualenv, pip-audit); uv.lock is the only change.\n\nAddresses #302\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-05T21:26:17Z",
+          "tree_id": "ba17f187926ef6b7f31630a58ffe914e3cf6e2ce",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/487c2a219ba160b8d5d456d18edcda895e1cb805"
+        },
+        "date": 1796506015580,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3939255.1393809184,
+            "unit": "iter/sec",
+            "range": "stddev: 2.995851831446301e-8",
+            "extra": "mean: 253.8550981384661 nsec\nrounds: 190549"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 214222.79425794396,
+            "unit": "iter/sec",
+            "range": "stddev: 4.805607412124533e-7",
+            "extra": "mean: 4.668037327511973 usec\nrounds: 111446"
           }
         ]
       }
