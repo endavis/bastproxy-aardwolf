@@ -152,11 +152,13 @@ changes. The empty text is "No campaign", shown only while nothing is known yet.
   when `cantake` is true, else "You can take a campaign in: <time>" when a wait time is known, else
   "You may not take a campaign yet". `cantake` wins over a stale wait time.
 
-- Noexp lines. When the [noexp](noexp.md) plugin is loaded (both its APIs `state.get` and `auto.get`
-  exist; checked with `libs.api:api.exists`), the footer gains lines after the others, on a campaign
-  and off it: `** NOEXP is on **` only while noexp is on, and `Auto noexp: on` or `off` with a
-  `[turn off]` or `[turn on]` link that runs `#bp.aardwolf.noexp.set auto false` or `true`. Without
-  the noexp plugin the window is unchanged. The window refreshes on
+- Noexp menu and badge. When the [noexp](noexp.md) plugin is loaded (both its APIs `state.get` and
+  `auto.get` exist; checked with `libs.api:api.exists`), the window menu gains two items, on a
+  campaign and off it: `Auto noexp`, checked while the auto setting is on, which runs
+  `#bp.aardwolf.noexp.set auto false` or `true` to switch it, and a display-only `Noexp is on` or
+  `Noexp is off` (checked while noexp is on) that runs nothing. The title bar shows the badge
+  `NOEXP` only while noexp is on. The footer carries no noexp lines. Without the noexp plugin the
+  window has no menu items and no badge. The window refreshes on
   `ev_plugins.aardwolf.noexp_changed` and `ev_plugins.aardwolf.noexp_var_auto_modified`. The cp plugin
   never imports the noexp plugin.
 

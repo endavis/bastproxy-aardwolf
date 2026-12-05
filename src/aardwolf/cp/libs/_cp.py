@@ -1,7 +1,7 @@
 """Constants, regexes and state helpers of the cp plugin. No bastproxy imports."""
 
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple, Protocol
 
 from aardwolf._libs import aardu
@@ -528,6 +528,16 @@ class _ViewBuilder(Protocol):
         """A link a client runs on a click."""
         ...
 
+    def menu_item(
+        self,
+        label: str,
+        command: str | None = None,
+        args: str | list[str] | None = None,
+        checked: bool | None = None,
+    ) -> dict[str, Any]:
+        """A window menu item; without ``command`` it is display-only."""
+        ...
+
     def column(self, _id: str, _header: str, /) -> dict[str, Any]:
         """A table column."""
         ...
@@ -545,6 +555,8 @@ class _ViewBuilder(Protocol):
         *body: Mapping[str, Any],
         header: list[Mapping[str, Any]] | None = None,
         footer: list[Mapping[str, Any]] | None = None,
+        menu: Sequence[Mapping[str, Any]] | None = None,
+        badge: str | None = None,
     ) -> dict[str, Any]:
         """The root of a view."""
         ...
@@ -560,24 +572,29 @@ def _text(builder: _ViewBuilder, spans: list[dict[str, Any]]) -> dict[str, Any]:
     return {"type": "text", "lines": [{"spans": spans}]}
 
 
-def noexp_footer_lines(
+def noexp_view_options(
     builder: _ViewBuilder, noexp: bool | None, auto_noexp: bool | None
-) -> list[Mapping[str, Any]]:
-    """Return the footer lines about noexp, none when ``auto_noexp`` is None (no noexp plugin).
+) -> tuple[list[Mapping[str, Any]] | None, str | None]:
+    """Return the ``view`` menu and badge for noexp, both None when ``auto_noexp`` is None.
 
-    A line says noexp is on, only when it is. A line gives the auto setting and a link that runs
-    the setting command to switch it.
+    With the noexp plugin loaded the window menu gets "Auto noexp", a toggle that runs the setting
+    command to switch the auto setting, and a display-only "Noexp is on" or "Noexp is off" item.
+    The title bar badge is ``@RNOEXP`` only while noexp is on.
     """
     if auto_noexp is None:
-        return []
-    lines: list[Mapping[str, Any]] = []
-    if noexp is True:
-        lines.append({"spans": builder.spans("@R** NOEXP is on **")})
-    link = builder.link(NOEXP_SET_COMMAND, ["auto", "false" if auto_noexp else "true"])
-    spans = builder.spans(f"@wAuto noexp: {'@Gon' if auto_noexp else '@Roff'} ")
-    spans += builder.spans("@C[turn off]" if auto_noexp else "@C[turn on]", link=link)
-    lines.append({"spans": spans})
-    return lines
+        return None, None
+    items: list[Mapping[str, Any]] = [
+        builder.menu_item(
+            "Auto noexp",
+            NOEXP_SET_COMMAND,
+            ["auto", "false" if auto_noexp else "true"],
+            checked=auto_noexp,
+        ),
+        builder.menu_item(
+            "Noexp is on" if noexp is True else "Noexp is off", checked=noexp is True
+        ),
+    ]
+    return items, "@RNOEXP" if noexp is True else None
 
 
 def build_summary_view(
@@ -594,10 +611,10 @@ def build_summary_view(
     ``builder`` is a core ``ViewBuilder``, passed in so this module imports nothing. On a
     campaign the view has the mobs-left header, a table of the mobs (dead ones dimmed) and a
     footer with a countdown to the campaign's end and its level, plus a line saying whether another
-    campaign can be taken once ``cantake`` is known. Off a campaign it is one line:
+    campaign can be taken once ``cantake`` is known. Off a campaign it is one line, with no footer:
     ``cantake`` is checked before ``shtime``, because ``shtime`` is never cleared once set. MUD
-    text is escaped. With ``auto_noexp`` not None, ``noexp_footer_lines`` adds its lines after
-    the others; with None the view is as it was.
+    text is escaped. With ``auto_noexp`` not None, ``noexp_view_options`` adds the noexp menu items
+    and, while noexp is on, the title bar badge; with None the view is as it was.
     """
     if "oncp" not in state:
         return None
@@ -608,10 +625,8 @@ def build_summary_view(
             line = f"@wYou can take a campaign in: {_escape(state['shtime'])}"
         else:
             line = "@wYou may not take a campaign yet"
-        extra = noexp_footer_lines(builder, noexp, auto_noexp)
-        if extra:
-            return builder.view(_text(builder, builder.spans(line)), footer=extra)
-        return builder.view(_text(builder, builder.spans(line)))
+        menu, badge = noexp_view_options(builder, noexp, auto_noexp)
+        return builder.view(_text(builder, builder.spans(line)), menu=menu, badge=badge)
     mobs = list(state.get("mobsleft", []))
     header = {"spans": builder.spans(f"@YCampaign mobs left: @w{len(mobs)}")}
     rows = []
@@ -645,5 +660,5 @@ def build_summary_view(
     elif cantake is False:
         text = "@wYou will have to level before you can go on another campaign."
         footer_lines.append({"spans": builder.spans(text)})
-    footer_lines += noexp_footer_lines(builder, noexp, auto_noexp)
-    return builder.view(table, header=[header], footer=footer_lines)
+    menu, badge = noexp_view_options(builder, noexp, auto_noexp)
+    return builder.view(table, header=[header], footer=footer_lines, menu=menu, badge=badge)

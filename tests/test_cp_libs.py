@@ -28,7 +28,6 @@ from aardwolf.cp.libs import (
     new_campaign_regex,
     new_mob,
     new_state,
-    noexp_footer_lines,
     parse_time_left,
     remove_mob,
     reward_key,
@@ -683,68 +682,81 @@ def test_level_allows_campaign(
     assert level_allows_campaign(campaign_level, current_level) is expected
 
 
-def _link_args(view: dict[str, object] | None) -> list[object]:
-    """Return the link of each span in the footer, as (command, args)."""
+def _menu(view: dict[str, object] | None) -> list[dict[str, object]]:
+    """Return the menu items of a view, empty when it has none."""
     assert view is not None
-    return [
-        (span["link"]["command"], span["link"].get("args"))
-        for line in view["footer"]  # type: ignore[attr-defined]
-        for span in line["spans"]
-        if "link" in span
-    ]
+    return view.get("menu", [])  # type: ignore[return-value]
 
 
 def test_summary_without_the_auto_argument_is_unchanged() -> None:
-    """With auto_noexp None the view has no noexp lines, whatever noexp is."""
+    """With auto_noexp None the view has no noexp menu or badge, whatever noexp is."""
     plain = _summary(_on_cp())
     assert _summary(_on_cp(), noexp=True) == plain
     assert len(_footer_texts(plain)) == 1
+    assert "menu" not in plain  # type: ignore[operator]
+    assert "badge" not in plain  # type: ignore[operator]
     off: dict[str, object] = {"oncp": False, "cantake": True}
     assert _summary(off, noexp=True) == _summary(off)
 
 
-def test_summary_noexp_line_only_when_on() -> None:
-    """The NOEXP line shows when noexp is on, not when it is off or unknown."""
-    on = _footer_texts(_summary(_on_cp(), noexp=True, auto_noexp=False))
-    assert on[-2] == ["@R** NOEXP is on **"]
-    for value in (False, None):
-        footer = _footer_texts(_summary(_on_cp(), noexp=value, auto_noexp=False))
+def test_summary_footer_has_no_noexp_lines() -> None:
+    """The noexp state is in the menu and badge, never in the footer."""
+    for noexp in (True, False, None):
+        footer = _footer_texts(_summary(_on_cp(cantake=True), noexp=noexp, auto_noexp=True))
         assert len(footer) == 2
-        assert not any("NOEXP" in text for line in footer for text in line)
+        assert footer[1] == ["@wYou may take a campaign at this level."]
+        assert not any("oexp" in text or "NOEXP" in text for line in footer for text in line)
 
 
-def test_summary_auto_line_and_link() -> None:
-    """The auto line shows the setting and a link that runs the set command to switch it."""
-    off = _summary(_on_cp(), auto_noexp=False)
-    assert _footer_texts(off)[-1] == ["@wAuto noexp: @Roff ", "@C[turn on]"]
-    assert _link_args(off) == [("#bp.aardwolf.noexp.set", ["auto", "true"])]
-    on = _summary(_on_cp(), auto_noexp=True)
-    assert _footer_texts(on)[-1] == ["@wAuto noexp: @Gon ", "@C[turn off]"]
-    assert _link_args(on) == [("#bp.aardwolf.noexp.set", ["auto", "false"])]
+def test_summary_badge_only_while_noexp_is_on() -> None:
+    """The title bar badge is NOEXP when noexp is on, absent when it is off or unknown."""
+    on = _summary(_on_cp(), noexp=True, auto_noexp=False)
+    assert on is not None
+    assert [span["text"] for span in on["badge"]] == ["@RNOEXP"]  # type: ignore[attr-defined]
+    for value in (False, None):
+        view = _summary(_on_cp(), noexp=value, auto_noexp=False)
+        assert view is not None
+        assert "badge" not in view
 
 
-def test_summary_noexp_lines_come_after_the_cantake_line() -> None:
-    """The noexp lines are the last footer lines."""
-    footer = _footer_texts(_summary(_on_cp(cantake=True), noexp=True, auto_noexp=True))
-    assert footer[1] == ["@wYou may take a campaign at this level."]
-    assert footer[2] == ["@R** NOEXP is on **"]
-    assert len(footer) == 4
+def test_summary_auto_menu_item_toggles_the_setting() -> None:
+    """ "Auto noexp" is a checked item that runs the set command to switch the setting."""
+    off = _menu(_summary(_on_cp(), auto_noexp=False))[0]
+    assert off == {
+        "label": "Auto noexp",
+        "command": "#bp.aardwolf.noexp.set",
+        "args": ["auto", "true"],
+        "checked": False,
+    }
+    on = _menu(_summary(_on_cp(), auto_noexp=True))[0]
+    assert on == {
+        "label": "Auto noexp",
+        "command": "#bp.aardwolf.noexp.set",
+        "args": ["auto", "false"],
+        "checked": True,
+    }
 
 
-def test_summary_off_a_campaign_has_the_noexp_footer() -> None:
-    """Off a campaign the one line keeps its place and the noexp lines form the footer."""
+def test_summary_state_menu_item_is_display_only() -> None:
+    """The noexp state item has a checkmark while noexp is on and no command."""
+    on = _menu(_summary(_on_cp(), noexp=True, auto_noexp=False))
+    assert on[1] == {"label": "Noexp is on", "checked": True}
+    assert "command" not in on[1]
+    for value in (False, None):
+        item = _menu(_summary(_on_cp(), noexp=value, auto_noexp=False))[1]
+        assert item == {"label": "Noexp is off", "checked": False}
+        assert "command" not in item
+
+
+def test_summary_off_a_campaign_has_the_noexp_menu_and_badge() -> None:
+    """Off a campaign the one line has no footer; the menu and badge carry noexp."""
     view = _summary({"oncp": False, "cantake": True}, noexp=True, auto_noexp=False)
     assert view is not None
     assert _line(view) == "@wYou can take a campaign at this level"
-    assert [line[0] for line in _footer_texts(view)] == [
-        "@R** NOEXP is on **",
-        "@wAuto noexp: @Roff ",
-    ]
-    assert _link_args(view) == [("#bp.aardwolf.noexp.set", ["auto", "true"])]
-
-
-def test_noexp_footer_lines_without_the_setting_is_empty() -> None:
-    """No auto setting known means no lines."""
-    from bastproxy.libs.webview import ViewBuilder
-
-    assert noexp_footer_lines(ViewBuilder(_to_spans), True, None) == []
+    assert "footer" not in view
+    assert [item["label"] for item in _menu(view)] == ["Auto noexp", "Noexp is on"]
+    assert [span["text"] for span in view["badge"]] == ["@RNOEXP"]  # type: ignore[attr-defined]
+    quiet = _summary({"oncp": False, "cantake": True}, noexp=False, auto_noexp=True)
+    assert quiet is not None
+    assert "footer" not in quiet
+    assert "badge" not in quiet
