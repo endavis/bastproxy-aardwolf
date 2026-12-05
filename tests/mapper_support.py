@@ -94,12 +94,20 @@ class FakeMapper:
         self.eq = FakeEq()
         # every table.format call: (title, the rows, the columns)
         self.tables: list[tuple[str, list[dict[str, str]], list[dict[str, str]]]] = []
+        # plugins that plugin.is.loaded reports as loaded; empty means no Go column
+        self.loaded: set[str] = set()
+        # when set, table.format returns these lines for a table instead of just its title
+        self.render: (
+            Callable[[str, list[dict[str, str]], list[dict[str, str]]], list[str]] | None
+        ) = None
 
     def table_format(
         self, title: str, data: Iterable[dict[str, str]], columns: list[dict[str, str]]
     ) -> list[str]:
         """Record a table.format call and return the title as its only line."""
         self.tables.append((title, list(data), columns))
+        if self.render is not None:
+            return self.render(title, list(data), columns)
         return [title]
 
     def state(self) -> dict[str, Any]:
@@ -133,6 +141,7 @@ class FakeMapper:
             "plugins.core.colors:colorcode.escape": lambda text: text,
             "libs.net.protocols:gmcp.value.get": self.gmcp.get,
             "plugins.core.utils:table.format": self.table_format,
+            "libs.plugins.loader:plugin.is.loaded": lambda plugin_id: plugin_id in self.loaded,
         }
         table["libs.api:api.exists"] = lambda api: self.eq.present and api in self.eq.table()
         table.update(self.eq.table())

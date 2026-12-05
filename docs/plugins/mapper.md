@@ -352,6 +352,15 @@ known" when there is none. An area id is lowercased and matched exactly. The cor
 the table, like the core `find` command, in room uid order. Its title is, for example, `Mapper shops in
 aylor: 2 rooms`, and its columns are uid, name, area and found (the details that matched).
 
+**Go column.** When the core `plugins.client.mapper` plugin is loaded, `shops`, `train`, `quest`,
+`notes`, `cexits` and `portals` add a trailing **Go** column. A row with a real room shows `(w) (g)`;
+in the web client `(w)` runs `client.mapper.walkto <room>` and `(g)` runs `client.mapper.goto <room>`,
+and a telnet client sees the same aligned text. A row without a real room (empty, 0 or -1) has no
+links. The room is the one found for a search, the source room of a custom exit (where you use the
+exit, and where `cexitdel` works from), and the destination of a portal (`walkto` starts with portals
+enabled, so it reaches the destination through one). The code is shared with the statdb `mobkills`
+Go column in `src/aardwolf/_libs/golinks.py`. `lockexit` has no Go column.
+
 The detail searches match the comma separated details of a room, whether it was captured from GMCP or
 imported. An area with no stored rooms reports "area <x> has no mapped rooms"; an area with no match
 reports "No shops found in aylor".

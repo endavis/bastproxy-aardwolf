@@ -704,3 +704,103 @@ def test_item_portalpurge(mapped: Env) -> None:
     add_portals(mapped)
     assert mapped.run("portalpurge", confirm=True).success
     assert not [key for key in mapped.fake.exits if key[0] in ("*", "**")]
+
+
+# the Go column
+
+
+def _go_env(env: Env) -> Env:
+    """Make the core mapper count as loaded and render tables with padded cells."""
+    from golinks_support import GoTable
+
+    env.fake.loaded = {"plugins.client.mapper"}
+    env.fake.render = GoTable()
+    return env
+
+
+def _go_links(lines: list[str] | str) -> list[tuple[str, str, list[str]]]:
+    from golinks_support import linked
+
+    return linked([lines] if isinstance(lines, str) else lines)
+
+
+def _go_cells(env: Env) -> list[str]:
+    return [row.get("go", "<none>") for row in env.fake.tables[-1][1]]
+
+
+@pytest.mark.parametrize("kind", ["shops", "train", "quest", "notes"])
+def test_searches_get_a_go_column(env: Env, kind: str) -> None:
+    """Each search lists a Go column with links to the room found; unmapped rooms get none."""
+    _go_env(env)
+    details = {"details": "shop, trainer, questor"}
+    for uid in ("0", "7", "nomap", "12"):
+        env.fake.rooms[uid] = {**room(uid, "z"), "details": details}
+        env.fake.notes[uid] = "a note"
+    env.fake.current = "7"
+    result = env.search(kind)
+    assert result.success
+    assert [c["key"] for c in env.fake.tables[-1][2]] == ["uid", "name", "area", "found", "go"]
+    assert _go_cells(env) == ["", "", "(w) (g)", "(w) (g)"]
+    assert [row["uid"] for row in env.fake.tables[-1][1]] == ["0", "nomap", "7", "12"]
+
+
+def test_search_links_run_walkto_and_goto(env: Env) -> None:
+    _go_env(env)
+    env.fake.rooms["7"] = {**room("7", "z"), "details": {"details": "shop"}}
+    env.fake.rooms["0"] = {**room("0", "z"), "details": {"details": "shop"}}
+    env.fake.current = "7"
+    result = env.search("shops")
+    assert env.fake.tables[-1][2][-1] == {"name": "Go", "key": "go"}
+    assert _go_links(result.message) == [
+        ("(w)", "client.mapper.walkto", ["7"]),
+        ("(g)", "client.mapper.goto", ["7"]),
+    ]
+
+
+def test_search_without_the_core_mapper_has_no_go_column(env: Env, db: Path) -> None:
+    _imported(env, db)
+    assert env.fake.loaded == set()
+    env.search("shops")
+    assert [c["name"] for c in env.fake.tables[-1][2]] == ["uid", "name", "area", "found"]
+    assert all("go" not in row for row in env.fake.tables[-1][1])
+
+
+def test_cexits_link_the_source_room(mapped: Env) -> None:
+    """The Go links of a custom exit lead to the room it is used from."""
+    _go_env(mapped)
+    result = mapped.run("cexits", where="a")
+    assert result.success
+    assert [c["name"] for c in mapped.fake.tables[-1][2]][-1] == "Go"
+    sources = [row["uid"] for row in mapped.fake.tables[-1][1]]
+    assert _go_links(result.message)[0::2] == [
+        ("(w)", "client.mapper.walkto", [uid]) for uid in sources
+    ]
+    assert {row["to"] for row in mapped.fake.tables[-1][1]} != set(sources)
+
+
+def test_portals_link_the_destination(mapped: Env) -> None:
+    """The Go links of a portal lead to its destination room, with both walk and goto."""
+    _go_env(mapped)
+    add_portals(mapped)
+    result = mapped.run("portals", filter="")
+    assert [c["name"] for c in mapped.fake.tables[-1][2]][-1] == "Go"
+    assert _go_cells(mapped) == ["(w) (g)"] * 3
+    assert _go_links(result.message) == [
+        (text, command, [uid])
+        for uid in ("2", "3", "9")
+        for text, command in (("(w)", "client.mapper.walkto"), ("(g)", "client.mapper.goto"))
+    ]
+
+
+def test_portal_to_an_unexplored_room_has_no_links(mapped: Env) -> None:
+    _go_env(mapped)
+    mapped.fake.exit_add("*", "enter void", "-1")
+    result = mapped.run("portals", filter="")
+    assert _go_cells(mapped) == [""]
+    assert _go_links(result.message) == []
+
+
+def test_lockexit_has_no_go_column(mapped: Env) -> None:
+    _go_env(mapped)
+    assert mapped.run("lockexit").success
+    assert "go" not in {c["key"] for c in mapped.fake.tables[-1][2]}
