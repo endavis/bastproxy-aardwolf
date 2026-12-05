@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from bastproxy.libs.logger import log_to
+from bastproxy.libs.outputlink import OutputLink, link_line
 from bastproxy.libs.records import NetworkData, NetworkDataLine, SendDataDirectlyToClient
 from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.commands import AddArgument, AddCommand, AddParser, CommandResult
@@ -368,6 +369,9 @@ class StatdbPlugin(BasePlugin):
             ),
             line_length=int(self.api("plugins.core.proxy:line.length.get")()),
             time_format=str(self._setting(SETTING_TIME_FORMAT)),
+            mapper_loaded=bool(self.api("libs.plugins.loader:plugin.is.loaded")(MAPPER)),
+            output_link=OutputLink,
+            link_line=link_line,
         )
 
     def _chart_limit(self, setting: str) -> int:
@@ -474,7 +478,28 @@ class StatdbPlugin(BasePlugin):
         return CommandResult(True, mob_report(self.statdb, args["count"], self._formatters()))
 
     @AddCommand(group="Stats")
-    @AddParser(description="list the most recent mob kills, newest first")
+    @AddParser(
+        description=(
+            "list the most recent mob kills, newest first; with a name, only the kills whose "
+            "mob name contains it, ignoring case; with -e the whole mob name must match; "
+            "shows the name, level and room, with -d every column"
+        )
+    )
+    @AddArgument("name", help="part of the mob name to search for", default="", nargs="?")
+    @AddArgument(
+        "-e",
+        "--exact",
+        help="match the whole mob name instead of part of it (needs a name)",
+        action="store_true",
+        default=False,
+    )
+    @AddArgument(
+        "-d",
+        "--details",
+        help="show every column: time, experience, gold and flags too",
+        action="store_true",
+        default=False,
+    )
     @AddArgument(
         "-c",
         "--count",
@@ -489,7 +514,12 @@ class StatdbPlugin(BasePlugin):
         count = self._args()["count"]
         if count is None:
             count = int(str(self._setting(SETTING_MOBKILL_COUNT)))
-        return CommandResult(True, mobkill_list(self.statdb, count, self._formatters()))
+        name = str(self._args()["name"]).strip()
+        exact = bool(self._args()["exact"])
+        details = bool(self._args()["details"])
+        return CommandResult(
+            True, mobkill_list(self.statdb, count, self._formatters(), name, exact, details)
+        )
 
     # web pages
 
