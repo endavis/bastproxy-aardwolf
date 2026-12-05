@@ -2,4 +2,7 @@
 
 from ._version import __version__
 
-__all__ = ["__version__"]
+__title__ = "Aardwolf Plugins"
+__url__ = "https://github.com/endavis/bastproxy-aardwolf"
+
+__all__ = ["__title__", "__url__", "__version__"]
