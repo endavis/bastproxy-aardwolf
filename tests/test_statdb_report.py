@@ -446,7 +446,7 @@ def test_mobkill_list(full: "StatStore") -> None:
     from aardwolf.statdb.libs import MOBKILL_COLUMNS, MOBKILL_TITLE, mobkill_list
 
     rec = TableRecorder()
-    assert mobkill_list(full, 10, formatters(table=rec)) == [MOBKILL_TITLE]
+    assert mobkill_list(full, 10, formatters(table=rec), details=True) == [MOBKILL_TITLE]
     ((title, data, columns),) = rec.calls
     assert title == MOBKILL_TITLE
     assert columns == MOBKILL_COLUMNS
@@ -989,7 +989,7 @@ def _go_store(tmp_path: Path, rooms: list[int]) -> "StatStore":
     return store
 
 
-def _go_fmt(table: GoTable, mapper_loaded: bool = True) -> "Formatters":
+def _go_fmt(table: "GoTable | TableRecorder", mapper_loaded: bool = True) -> "Formatters":
     """Formatters over a Go-aware table, with the mapper loaded or not."""
     from bastproxy.libs.outputlink import OutputLink, link_line
 
@@ -1031,7 +1031,7 @@ def test_mobkill_list_without_the_mapper_is_unchanged(tmp_path: Path) -> None:
 
     store = _go_store(tmp_path, [5, 0])
     rec = TableRecorder()
-    lines = mobkill_list(store, 10, formatters(table=rec))
+    lines = mobkill_list(store, 10, formatters(table=rec), details=True)
     assert rec.calls[0][2] == MOBKILL_COLUMNS
     assert all("go" not in row for row in rec.calls[0][1])
     assert not any(isinstance(line, LinkedText) for line in lines)
@@ -1091,3 +1091,70 @@ def test_mobkill_list_with_no_matching_cell_gives_plain_lines(tmp_path: Path) ->
     lines = ["title", "| a |", "| ( |"]
     assert link_mobkill_lines(lines, [5]) == lines
     assert _linked(link_mobkill_lines(lines, [5])) == []
+
+
+def test_mobkill_list_default_columns_are_name_level_room(tmp_path: Path) -> None:
+    from aardwolf.statdb.libs import MOBKILL_COLUMNS, mobkill_list
+
+    store = _go_store(tmp_path, [5, 7])
+    rec = TableRecorder()
+    mobkill_list(store, 10, formatters(table=rec))
+    assert [c["name"] for c in rec.calls[0][2]] == ["Name", "Lvl", "Room"]
+    rec_all = TableRecorder()
+    mobkill_list(store, 10, formatters(table=rec_all), details=True)
+    assert rec_all.calls[0][2] == MOBKILL_COLUMNS
+    rec_go = TableRecorder()
+    mobkill_list(store, 10, _go_fmt(rec_go))
+    assert [c["name"] for c in rec_go.calls[0][2]] == ["Name", "Lvl", "Room", "Go"]
+    rec_go_all = TableRecorder()
+    mobkill_list(store, 10, _go_fmt(rec_go_all), details=True)
+    assert [c["name"] for c in rec_go_all.calls[0][2]][-2:] == ["Flags", "Go"]
+
+
+def test_mobkill_list_details_combine_with_name_and_exact(tmp_path: Path) -> None:
+    from aardwolf.statdb.libs import MOBKILL_TITLE, mobkill_list
+
+    store = _go_store(tmp_path, [5, 7, 9])
+    rec = TableRecorder()
+    assert mobkill_list(store, 10, formatters(table=rec), "mob 1", True, True) == [
+        f'{MOBKILL_TITLE} named "mob 1"'
+    ]
+    ((_title, data, columns),) = rec.calls
+    assert len(data) == 1
+    assert columns[0]["name"] == "Time"
+    rec_part = TableRecorder()
+    mobkill_list(store, 2, formatters(table=rec_part), "mob", details=True)
+    assert len(rec_part.calls[0][1]) == 2
+    assert rec_part.calls[0][2][0]["name"] == "Time"
+
+
+def test_mobkill_list_links_in_both_layouts(tmp_path: Path) -> None:
+    from aardwolf.statdb.libs import mobkill_list
+
+    store = _go_store(tmp_path, [5, 0, 42])
+    for details in (False, True):
+        for width in (0, 3):
+            lines = mobkill_list(store, 10, _go_fmt(GoTable(width=width)), details=details)
+            assert _linked(lines) == [
+                ("(w)", "client.mapper.walkto", ["42"]),
+                ("(g)", "client.mapper.goto", ["42"]),
+                ("(w)", "client.mapper.walkto", ["5"]),
+                ("(g)", "client.mapper.goto", ["5"]),
+            ]
+    brief = mobkill_list(store, 10, _go_fmt(GoTable()))
+    full = mobkill_list(store, 10, _go_fmt(GoTable()), details=True)
+    assert "Time" not in brief[1]
+    assert "Time" in full[1]
+    assert "TXP" not in brief[1]
+    assert "TXP" in full[1]
+
+
+def test_mobkill_list_text_is_aligned_in_both_layouts(tmp_path: Path) -> None:
+    from aardwolf.statdb.libs import mobkill_list
+
+    store = _go_store(tmp_path, [5, 0, 42])
+    for details in (False, True):
+        for mapper in (False, True):
+            lines = mobkill_list(store, 10, _go_fmt(GoTable(), mapper), details=details)
+            assert len({len(_visible(line)) for line in lines[1:]}) == 1
+            assert (" Go " in lines[1]) is mapper

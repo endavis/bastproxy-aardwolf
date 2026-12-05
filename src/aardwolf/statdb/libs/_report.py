@@ -1354,6 +1354,12 @@ MOBKILL_COLUMNS: list[dict[str, str]] = [
     {"name": "Room", "key": "room"},
     {"name": "Flags", "key": "flags"},
 ]
+# the default table of the mobkills command; ``-d`` shows MOBKILL_COLUMNS
+MOBKILL_BRIEF_COLUMNS: list[dict[str, str]] = [
+    {"name": "Name", "key": "name"},
+    {"name": "Lvl", "key": "lvl"},
+    {"name": "Room", "key": "room"},
+]
 MOBKILL_TITLE = "Recent mob kills"
 # the trailing column added when the mapper is loaded: the plain text of the two links
 MOBKILL_GO_COLUMN: dict[str, str] = {"name": "Go", "key": "go"}
@@ -1459,11 +1465,17 @@ def no_kills_of(name: str, exact: bool = False) -> str:
 
 
 def mobkill_list(
-    store: StatStore, count: int, fmt: Formatters, name: str = "", exact: bool = False
+    store: StatStore,
+    count: int,
+    fmt: Formatters,
+    name: str = "",
+    exact: bool = False,
+    details: bool = False,
 ) -> list[str]:
     """List the last ``count`` mob kills, newest first, only those matching ``name`` if given.
 
-    ``exact`` matches the whole mob name; without a ``name`` it is ignored.
+    ``exact`` matches the whole mob name; without a ``name`` it is ignored. Only the name, level
+    and room are shown unless ``details`` asks for every column.
     """
     if count < 1:
         return ["The count must be at least 1"]
@@ -1476,8 +1488,9 @@ def mobkill_list(
         title = f'{MOBKILL_TITLE} named "{name}"'
     else:
         title = f'{MOBKILL_TITLE} matching "{name}"'
+    base = MOBKILL_COLUMNS if details else MOBKILL_BRIEF_COLUMNS
     if not fmt.mapper_loaded:
-        return list(fmt.table(title, mobkill_data(rows, fmt), MOBKILL_COLUMNS))
-    columns = [*MOBKILL_COLUMNS, MOBKILL_GO_COLUMN]
+        return list(fmt.table(title, mobkill_data(rows, fmt), base))
+    columns = [*base, MOBKILL_GO_COLUMN]
     lines = list(fmt.table(title, mobkill_data(rows, fmt), columns))
     return link_mobkill_lines(lines, [real_room(item) for item in rows if real_room(item)], fmt)

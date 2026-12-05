@@ -481,7 +481,8 @@ class StatdbPlugin(BasePlugin):
     @AddParser(
         description=(
             "list the most recent mob kills, newest first; with a name, only the kills whose "
-            "mob name contains it, ignoring case; with -e the whole mob name must match"
+            "mob name contains it, ignoring case; with -e the whole mob name must match; "
+            "shows the name, level and room, with -d every column"
         )
     )
     @AddArgument("name", help="part of the mob name to search for", default="", nargs="?")
@@ -489,6 +490,13 @@ class StatdbPlugin(BasePlugin):
         "-e",
         "--exact",
         help="match the whole mob name instead of part of it (needs a name)",
+        action="store_true",
+        default=False,
+    )
+    @AddArgument(
+        "-d",
+        "--details",
+        help="show every column: time, experience, gold and flags too",
         action="store_true",
         default=False,
     )
@@ -508,8 +516,9 @@ class StatdbPlugin(BasePlugin):
             count = int(str(self._setting(SETTING_MOBKILL_COUNT)))
         name = str(self._args()["name"]).strip()
         exact = bool(self._args()["exact"])
+        details = bool(self._args()["details"])
         return CommandResult(
-            True, mobkill_list(self.statdb, count, self._formatters(), name, exact)
+            True, mobkill_list(self.statdb, count, self._formatters(), name, exact, details)
         )
 
     # web pages
