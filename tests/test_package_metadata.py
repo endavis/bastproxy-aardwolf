@@ -1,6 +1,12 @@
 """Tests for the aardwolf package metadata."""
 
+import importlib
+import importlib.metadata
+import sys
+from collections.abc import Iterator
 from urllib.parse import urlparse
+
+import pytest
 
 import aardwolf
 
@@ -16,3 +22,37 @@ def test_url_is_https_repo_url() -> None:
 
 def test_title_is_aardwolf_plugins() -> None:
     assert aardwolf.__title__ == "Aardwolf Plugins"
+
+
+@pytest.fixture
+def restore_aardwolf(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Reload the package with the real state after the test."""
+    yield
+    monkeypatch.undo()
+    importlib.reload(aardwolf)
+
+
+def test_version_is_a_string() -> None:
+    assert isinstance(aardwolf.__version__, str)
+    assert aardwolf.__version__
+
+
+def test_version_falls_back_to_metadata(
+    monkeypatch: pytest.MonkeyPatch, restore_aardwolf: None
+) -> None:
+    monkeypatch.setitem(sys.modules, "aardwolf._version", None)
+    monkeypatch.setattr(importlib.metadata, "version", lambda _name: "9.8.7")
+    importlib.reload(aardwolf)
+    assert aardwolf.__version__ == "9.8.7"
+
+
+def test_version_unknown_when_metadata_missing(
+    monkeypatch: pytest.MonkeyPatch, restore_aardwolf: None
+) -> None:
+    def _missing(name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setitem(sys.modules, "aardwolf._version", None)
+    monkeypatch.setattr(importlib.metadata, "version", _missing)
+    importlib.reload(aardwolf)
+    assert aardwolf.__version__ == "0+unknown"
