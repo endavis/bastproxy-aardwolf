@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796479778631,
+  "lastUpdate": 1796484464656,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5395,6 +5395,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.52549499529917e-7",
             "extra": "mean: 6.1140355665055885 usec\nrounds: 169148"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ddd363bfbdfe7c86e01ed85c3c4eb23ff5769070",
+          "message": "feat: add a Go column with walk and goto links to the mapper's room lists (merges PR #300, addresses #299)\n\nThe shops, train, quest, notes, cexits and portals lists now end with a\nGo column whose (w) and (g) links run client.mapper.walkto and\nclient.mapper.goto for the row's room. Searches link the room found,\ncexits the source room, and portals the destination (the walk reaches\nit through the portal). Rows without a real room get no links, and a\nTelnet client sees the same aligned text. The column is added only when\nthe core mapper is loaded.\n\nThe Go column code from the statdb mobkills table moves to\naardwolf/_libs/golinks.py, which imports nothing from bastproxy; the\nlink helpers are passed in.\n\nAddresses #299\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-05T15:27:07Z",
+          "tree_id": "3d2dfd9fac624d802b91935093dab344dbfca585",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/ddd363bfbdfe7c86e01ed85c3c4eb23ff5769070"
+        },
+        "date": 1796484463933,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3046565.5792517737,
+            "unit": "iter/sec",
+            "range": "stddev: 5.157384540512751e-8",
+            "extra": "mean: 328.23846196200924 nsec\nrounds: 197239"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 164752.38546262524,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000013982126300097158",
+            "extra": "mean: 6.0697148462645725 usec\nrounds: 170329"
           }
         ]
       }
