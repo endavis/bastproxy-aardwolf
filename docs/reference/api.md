@@ -137,7 +137,7 @@ info: LevelInfo = convert_level(500)
 Run mypy to verify type hints:
 
 ```bash
-doit type_check
+doit code_type_check
 ```
 
 ## Testing
@@ -146,10 +146,10 @@ All public APIs should have comprehensive tests:
 
 ```bash
 # Run all tests
-doit test
+doit code_test
 
 # Run with coverage
-doit coverage
+doit code_coverage
 ```
 
 ---
