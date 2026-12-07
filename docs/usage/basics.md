@@ -68,7 +68,7 @@ uv run --with-editable ../bastproxy bastproxy
 This runs whatever is checked out in `../bastproxy` and leaves `.venv` and `uv.lock` untouched, so
 there is nothing to bump or commit to pick up a core change.
 
-CI and `doit check` still use the pinned commit. When a plugin change needs a newer bastproxy API,
+CI and `doit code_check` still use the pinned commit. When a plugin change needs a newer bastproxy API,
 move the pin forward in that change's PR:
 
 ```bash
