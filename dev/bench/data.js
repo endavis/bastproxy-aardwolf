@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796511147675,
+  "lastUpdate": 1796658116174,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5547,6 +5547,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000001326452723944205",
             "extra": "mean: 4.992436547741229 usec\nrounds: 111446"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "effd03311347ec05a08af51fec76a35c6d9de61d",
+          "message": "chore: synchronize with pyproject-template cff4fcb (merges PR #309, addresses #308)\n\nSyncs the following template improvements (c414996 -> cff4fcb):\n- endavis/pyproject-template#1372 (rename doit tasks to <target>_<action>, ADR-9033;\n  old names such as `doit check`, `doit issue`, `doit pr` are removed)\n- endavis/pyproject-template#1353 (keep one issue listing mutants that survive the weekly mutation run)\n- endavis/pyproject-template#1359 (cover StructuredFileFormatter extra_fields)\n- endavis/pyproject-template#1360 (type-check shipped tests where tests/ is a package)\n- endavis/pyproject-template#1364 (distinct dependabot catch-all group names)\n- endavis/pyproject-template#1366 (dev dependency minor/patch bumps)\n- endavis/pyproject-template#1368, #1371 (Actions event policy doc and `doit repo_actions_policy`)\n- endavis/pyproject-template#1365 (setup-uv 10.4.2)\n- endavis/pyproject-template#1374 (doc fixes for nonexistent doit tasks)\n\nLocally customized files were 3-way merged; README.md and docs/usage/basics.md\nkeep their project content with the task renames applied. A stale `doit test` in\ndocs/development/ci-cd-testing.md, caught by the new test_doc_doit_commands.py,\nis renamed too. The sync point is recorded in .config/pyproject_template/settings.toml.\n\nAddresses #308\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sc4dWH9F3AdxMxnkn2\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-07T15:41:14Z",
+          "tree_id": "e756ddb8422584c0d7033d246f82828337708014",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/effd03311347ec05a08af51fec76a35c6d9de61d"
+        },
+        "date": 1796658115690,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2917662.6967361346,
+            "unit": "iter/sec",
+            "range": "stddev: 9.15970292661246e-8",
+            "extra": "mean: 342.7400984763103 nsec\nrounds: 194970"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 163408.02957096597,
+            "unit": "iter/sec",
+            "range": "stddev: 9.072600168066124e-7",
+            "extra": "mean: 6.119650317218426 usec\nrounds: 169751"
           }
         ]
       }
