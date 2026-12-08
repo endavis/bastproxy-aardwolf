@@ -31,6 +31,7 @@ VALUE_TARGET_ROOM = "target_room"
 VALUE_IN_TARGET_ROOM = "in_target_room"
 STATE_NONE = "none"
 STATE_ACTIVE = "active"
+STATE_KILLED = "killed"
 STATE_COMPLETED = "completed"
 
 # the values are event suffixes; the plugin builds the full names from its plugin id
@@ -410,12 +411,13 @@ def build_between_view(builder: _ViewBuilder, between: Mapping[str, Any]) -> dic
 def quest_state_name(current: Mapping[str, Any]) -> str:
     """Return the published quest state of a ``quest_current`` result.
 
-    ``active`` while the quest runs and ``completed`` once the comp message arrived (it stays
-    until the next start). A failed or timed out quest, a quest that ended with an unknown
-    outcome and no quest at all are ``none``.
+    ``active`` while the quest runs, ``killed`` from the kill of the target (the ``killed``
+    action, or a status message that says the target is dead) until the quest ends, and
+    ``completed`` once the comp message arrived (it stays until the next start). A failed or
+    timed out quest, a quest that ended with an unknown outcome and no quest at all are ``none``.
     """
     if current.get("active"):
-        return STATE_ACTIVE
+        return STATE_KILLED if current.get("killed") else STATE_ACTIVE
     if current.get("complete"):
         return STATE_COMPLETED
     return STATE_NONE
@@ -443,7 +445,7 @@ def quest_values(
     """Return the values to publish, keyed by suffix.
 
     ``target_room`` is left out when it is None, so it is removed once the target is unknown.
-    A quest that is neither active nor completed (none, failed, timed out, unknown outcome)
+    A quest that is none of active, killed or completed (none, failed, timed out, unknown outcome)
     publishes no ``target_room`` and a False ``in_target_room``; a completed quest keeps both,
     so an action can wait for ``state=completed`` in the old target room.
     """

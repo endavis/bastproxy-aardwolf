@@ -912,12 +912,86 @@ def test_comp_publishes_completed_and_keeps_the_target(env: Env) -> None:
     }
 
 
-def test_killed_stays_active(env: Env) -> None:
-    """A killed target is still an active quest."""
+def test_active_to_killed_to_completed(env: Env) -> None:
+    """The kill moves the state to killed, the comp message to completed."""
+    mapped(env)
+    env.send(START)
+    assert env.fake.state[f"{NS}state"] == "active"
+    env.send({"action": "killed"})
+    assert env.fake.state[f"{NS}state"] == "killed"
+    assert env.fake.state[f"{NS}target_room"] == "10"
+    env.send(COMP)
+    assert env.fake.state[f"{NS}state"] == "completed"
+
+
+@pytest.mark.parametrize("action", ["fail", "timeout"])
+def test_killed_then_fail_or_timeout_is_none(env: Env, action: str) -> None:
+    """A quest that fails or times out after the kill is none and drops the target."""
     mapped(env)
     env.send(START)
     env.send({"action": "killed"})
+    env.send({"action": action})
+    assert env.fake.state == {f"{NS}state": "none", f"{NS}in_target_room": False}
+
+
+def test_status_after_a_kill_stays_killed(env: Env) -> None:
+    """Repeated status messages of the same quest keep killed, with or without the kill flag."""
+    mapped(env)
+    env.send(START)
+    env.send({"action": "killed"})
+    env.send({"action": "status", "targ": "a rat", "timer": 20})
+    assert env.fake.state[f"{NS}state"] == "killed"
+    env.send({"action": "status", "targ": "a rat", "target": "killed", "time": 15})
+    assert env.fake.state[f"{NS}state"] == "killed"
+    env.send({"action": "status", "timer": 10})
+    assert env.fake.state[f"{NS}state"] == "killed"
+
+
+def test_a_start_after_a_kill_is_active(env: Env) -> None:
+    """A start begins a new quest, so a killed state does not carry over."""
+    mapped(env)
+    env.send(START)
+    env.send({"action": "killed"})
+    env.send({**START, "targ": "a bat"})
     assert env.fake.state[f"{NS}state"] == "active"
+
+
+def test_a_killed_quest_keeps_the_target_room(env: Env) -> None:
+    """Killed counts like active for the target room and in_target_room."""
+    mapped(env)
+    env.fake.current = "10"
+    env.send(START)
+    env.send({"action": "killed"})
+    assert env.fake.state[f"{NS}target_room"] == "10"
+    assert env.fake.state[f"{NS}in_target_room"] is True
+
+
+def test_the_documented_action_conditions_hold_together(env: Env) -> None:
+    """state=killed and is_questor=true both hold only after the kill, in a questor room."""
+    from aardwolf._libs.stateu import own_values
+    from aardwolf.mapper.libs import room_values
+
+    mapped(env)
+
+    def holds(room: dict[str, Any]) -> bool:
+        published = {
+            **env.fake.state,
+            **own_values("plugins.aardwolf.mapper", room_values(room)),
+        }
+        return (
+            published.get("aardwolf.quest.state") == "killed"
+            and published.get("aardwolf.mapper.room.is_questor") is True
+        )
+
+    plain = {"uid": "10", "details": {"details": "shop"}, "flags": []}
+    questor = {"uid": "12", "details": {"details": "questor"}, "flags": []}
+    env.send(START)
+    assert not holds(questor)
+    env.send({"action": "killed"})
+    assert not holds(plain)
+    assert holds(questor)
+    env.send(COMP)
+    assert not holds(questor)
 
 
 @pytest.mark.parametrize("action", ["fail", "timeout"])

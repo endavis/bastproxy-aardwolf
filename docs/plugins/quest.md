@@ -132,15 +132,27 @@ disconnects, because the quest is saved and survives a reconnect.
 
 | Name | Value |
 | :--- | :--- |
-| `aardwolf.quest.state` | `none`, `active` or `completed` |
+| `aardwolf.quest.state` | `none`, `active`, `killed` or `completed` |
 | `aardwolf.quest.target_room` | The uid of the room of the target; published only when it is known |
 | `aardwolf.quest.in_target_room` | `true` when the character is in the room of the target, else `false` |
 
-`state` is `active` from the start message, also after the target is killed, until the quest ends.
-It becomes `completed` when the MUD sends the `comp` message, which comes only after you typed
-`quest complete` at the questor, and stays `completed` until the next quest starts. A quest that
-failed or timed out, one that ended with an unknown outcome (see above) and no quest at all are
-`none`.
+The GMCP `comm.quest` messages move `state` between its values:
+
+```text
+none --start / status (a new quest)--> active
+active --killed (or status: target killed)--> killed
+killed --comp--> completed
+active or killed --fail, timeout--> none
+active or killed --status: ready, no quest keys--> none (outcome unknown)
+completed --start--> active
+```
+
+`active` runs from the start message until the target is killed. `killed` runs from the `killed`
+action (or a `status` message that reports the target as dead) until the quest ends, and a later
+`status` message of the same quest keeps it `killed`. It becomes `completed` when the MUD sends the
+`comp` message, which comes only after you typed `quest complete` at the questor, and stays
+`completed` until the next quest starts. A quest that failed or timed out, one that ended with an
+unknown outcome (see above) and no quest at all are `none`; a new `start` always begins `active`.
 
 The target room is looked up in the core mapper: the plugin strips the colours of the target's
 area and room name, finds the areas with that name and the rooms of exactly that name in them.
@@ -149,18 +161,17 @@ no mapper is loaded, `target_room` is not published (and removed when it was) an
 `in_target_room` compares names instead: it is `true` when the current room has the target's room
 name and lies in an area with the target's area name. The lookup runs after each quest message,
 when the plugin loads, and on each arrival while a quest is active and the target is unresolved.
-`in_target_room` is `false` when there is no active or completed quest, no mapper or no known
+`in_target_room` is `false` when there is no active, killed or completed quest, no mapper or no known
 current room. The plugin reaches the mapper only through its APIs.
 
-Each value is set only when it changes. This action sends `quest complete` when the quest is
-completed and you are back in the room of the old target:
+Each value is set only when it changes. This action sends `quest complete` once the target is
+killed and you stand in a questor's room:
 
 ```
-#bp.client.actions.add questdone --when "state:aardwolf.quest.state=completed" --when "state:aardwolf.quest.in_target_room=true" -s mud "quest complete"
+#bp.client.actions.add questdone --when "state:aardwolf.quest.state=killed" --when "state:aardwolf.mapper.room.is_questor=true" -s mud "quest complete"
 ```
 
-Because `completed` follows the `comp` message, this action fires only once the quest is already
-complete and you are in the old target room.
+The `aardwolf.mapper.room.is_questor` value comes from the [mapper plugin](mapper.md).
 
 ## From the old plugin
 

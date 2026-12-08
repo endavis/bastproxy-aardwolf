@@ -622,15 +622,20 @@ def test_between_view_available_is_black_on_red(
 
 
 def test_quest_state_name() -> None:
-    """Active, completed and every other outcome map to the published names."""
+    """Active, killed, completed and every other outcome map to the published names."""
     from aardwolf.quest.libs import quest_state_name
 
     start = {"mobname": "a rat", "finishtime": -1, "killedtime": -1, "failed": 0}
     assert quest_state_name(quest_current({}, 10.0)) == "none"
     assert quest_state_name(quest_current(start, 10.0)) == "active"
+    assert quest_state_name(quest_current({**start, "killedtime": 4.0}, 10.0)) == "killed"
     assert quest_state_name(quest_current({**start, "finishtime": 5.0}, 10.0)) == "completed"
     failed = {**start, "finishtime": 5.0, "failed": 1}
     assert quest_state_name(quest_current(failed, 10.0)) == "none"
+    killed_failed = {**failed, "killedtime": 4.0}
+    assert quest_state_name(quest_current(killed_failed, 10.0)) == "none"
+    killed_done = {**start, "killedtime": 4.0, "finishtime": 5.0}
+    assert quest_state_name(quest_current(killed_done, 10.0)) == "completed"
     unknown = {**start, "finishtime": 5.0, "outcome_unknown": 1}
     assert quest_state_name(quest_current(unknown, 10.0)) == "none"
 
