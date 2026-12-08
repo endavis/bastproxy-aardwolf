@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796729601255,
+  "lastUpdate": 1796731945902,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5623,6 +5623,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 7.85113807680118e-7",
             "extra": "mean: 5.147979079096476 usec\nrounds: 104680"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "5557ac12c4de463481e24f64e4caa033caf13def",
+          "message": "feat: add a portal command that uses a portal item by name, with a port alias (merges PR #313, addresses #311)\n\nMove the mapper's take, wear, enter and restore steps for a portal item\ninto the eq plugin as the portal.use and portal.restore APIs, backed by\na pure PortalSwap class in the eq libs. The mapper calls them through\nthe API and keeps its own restore points, so a walk behaves as before.\n\nAdd #bp.aardwolf.eq.portal <keywords|serial>: it finds a carried item of\ntype portal by whole words of its name, uses it, and restores the gear\nwhen the next GMCP room.info with a new room arrives, or after 5 seconds.\nAdd a built-in port alias through the aliases plugin when it is loaded;\na user's own port alias is never replaced.\n\nAddresses #311\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-08T12:11:54Z",
+          "tree_id": "e8b55f0fcf4f3f4ac0074f349c37716279e56331",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/5557ac12c4de463481e24f64e4caa033caf13def"
+        },
+        "date": 1796731945393,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2991908.5501661515,
+            "unit": "iter/sec",
+            "range": "stddev: 4.9672592558806826e-8",
+            "extra": "mean: 334.23481474541273 nsec\nrounds: 190913"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 156394.8394508371,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000019837222605326885",
+            "extra": "mean: 6.394072870379786 usec\nrounds: 171263"
           }
         ]
       }
