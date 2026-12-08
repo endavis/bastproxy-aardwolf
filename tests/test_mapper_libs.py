@@ -8,8 +8,10 @@ import pytest
 from aardwolf.mapper.libs import (
     CEXIT_TEXT_COLUMNS,
     DOOR_CLOSED_REGEX,
+    DOOR_KEY,
     DOOR_LOCKED_KEY_REGEX,
     DOOR_LOCKED_OTHER_REGEX,
+    DOOR_TEXT_COLUMNS,
     DOOR_WARDS_REGEX,
     EXIT_TEXT_COLUMNS,
     EXITS_REGEX,
@@ -29,8 +31,10 @@ from aardwolf.mapper.libs import (
     closed_directions,
     detail_matches,
     door_direction,
+    door_flags,
     is_cexit,
     is_recall_command,
+    keep_door_flags,
     mismatch_lines,
     movement_chunks,
     movement_plan,
@@ -47,6 +51,7 @@ from aardwolf.mapper.libs import (
     room_link,
     room_markers,
     room_uid,
+    route_step,
     serial_arg,
     split_command,
     steps_to_commands,
@@ -54,6 +59,7 @@ from aardwolf.mapper.libs import (
     table_view,
     to_int,
     total_wait,
+    with_door,
 )
 
 ROOM: dict[str, Any] = {
@@ -790,3 +796,70 @@ def test_room_values_without_details_or_flags() -> None:
     values = room_values({"uid": "7", "details": None, "flags": None})
     assert values["room.uid"] == "7"
     assert not any(v for k, v in values.items() if k != "room.uid")
+
+
+def test_door_flags_reads_door_and_warded() -> None:
+    """A warded exit is a door too; anything that is not a dict has neither flag."""
+    assert door_flags(None) == (False, False)
+    assert door_flags("door") == (False, False)
+    assert door_flags({"level": 5}) == (False, False)
+    assert door_flags({"door": True}) == (True, False)
+    assert door_flags({"door": True, "warded": True}) == (True, True)
+    assert door_flags({"warded": True}) == (True, True)
+    assert door_flags({"door": 1}) == (False, False)
+
+
+def test_with_door_merges_into_a_copy() -> None:
+    """The flags are added next to other keys; nothing changes when there is nothing new."""
+    assert with_door(None) == {"door": True}
+    assert with_door(None, warded=True) == {"door": True, "warded": True}
+    old = {"level": 40, "serial": 7}
+    assert with_door(old) == {"level": 40, "serial": 7, "door": True}
+    assert old == {"level": 40, "serial": 7}
+    assert with_door({"door": True}) is None
+    assert with_door({"door": True, "warded": True}, warded=True) is None
+    assert with_door({"door": True, "warded": True}) is None
+    assert with_door({"door": True}, warded=True) == {"door": True, "warded": True}
+    assert with_door("odd") is None
+    assert with_door(["odd"], warded=True) is None
+
+
+def test_keep_door_flags_carries_the_old_flags_over() -> None:
+    """A new requirement keeps the door keys the old one had, and only those."""
+    assert keep_door_flags(None, None) is None
+    assert keep_door_flags({"level": 40}, None) == {"level": 40}
+    assert keep_door_flags(None, {"level": 5}) is None
+    assert keep_door_flags(None, {"level": 5, "door": True}) == {"door": True}
+    assert keep_door_flags({"level": 40}, {"door": True, "warded": True}) == {
+        "level": 40,
+        "door": True,
+        "warded": True,
+    }
+    assert keep_door_flags({"level": 40}, "odd") == {"level": 40}
+
+
+def test_route_step_finds_the_openable_step_of_a_room() -> None:
+    """The first step leaving the room by a plain direction; none for a custom exit."""
+    route = [
+        {"fromuid": "1", "dir": "enter gate"},
+        {"fromuid": "2", "dir": "e"},
+        {"fromuid": "3", "dir": "n"},
+    ]
+    assert route_step(route, "2") == {"fromuid": "2", "dir": "e"}
+    assert route_step(route, "1") is None
+    assert route_step(route, "9") is None
+    assert route_step([], "2") is None
+
+
+def test_door_keys_do_not_change_who_may_use_an_exit() -> None:
+    """requirement_allowed looks only at level and tier."""
+    exit_dict = {"fromuid": "1", "dir": "e"}
+    assert requirement_allowed({"door": True, "warded": True}, exit_dict, 1, 0)
+    assert requirement_allowed({"level": 40, "door": True}, exit_dict, 50, 0)
+    assert not requirement_allowed({"level": 40, "door": True}, exit_dict, 10, 0)
+
+
+def test_door_text_columns_and_key() -> None:
+    """The doors table has the exit, where it leads and whether it is warded."""
+    assert [c["name"] for c in DOOR_TEXT_COLUMNS] == ["exit", "to", "warded"]
+    assert DOOR_KEY == "door"

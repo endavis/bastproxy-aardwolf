@@ -161,7 +161,7 @@ class FakeApi:
             f"{MAPPER}:room.get": lambda uid: self.rooms.get(uid),
             f"{MAPPER}:room.current.set": self._set_current,
             f"{MAPPER}:room.current.get": lambda: self.current,
-            f"{MAPPER}:exit.add": lambda *args: True,
+            f"{MAPPER}:exit.add": self._exit_add,
             f"{MAPPER}:exit.remove": lambda *args: True,
             "libs.asynch:task.add": lambda coro, name: self.tasks.append(coro),
             "plugins.core.commands:command.current.args.get": lambda: self.args,
@@ -221,6 +221,24 @@ class FakeApi:
             ),
         }
         return record if name in table else table[name]
+
+    def _exit_add(
+        self, fromuid: str, dir: str, touid: str, cost: int, requirement: object = None
+    ) -> bool:
+        """Store the exit when the room's exits are given in self.exits; else do nothing."""
+        if fromuid in self.exits:
+            kept = [e for e in self.exits[fromuid] if e["dir"] != dir]
+            self.exits[fromuid] = [
+                *kept,
+                {
+                    "fromuid": fromuid,
+                    "dir": dir,
+                    "touid": touid,
+                    "cost": cost,
+                    "requirement": requirement,
+                },
+            ]
+        return True
 
     def _register_extra_exit(self, owner: str, factory: Callable[..., Any]) -> None:
         self.extra[owner] = factory
@@ -387,7 +405,7 @@ def test_after_load_adds_commands_under_client_mapper(env: Env) -> None:
     assert all(func.__self__ is env.plugin for _, func in hosted)  # type: ignore[attr-defined]
     names = {func.__name__ for _, func in hosted}
     assert names == own_command_names()
-    assert len(names) == 18
+    assert len(names) == 19
     assert not names & {"_command_help", "_command_save", "_command_reset", "_command_set"}
 
 
@@ -1683,3 +1701,230 @@ def test_a_room_without_a_uid_publishes_nothing(env: Env) -> None:
     """A nomap room leaves the published values as they were."""
     env.move({**ROOM_A, "num": -1})
     assert env.fake.state == {}
+
+
+# door memory (#316)
+
+
+def door_exits(env: Env, uid: str, *specs: tuple[str, str, object]) -> None:
+    """Give a room stored exits: (direction, touid, requirement), each with cost 3."""
+    env.fake.exits[uid] = [
+        {"fromuid": uid, "dir": d, "touid": to, "cost": 3, "requirement": req}
+        for d, to, req in specs
+    ]
+
+
+def stored(env: Env, uid: str, direction: str) -> dict[str, Any]:
+    """Return a stored exit of the fake."""
+    return next(e for e in env.fake.exits[uid] if e["dir"] == direction)
+
+
+def test_arrival_learns_the_closed_exit_of_the_exits_line(env: Env) -> None:
+    """The closed direction is flagged, with touid and cost kept; the open one is left alone."""
+    door_exits(env, "1234", ("n", "1235", None), ("s", "1236", None))
+    exits_line(env, "(north) south")
+    env.move(ROOM_A)
+    assert exits_added(env) == [("1234", "n", "1235", 3, {"door": True})]
+    assert stored(env, "1234", "s")["requirement"] is None
+
+
+def test_arrival_merges_the_flag_into_a_level_requirement(env: Env) -> None:
+    """A level lock stays when the door flag is added."""
+    door_exits(env, "1234", ("n", "1235", {"level": 40}))
+    exits_line(env, "(north)")
+    env.move(ROOM_A)
+    assert exits_added(env) == [("1234", "n", "1235", 3, {"level": 40, "door": True})]
+
+
+def test_arrival_writes_nothing_when_the_flag_is_known(env: Env) -> None:
+    """A door already flagged is not written again."""
+    door_exits(env, "1234", ("n", "1235", {"door": True}))
+    exits_line(env, "(north)")
+    env.move(ROOM_A)
+    assert exits_added(env) == []
+
+
+def test_arrival_skips_a_requirement_that_is_not_a_dict(env: Env) -> None:
+    """An odd requirement is not overwritten."""
+    door_exits(env, "1234", ("n", "1235", "odd"))
+    exits_line(env, "(north)")
+    env.move(ROOM_A)
+    assert exits_added(env) == []
+
+
+def test_arrival_creates_no_exit(env: Env) -> None:
+    """A closed direction the map does not list is not stored."""
+    door_exits(env, "1234", ("n", "1235", None))
+    exits_line(env, "(east)")
+    env.move(ROOM_A)
+    assert exits_added(env) == []
+    assert [e["dir"] for e in env.fake.exits["1234"]] == ["n"]
+
+
+def test_arrival_without_an_exits_line_learns_nothing(env: Env) -> None:
+    """With no exits line there is nothing to learn."""
+    door_exits(env, "1234", ("n", "1235", None))
+    env.move(ROOM_A)
+    assert exits_added(env) == []
+
+
+def test_pre_step_learns_a_fresh_tag(env: Env) -> None:
+    """A step from the current room whose exit shows closed is opened and remembered."""
+    door_exits(env, "1", ("e", "2", None))
+    stand(env)
+    exits_line(env, "(east)")
+    assert pre_step(env, STEP_E) == ["open e"]
+    assert exits_added(env) == [("1", "e", "2", 3, {"door": True})]
+    assert pre_step(env, STEP_E) == ["open e"]
+    assert len(exits_added(env)) == 1
+
+
+def test_door_closed_line_on_a_walk_step_learns_the_door(env: Env) -> None:
+    """The refusal is as before, and the step's exit becomes a door."""
+    door_exits(env, "1", ("e", "2", {"level": 5}), ("w", "0", None))
+    walking(env, STEP_E)
+    env.fake.trigger_regs["door_closed"]()
+    assert env.fake.refusals == [("closed", "open e")]
+    assert exits_added(env) == [("1", "e", "2", 3, {"level": 5, "door": True})]
+
+
+def test_wards_line_on_a_walk_step_learns_warded(env: Env) -> None:
+    """The wards line flags the exit as a warded door; an existing door gains the flag."""
+    door_exits(env, "1", ("e", "2", {"door": True}))
+    walking(env, STEP_E)
+    env.fake.trigger_regs["door_wards"]()
+    assert env.fake.refusals == [("closed", "open e")]
+    assert stored(env, "1", "e")["requirement"] == {"door": True, "warded": True}
+    env.fake.trigger_regs["door_wards"]()
+    assert len(exits_added(env)) == 1
+
+
+@pytest.mark.parametrize("step", [STEP_CUSTOM, STEP_PORTAL])
+def test_door_lines_on_a_custom_or_portal_step_learn_nothing(
+    env: Env, step: dict[str, Any]
+) -> None:
+    """Only a plain direction becomes a door."""
+    door_exits(env, "1", ("enter gate", "2", None))
+    walking(env, step)
+    env.fake.trigger_regs["door_closed"]()
+    env.fake.trigger_regs["door_wards"]()
+    assert env.fake.refusals == [("blocked", ""), ("blocked", "")]
+    assert exits_added(env) == []
+
+
+def known_door(*, warded: bool = False) -> dict[str, Any]:
+    """Return the requirement of a remembered door."""
+    return {"door": True, "warded": True} if warded else {"door": True}
+
+
+def goto_route(env: Env) -> list[dict[str, Any]]:
+    """Return four steps along room 1 to 5, with doors known at the second and fourth."""
+    return [
+        {"fromuid": "1", "dir": "e", "touid": "2", "requirement": None},
+        {"fromuid": "2", "dir": "e", "touid": "3", "requirement": known_door()},
+        {"fromuid": "3", "dir": "n", "touid": "4", "requirement": None},
+        {"fromuid": "4", "dir": "n", "touid": "5", "requirement": known_door()},
+    ]
+
+
+def test_goto_opens_before_every_known_door(env: Env) -> None:
+    """Of four steps, only the two known doors are opened, each once."""
+    stand(env)
+    assert [pre_step(env, step) for step in goto_route(env)] == [[], ["open e"], [], ["open n"]]
+
+
+def test_pass_door_skips_a_plain_door_but_not_a_warded_one(env: Env) -> None:
+    """Under pass door a warded door is still opened; with it off both are."""
+    stand(env)
+    plain = {"fromuid": "1", "dir": "e", "requirement": known_door()}
+    warded = {"fromuid": "2", "dir": "e", "requirement": known_door(warded=True)}
+    env.fake.skills_present = True
+    env.fake.pass_door = True
+    assert [pre_step(env, plain), pre_step(env, warded)] == [[], ["open e"]]
+    env.fake.pass_door = False
+    assert [pre_step(env, plain), pre_step(env, warded)] == [["open e"], ["open e"]]
+
+
+def test_a_door_learned_on_arrival_is_opened_on_the_next_pass(env: Env) -> None:
+    """After the run stopped, the tag at arrival learns the door; the stored flag alone opens it."""
+    door_exits(env, "1234", ("n", "1235", None))
+    exits_line(env, "(north)")
+    env.move(ROOM_A)
+    env.plugin._forget_closed()
+    step = {"fromuid": "1234", "dir": "n", "requirement": stored(env, "1234", "n")["requirement"]}
+    assert pre_step(env, step) == ["open n"]
+
+
+def test_goto_wards_line_teaches_the_stopped_step(env: Env) -> None:
+    """With pass door up, a wards line after a goto flags the step's exit warded: nothing is
+    retried or opened, and the next pass opens it."""
+    env.fake.skills_present = True
+    env.fake.pass_door = True
+    door_exits(env, "2", ("e", "3", None))
+    route = goto_route(env)
+    route[1]["requirement"] = None
+    route[3]["requirement"] = None
+    assert [pre_step(env, step) for step in route] == [[], [], [], []]
+    env.plugin._current = "2"
+    env.fake.trigger_regs["door_wards"]()
+    assert exits_added(env) == [("2", "e", "3", 3, {"door": True, "warded": True})]
+    assert env.fake.refusals == []
+    assert env.fake.mud == []
+    again = {**route[1], "requirement": stored(env, "2", "e")["requirement"]}
+    assert pre_step(env, route[0]) == []
+    assert pre_step(env, again) == ["open e"]
+
+
+def test_goto_closed_line_learns_a_plain_door(env: Env) -> None:
+    """The closed line during a goto flags a door, not warded, and sends nothing."""
+    door_exits(env, "2", ("e", "3", None))
+    for step in goto_route(env):
+        pre_step(env, {**step, "requirement": None})
+    env.plugin._current = "2"
+    env.fake.trigger_regs["door_closed"]()
+    assert exits_added(env) == [("2", "e", "3", 3, {"door": True})]
+    assert env.fake.refusals == []
+
+
+def test_door_lines_with_no_route_and_no_walk_are_blocked(env: Env) -> None:
+    """Without a route or a walk the line keeps its old meaning."""
+    env.plugin._current = "2"
+    env.fake.trigger_regs["door_wards"]()
+    assert env.fake.refusals == [("blocked", "")]
+    assert exits_added(env) == []
+
+
+def test_goto_route_ends_on_arrival_elsewhere_or_at_the_target(env: Env) -> None:
+    """A room the route does not leave, or its last target, ends it and the door group."""
+    route = [
+        {"fromuid": "1234", "dir": "e", "touid": "1236"},
+        {"fromuid": "1236", "dir": "w", "touid": "1234"},
+    ]
+    for step in route:
+        pre_step(env, step)
+    assert env.fake.groups[DOORS_GROUP] is True
+    env.move(ROOM_C)
+    assert env.plugin._route == route
+    env.move(ROOM_A)
+    assert env.plugin._route == []
+    assert env.fake.groups[DOORS_GROUP] is False
+    pre_step(env, route[0])
+    env.move(ROOM_B)
+    assert env.plugin._route == []
+
+
+def test_walk_step_and_disconnect_clear_the_route(env: Env) -> None:
+    """A core walk, or a dropped link, forgets the goto route."""
+    pre_step(env, STEP_E)
+    env.plugin._eventcb_walk_step()
+    assert env.plugin._route == []
+    pre_step(env, STEP_E)
+    env.plugin._eventcb_disconnect()
+    assert env.plugin._route == []
+
+
+def test_a_walking_walk_does_not_record_a_route(env: Env) -> None:
+    """The core walk reports its own steps; its pre-steps leave no route."""
+    walking(env, STEP_E)
+    pre_step(env, STEP_E)
+    assert env.plugin._route == []

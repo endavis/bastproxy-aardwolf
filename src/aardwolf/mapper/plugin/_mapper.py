@@ -49,6 +49,7 @@ from ..libs import (
     DOOR_CLOSED_REGEX,
     DOOR_LOCKED_KEY_REGEX,
     DOOR_LOCKED_OTHER_REGEX,
+    DOOR_TEXT_COLUMNS,
     DOOR_WARDS_REGEX,
     EVENT_ARGS_MODIFY,
     EVENT_DISCONNECT,
@@ -117,10 +118,12 @@ from ..libs import (
     continent_room,
     detail_matches,
     door_direction,
+    door_flags,
     first_positional,
     grid_cell,
     is_cexit,
     is_recall_command,
+    keep_door_flags,
     keep_level_details,
     manhattan,
     merge_area_row,
@@ -147,12 +150,14 @@ from ..libs import (
     room_markers,
     room_uid,
     room_values,
+    route_step,
     serial_arg,
     step_cell,
     table_data,
     table_view,
     to_int,
     total_wait,
+    with_door,
 )
 
 
@@ -216,6 +221,8 @@ class MapperPlugin(BasePlugin):
         self._closed_at = 0
         self._steps_sent = 0
         self._exits_seen = False
+        # the steps a goto speedwalk asked about, to learn a door the run stopped at
+        self._route: list[dict[str, Any]] = []
         self._grid: _GridWalk | None = None
         self._grid_token = 0
         self._grid_trigger = False
@@ -375,9 +382,12 @@ class MapperPlugin(BasePlugin):
         self._finish_portal(uid)
         self._restore_portal()
         self._release_walk()
+        if self._exits_seen and self._closed:
+            self._learn_doors(uid, self._closed)
         if not self._exits_seen:
             self._forget_closed()
         self._exits_seen = False
+        self._route_arrived(uid)
         self._current = uid
         self._mapper_api("room.current.set")(uid)
         self._publish(room)
@@ -456,6 +466,7 @@ class MapperPlugin(BasePlugin):
         self._cancel_walk()
         self._forget_closed()
         self._exits_seen = False
+        self._route = []
 
     # the area list
 
@@ -683,6 +694,7 @@ class MapperPlugin(BasePlugin):
     def _eventcb_walk_step(self) -> None:
         """A step was sent (or sent again): read the door lines, and age the exits line."""
         self._steps_sent += 1
+        self._route = []
         self._pending_walk = None
         self._assumed_token += 1
         step = self._record().get("step")
@@ -753,7 +765,7 @@ class MapperPlugin(BasePlugin):
         """Add the door triggers, off in their group, and the exits trigger, always on."""
         for name, regex, func in (
             ("door_closed", DOOR_CLOSED_REGEX, self._trigger_door_closed),
-            ("door_wards", DOOR_WARDS_REGEX, self._trigger_door_closed),
+            ("door_wards", DOOR_WARDS_REGEX, self._trigger_door_wards),
             ("door_locked_key", DOOR_LOCKED_KEY_REGEX, self._trigger_door_blocked),
             ("door_locked_other", DOOR_LOCKED_OTHER_REGEX, self._trigger_door_blocked),
         ):
@@ -803,12 +815,61 @@ class MapperPlugin(BasePlugin):
         self._exits_seen = True
 
     def _trigger_door_closed(self) -> None:
-        """A door stopped the step: have it opened and the step sent again, if it can be."""
-        direction = door_direction(self._current_step())
-        if direction is None:
-            self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
+        """A closed door stopped the step: remember it, and have it opened if it can be."""
+        self._door_refused(warded=False)
+
+    def _trigger_door_wards(self) -> None:
+        """A warded door stopped the step: remember it as warded, and retry if it can be."""
+        self._door_refused(warded=True)
+
+    def _door_refused(self, *, warded: bool) -> None:
+        """A door stopped the step.
+
+        While walking, the step's exit is remembered as a door and the step is sent again after
+        an open, if it can be. During a goto the line only teaches the route's step the run was
+        taking: no retry, no open. Anything else is blocked.
+        """
+        step = self._current_step()
+        if step is not None:
+            direction = door_direction(step)
+            if direction is None:
+                self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
+                return
+            self._learn_doors(str(step["fromuid"]), [direction], warded=warded)
+            self._mapper_api("walk.refusal.set")(REFUSAL_CLOSED, open_command(direction))
             return
-        self._mapper_api("walk.refusal.set")(REFUSAL_CLOSED, open_command(direction))
+        run = route_step(self._route, self._current)
+        if run is not None:
+            self._learn_doors(str(run["fromuid"]), [str(run["dir"])], warded=warded)
+            return
+        self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
+
+    def _learn_doors(self, uid: str, directions: Iterable[str], *, warded: bool = False) -> None:
+        """Remember the exits of a stored room in these directions as doors.
+
+        Only an exit the mapper already lists is flagged, and only when the flag is new.
+        """
+        exits = {str(e["dir"]): e for e in self._mapper_api("exit.list")(uid)}
+        for direction in sorted(directions):
+            found = exits.get(direction)
+            if found is None:
+                continue
+            requirement = with_door(found.get("requirement"), warded=warded)
+            if requirement is None:
+                continue
+            self._mapper_api("exit.add")(uid, direction, found["touid"], found["cost"], requirement)
+            self._debug(
+                "room %s exit %s is a door%s", uid, direction, " (warded)" if warded else ""
+            )
+
+    def _route_arrived(self, uid: str) -> None:
+        """End the goto route when the character is in a room off it or at its end."""
+        if not self._route:
+            return
+        rooms = {step.get("fromuid") for step in self._route}
+        if uid not in rooms or uid == self._route[-1].get("touid"):
+            self._route = []
+            self._doors(self._walking())
 
     def _trigger_door_blocked(self) -> None:
         """A locked door stopped the step: it will not open, so the walk goes around."""
@@ -820,14 +881,33 @@ class MapperPlugin(BasePlugin):
             return False
         return bool(self.api(API_SKILL_IS_AFFECTED)(SKILL_PASS_DOOR))
 
+    def _record_route(self, step: dict[str, Any]) -> None:
+        """Remember the steps of a goto as it asks about them, and read the door lines for it."""
+        if any(known.get("fromuid") == step.get("fromuid") for known in self._route):
+            self._route = []
+        self._route.append(dict(step))
+        self._doors(True)
+
     def _pre_step(self, step: dict[str, Any]) -> list[str]:
-        """Open the door of a step before the move, when the fresh exits line shows it closed."""
+        """Return the open to send before a step's move: the exit is a known door or shows closed.
+
+        A door seen closed on a fresh exits line is remembered. Under pass door only a warded
+        door is opened.
+        """
+        if not self._walking():
+            self._record_route(step)
         direction = door_direction(step)
-        if direction is None or self._closed_at != self._steps_sent:
+        if direction is None:
             return []
-        if step.get("fromuid") != self._current:
-            return []
-        if direction not in self._closed or self._pass_door():
+        door, warded = door_flags(step.get("requirement"))
+        fresh = (
+            self._closed_at == self._steps_sent
+            and step.get("fromuid") == self._current
+            and direction in self._closed
+        )
+        if fresh:
+            self._learn_doors(str(step["fromuid"]), [direction])
+        if not (door or fresh) or (self._pass_door() and not warded):
             return []
         return [open_command(direction)]
 
@@ -1738,9 +1818,38 @@ class MapperPlugin(BasePlugin):
             shown = requirement_level(found["requirement"])
             return CommandResult(True, [f"Mapper: exit {text} of {uid} needs level {shown}"])
         self._mapper_api("exit.add")(
-            uid, text, found["touid"], found["cost"], self._requirement_for(text, level)
+            uid,
+            text,
+            found["touid"],
+            found["cost"],
+            keep_door_flags(self._requirement_for(text, level), found["requirement"]),
         )
         return CommandResult(True, [f"Mapper: exit {text} of {uid} needs level {max(level, 0)}"])
+
+    @AddCommand()
+    @AddParser(description="list the doors known in a room")
+    @AddArgument("-r", "--room", help="the room; the current room by default", default=None)
+    def _command_doors(self) -> CommandResult:
+        """List the exits of a room remembered as doors, and which of them are warded."""
+        uid = str(self._args().get("room") or self._mapper_api("room.current.get")() or "")
+        if self._known_room(uid) is None:
+            return CommandResult(False, ["Mapper: the room is not known"])
+        rows = []
+        for found in sorted(self._mapper_api("exit.list")(uid), key=lambda e: str(e["dir"])):
+            door, warded = door_flags(found["requirement"])
+            if door:
+                rows.append(
+                    (
+                        self._escape(str(found["dir"])),
+                        str(found["touid"]),
+                        "yes" if warded else "no",
+                    )
+                )
+        if not rows:
+            return CommandResult(True, [f"Mapper: No doors known in room {uid}"])
+        return CommandResult(
+            True, self._text_table(f"Mapper doors of {uid}", DOOR_TEXT_COLUMNS, rows)
+        )
 
     # portals
 

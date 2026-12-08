@@ -194,6 +194,11 @@ EXIT_TEXT_COLUMNS: list[dict[str, str]] = [
     {"name": "to", "key": "to"},
     {"name": "level", "key": "level"},
 ]
+DOOR_TEXT_COLUMNS: list[dict[str, str]] = [
+    {"name": "exit", "key": "exit"},
+    {"name": "to", "key": "to"},
+    {"name": "warded", "key": "warded"},
+]
 PORTAL_TEXT_COLUMNS: list[dict[str, str]] = [
     {"name": "#", "key": "number"},
     {"name": "kind", "key": "kind"},
@@ -344,6 +349,46 @@ def portal_requirement(serial: int, level: int) -> dict[str, Any]:
     if level > 0:
         requirement["level"] = level
     return requirement
+
+
+DOOR_KEY = "door"
+WARDED_KEY = "warded"
+
+
+def door_flags(requirement: object) -> tuple[bool, bool]:
+    """Return (door, warded) from an exit requirement; both False when it holds neither."""
+    if not isinstance(requirement, dict):
+        return False, False
+    warded = requirement.get(WARDED_KEY) is True
+    return requirement.get(DOOR_KEY) is True or warded, warded
+
+
+def with_door(requirement: object, *, warded: bool = False) -> dict[str, Any] | None:
+    """Return a copy of the requirement flagged as a door, or None when nothing changes.
+
+    None also covers a requirement that is neither a dict nor None: it is left alone.
+    """
+    if requirement is not None and not isinstance(requirement, dict):
+        return None
+    current_door, current_warded = door_flags(requirement)
+    if current_door and (current_warded or not warded):
+        return None
+    updated: dict[str, Any] = dict(requirement) if isinstance(requirement, dict) else {}
+    updated[DOOR_KEY] = True
+    if warded:
+        updated[WARDED_KEY] = True
+    return updated
+
+
+def keep_door_flags(new: Mapping[str, Any] | None, old: object) -> dict[str, Any] | None:
+    """Return the new requirement with the door and warded flags of the old one kept."""
+    if not isinstance(old, dict):
+        return None if new is None else dict(new)
+    merged: dict[str, Any] = dict(new) if new else {}
+    for key in (DOOR_KEY, WARDED_KEY):
+        if old.get(key) is True:
+            merged[key] = True
+    return merged or None
 
 
 def requirement_allowed(
@@ -774,3 +819,11 @@ def door_direction(step: Mapping[str, Any] | None) -> str | None:
 def open_command(direction: str) -> str:
     """Return the command that opens the door in a plain direction."""
     return f"open {direction}"
+
+
+def route_step(route: Sequence[Mapping[str, Any]], uid: object) -> Mapping[str, Any] | None:
+    """Return the first route step a door can be opened in that leaves room uid, else None."""
+    for step in route:
+        if step.get("fromuid") == uid and door_direction(step) is not None:
+            return step
+    return None

@@ -195,3 +195,30 @@ def test_cheaper_plain_exit_beats_a_costlier_cexit(world: Env) -> None:
     steps = find(world, "1", "5", prefer=True)
     assert steps is not None
     assert [s["dir"] for s in steps] == ["e"]
+
+
+def test_door_flagged_exit_is_still_found(world: Env) -> None:
+    """The door and warded keys do not block a path; a level lock beside them still does."""
+    world.fake.exit_add("2", "e", "3", 1, {"door": True, "warded": True})
+    steps = find(world, "1", "4")
+    assert steps is not None
+    assert [s["dir"] for s in steps] == ["e", "e", "e"]
+    for uid in ("6", "7"):
+        world.fake.rooms[uid] = room(uid, "a")
+    for here, direction, there in (
+        ("1", "n", "5"),
+        ("5", "n", "6"),
+        ("6", "n", "7"),
+        ("7", "s", "4"),
+    ):
+        world.fake.exit_add(here, direction, there)
+    world.fake.current = "1"
+    world.run("lockexit", exit=["e"], room="2", level=100)
+    assert world.fake.exits[("2", "e")]["requirement"] == {
+        "level": 100,
+        "door": True,
+        "warded": True,
+    }
+    steps = find(world, "1", "4")
+    assert steps is not None
+    assert [s["dir"] for s in steps] == ["n", "n", "n", "s"]
