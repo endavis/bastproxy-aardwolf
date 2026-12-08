@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796658116174,
+  "lastUpdate": 1796729601255,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5585,6 +5585,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.072600168066124e-7",
             "extra": "mean: 6.119650317218426 usec\nrounds: 169751"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "5aa1e793fcddea584b54059205aa8c64e337f072",
+          "message": "fix: re-wield the second weapon after the mapper holds a portal (merges PR #312, addresses #310)\n\n* fix: re-wield the second weapon after the mapper holds a portal\n\nA character without the portal wear slot holds the portal, which takes the\noff hand and removes the second weapon or shield. The mapper recorded only\nthe portal and hold slots, so the second weapon stayed in inventory.\n\nRecord the portal, hold, second and shield slots before wearing the portal.\nAfter the portal is put away, wear back the held item, then the second\nweapon and shield that the hold cleared. A portal in the portal slot still\nrestores only that slot.\n\nAddresses #310\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: restore the portal gear before the walk moves on\n\n_walk_portal sent enter and the rest of the walk was sent at once, so the\nmove commands reached the MUD before the put and wear commands that\n_restore_portal sends when the portal's room arrives. The gear came back\nonly after the whole run.\n\nHold the rest of the walk after a portal step, at the head of the plan and\nmid-walk. Send it once the room has arrived and the portal is restored. A\nwalk failure or cancel drops the held part.\n\nAddresses #310\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-08T11:32:42Z",
+          "tree_id": "1e818df8d1766638a8003b69a4c3c2ed7878ff2d",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/5aa1e793fcddea584b54059205aa8c64e337f072"
+        },
+        "date": 1796729600882,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3622518.36061719,
+            "unit": "iter/sec",
+            "range": "stddev: 6.088320810537455e-8",
+            "extra": "mean: 276.05105080257596 nsec\nrounds: 192234"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 194250.98366474142,
+            "unit": "iter/sec",
+            "range": "stddev: 7.85113807680118e-7",
+            "extra": "mean: 5.147979079096476 usec\nrounds: 104680"
           }
         ]
       }
