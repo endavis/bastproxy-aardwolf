@@ -480,6 +480,38 @@ entered, so a change needs no reload.
 | `cmd_mapperareas_timeout` | drop an area list read that got no end |
 | `ev_plugins.core.commands_args_modify` | read, never changed: see which walk command ran, and whether `-n` was given |
 
+## Published values
+
+The plugin publishes named values about the current room that an action condition reads with a
+`state:` prefix (see the core documentation of conditions). They come from the room as it was sent
+to the core mapper, so a flag the plugin added is included. Each value is set only when it changes.
+A disconnect removes all of them, and the next room publishes them again. Unloading the plugin
+removes them too.
+
+| Name | Value |
+| :--- | :--- |
+| `aardwolf.mapper.room.uid` | The uid of the current room, as text |
+| `aardwolf.mapper.room.is_shop` | `true` when the room details list `shop` |
+| `aardwolf.mapper.room.is_bank` | `true` for `bank` |
+| `aardwolf.mapper.room.is_healer` | `true` for `healer` |
+| `aardwolf.mapper.room.is_trainer` | `true` for `trainer` |
+| `aardwolf.mapper.room.is_questor` | `true` for `questor` |
+| `aardwolf.mapper.room.is_pk` | `true` for `pk` |
+| `aardwolf.mapper.room.is_graffiti` | `true` for `graffiti` |
+| `aardwolf.mapper.room.is_maze` | `true` for `maze` |
+| `aardwolf.mapper.room.is_noportal` | `true` when the room has the `noportal` flag |
+| `aardwolf.mapper.room.is_norecall` | `true` when the room has the `norecall` flag |
+
+The flags `noportal` and `norecall` are set when the MUD refuses a portal or a recall in the room,
+so they turn `true` at that moment. `is_questor` marks a room with a questor, not the room of the
+quest target; the [quest plugin](quest.md#published-values) publishes that one.
+
+For example, to quest when you reach the questor:
+
+```
+#bp.client.actions.add atquestor --when "state:aardwolf.mapper.room.is_questor=true" -s mud "quest request"
+```
+
 ## Changes from the old plugin
 
 - **Area list.** The old plugin used the MUSHclient `areaDB` plugin's `areas keywords` read with

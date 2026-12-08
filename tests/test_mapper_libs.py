@@ -747,3 +747,46 @@ def test_room_from_gmcp_maze_is_case_insensitive_and_comma_separated() -> None:
     ]
     again = room_from_gmcp({"num": 9, "details": "maze"}, "R", ["ignoreexits"])
     assert again["flags"] == ["ignoreexits"]
+
+
+def test_room_values_publishes_the_uid_and_each_flag() -> None:
+    """The uid is text; details and flags become bools."""
+    from aardwolf.mapper.libs import ROOM_VALUE_DETAILS, ROOM_VALUE_FLAGS, room_values
+
+    room = {
+        "uid": 1234,
+        "details": {"details": "Shop, healer"},
+        "flags": ["noportal"],
+    }
+    values = room_values(room)
+    assert values["room.uid"] == "1234"
+    assert values["room.is_shop"] is True
+    assert values["room.is_healer"] is True
+    assert values["room.is_bank"] is False
+    assert values["room.is_noportal"] is True
+    assert values["room.is_norecall"] is False
+    assert set(values) == {"room.uid", *ROOM_VALUE_DETAILS, *ROOM_VALUE_FLAGS}
+
+
+def test_room_values_maze_detail() -> None:
+    """A maze room has is_maze."""
+    from aardwolf.mapper.libs import room_values
+
+    assert room_values({"uid": "1", "details": {"details": "maze"}, "flags": []})["room.is_maze"]
+
+
+@pytest.mark.parametrize("room", [None, "x", [], {}, {"uid": ""}, {"uid": None}])
+def test_room_values_of_no_room_is_empty(room: object) -> None:
+    """Anything that is not a dict with a uid gives no values."""
+    from aardwolf.mapper.libs import room_values
+
+    assert room_values(room) == {}
+
+
+def test_room_values_without_details_or_flags() -> None:
+    """Missing or odd details and flags give false values."""
+    from aardwolf.mapper.libs import room_values
+
+    values = room_values({"uid": "7", "details": None, "flags": None})
+    assert values["room.uid"] == "7"
+    assert not any(v for k, v in values.items() if k != "room.uid")

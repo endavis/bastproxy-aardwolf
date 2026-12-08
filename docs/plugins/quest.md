@@ -124,6 +124,44 @@ The provider registers display hints for socket clients (`CURRENT_HINTS`): the t
 `open_on_change` true and the empty text `No quest`, shown only when nothing is known. The fields
 and the countdowns are part of the view, not of the hints.
 
+## Published values
+
+The plugin publishes named values that an action condition reads with a `state:` prefix (see the
+core documentation of conditions). They are removed when the plugin unloads, not when the MUD
+disconnects, because the quest is saved and survives a reconnect.
+
+| Name | Value |
+| :--- | :--- |
+| `aardwolf.quest.state` | `none`, `active` or `completed` |
+| `aardwolf.quest.target_room` | The uid of the room of the target; published only when it is known |
+| `aardwolf.quest.in_target_room` | `true` when the character is in the room of the target, else `false` |
+
+`state` is `active` from the start message, also after the target is killed, until the quest ends.
+It becomes `completed` when the MUD sends the `comp` message, which comes only after you typed
+`quest complete` at the questor, and stays `completed` until the next quest starts. A quest that
+failed or timed out, one that ended with an unknown outcome (see above) and no quest at all are
+`none`.
+
+The target room is looked up in the core mapper: the plugin strips the colours of the target's
+area and room name, finds the areas with that name and the rooms of exactly that name in them.
+When there is exactly one such room, its uid is `target_room`. When there are none or several, or
+no mapper is loaded, `target_room` is not published (and removed when it was) and
+`in_target_room` compares names instead: it is `true` when the current room has the target's room
+name and lies in an area with the target's area name. The lookup runs after each quest message,
+when the plugin loads, and on each arrival while a quest is active and the target is unresolved.
+`in_target_room` is `false` when there is no active or completed quest, no mapper or no known
+current room. The plugin reaches the mapper only through its APIs.
+
+Each value is set only when it changes. This action sends `quest complete` when the quest is
+completed and you are back in the room of the old target:
+
+```
+#bp.client.actions.add questdone --when "state:aardwolf.quest.state=completed" --when "state:aardwolf.quest.in_target_room=true" -s mud "quest complete"
+```
+
+Because `completed` follows the `comp` message, this action fires only once the quest is already
+complete and you are in the old target room.
+
 ## From the old plugin
 
 | Old | New |

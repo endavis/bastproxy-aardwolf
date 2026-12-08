@@ -1,10 +1,37 @@
 """Constants and the state helper of the quest plugin. No bastproxy imports."""
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
 EVENT_GMCP_QUEST = "ev_libs.net.mud_gmcp_comm.quest"
+# the mapper raises this on every arrival, with the room uid; used by name, never imported
+EVENT_ROOM_ARRIVED = "ev_plugins.client.mapper_room_arrived"
+
+# the core mapper APIs the quest plugin reads, used by name only when they exist
+MAPPER_AREA_LIST = "plugins.client.mapper:area.list"
+MAPPER_AREA_GET = "plugins.client.mapper:area.get"
+MAPPER_ROOM_LIST = "plugins.client.mapper:room.list"
+MAPPER_ROOM_GET = "plugins.client.mapper:room.get"
+MAPPER_ROOM_CURRENT_GET = "plugins.client.mapper:room.current.get"
+MAPPER_APIS = (
+    MAPPER_AREA_LIST,
+    MAPPER_AREA_GET,
+    MAPPER_ROOM_LIST,
+    MAPPER_ROOM_GET,
+    MAPPER_ROOM_CURRENT_GET,
+)
+
+# core's published-value APIs
+STATE_VALUE_SET = "libs.state:state.value.set"
+STATE_VALUE_REMOVE = "libs.state:state.value.remove"
+# the values the quest plugin publishes, as suffixes of its namespace
+VALUE_STATE = "state"
+VALUE_TARGET_ROOM = "target_room"
+VALUE_IN_TARGET_ROOM = "in_target_room"
+STATE_NONE = "none"
+STATE_ACTIVE = "active"
+STATE_COMPLETED = "completed"
 
 # the values are event suffixes; the plugin builds the full names from its plugin id
 ACTION_EVENTS: dict[str, str] = {
@@ -378,3 +405,54 @@ def build_between_view(builder: _ViewBuilder, between: Mapping[str, Any]) -> dic
         else:
             line.append(builder.countdown(endtime, "@Gany moment"))
     return builder.view({"type": "text", "lines": [{"spans": line}]})
+
+
+def quest_state_name(current: Mapping[str, Any]) -> str:
+    """Return the published quest state of a ``quest_current`` result.
+
+    ``active`` while the quest runs and ``completed`` once the comp message arrived (it stays
+    until the next start). A failed or timed out quest, a quest that ended with an unknown
+    outcome and no quest at all are ``none``.
+    """
+    if current.get("active"):
+        return STATE_ACTIVE
+    if current.get("complete"):
+        return STATE_COMPLETED
+    return STATE_NONE
+
+
+def same_name(left: object, right: object) -> bool:
+    """Whether two area or room names are the same text, ignoring case and outer spaces.
+
+    A name that is not text, or is empty, matches nothing.
+    """
+    if not isinstance(left, str) or not isinstance(right, str):
+        return False
+    first = left.strip().casefold()
+    return first != "" and first == right.strip().casefold()
+
+
+def single_match[T](items: Sequence[T]) -> T | None:
+    """Return the only item, or None when there are none or several."""
+    return items[0] if len(items) == 1 else None
+
+
+def quest_values(
+    current: Mapping[str, Any], target_room: str | None, in_target_room: bool
+) -> dict[str, Any]:
+    """Return the values to publish, keyed by suffix.
+
+    ``target_room`` is left out when it is None, so it is removed once the target is unknown.
+    A quest that is neither active nor completed (none, failed, timed out, unknown outcome)
+    publishes no ``target_room`` and a False ``in_target_room``; a completed quest keeps both,
+    so an action can wait for ``state=completed`` in the old target room.
+    """
+    name = quest_state_name(current)
+    known = name != STATE_NONE
+    values: dict[str, Any] = {
+        VALUE_STATE: name,
+        VALUE_IN_TARGET_ROOM: bool(in_target_room and known),
+    }
+    if target_room is not None and known:
+        values[VALUE_TARGET_ROOM] = target_room
+    return values
