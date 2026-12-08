@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796744551830,
+  "lastUpdate": 1796767300519,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5699,6 +5699,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.257210198530237e-7",
             "extra": "mean: 3.8135703884624803 usec\nrounds: 139959"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "703d407d7bac7653afff82a0d73d93545b5ebe1e",
+          "message": "feat: remember doors and warded doors so goto opens every door on its path (merges PR #317, addresses #316)\n\n* feat: remember doors and warded doors so goto opens every door on its path\n\nLearn doors from closed-exit tags and door-closed lines, and warded doors\nfrom the wards bounce, including while a goto run is stopped. The flags are\nstored as door and warded keys in the exit requirement, kept by lockexit\nand never removed automatically. The pre-step opens every known door on a\npath, and under pass door only the warded ones. A new doors command lists\nthe known doors of a room.\n\nAddresses #316\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: learn a closed-exits line only on a room whose exits it matches\n\nThe exits line and the room's GMCP info may arrive in either order, so a\nclosed set could be flagged on the wrong room. A line now counts for a room\nonly when the full set of plain directions it lists equals the room's stored\nplain exits, and not when the previous room fits it equally. A mismatch\nlearns nothing and logs why, so a wrong order leaves a door unlearned\ninstead of learned on the wrong room.\n\nAddresses #316\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-08T22:01:06Z",
+          "tree_id": "69f67540eabda097ed7cf9b7cd5ad60d27556e1f",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/703d407d7bac7653afff82a0d73d93545b5ebe1e"
+        },
+        "date": 1796767299761,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5932737.581097866,
+            "unit": "iter/sec",
+            "range": "stddev: 1.722119488867681e-8",
+            "extra": "mean: 168.5562501847499 nsec\nrounds: 60883"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 282630.55267444224,
+            "unit": "iter/sec",
+            "range": "stddev: 5.12163781783466e-7",
+            "extra": "mean: 3.538187894186672 usec\nrounds: 150151"
           }
         ]
       }
