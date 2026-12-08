@@ -13,6 +13,7 @@ from event_keys import assert_raised_described
 from mudcmds_support import CoreHide
 
 import aardwolf
+from aardwolf._libs.itemu import WEARLOCS
 from aardwolf.eq.libs import EVENTS as SUFFIX_EVENTS
 from aardwolf.eq.libs import (
     HIDE_MAX_LINES,
@@ -21,6 +22,7 @@ from aardwolf.eqdb.libs import ItemStore
 
 if TYPE_CHECKING:
     from bastproxy.libs.records import NetworkData
+    from bastproxy.plugins.core.commands import CommandResult
 
     from aardwolf.eq.plugin._eq import EqPlugin
 
@@ -73,6 +75,8 @@ class FakeApi:
         self.args: dict[str, Any] = {}
         self.existing: set[str] = set()
         self.saved: list[dict[str, Any]] = []
+        self.tasks: list[Any] = []
+        self.aliases: dict[str, dict[str, Any]] = {}
 
     def __call__(self, name: str) -> Callable[..., Any]:
         """Return the fake for an API name."""
@@ -96,8 +100,17 @@ class FakeApi:
             "libs.net.protocols:gmcp.value.get": self.gmcp.get,
             "libs.api:api.exists": lambda api_name: api_name in self.existing,
             "plugins.aardwolf.eqdb:item.save": self._item_save,
+            "libs.asynch:task.add": lambda coro, _name: self.tasks.append(coro),
+            "plugins.core.commands:command.prefix.get": lambda: "#bp",
+            "plugins.client.aliases:alias.add": self._alias_add,
+            "plugins.client.aliases:alias.get": lambda alias: self.aliases.get(alias),
+            "plugins.client.aliases:alias.remove": lambda alias: bool(self.aliases.pop(alias, 0)),
         }
         return table[name]
+
+    def _alias_add(self, alias: str, expansion: str, group: str = "") -> bool:
+        self.aliases[alias] = {"expansion": expansion, "group": group}
+        return True
 
     def _event_raise(self, name: str, event_args: dict[str, Any] | None = None) -> None:
         self.raised.append((name, event_args or {}))
@@ -1079,3 +1092,326 @@ def test_bare_icache_shows_the_cache_size(env: Env) -> None:
     assert env.plugin._command_icache().message == [
         f"{count} items in the cache; give a serial to show one"
     ]
+
+
+# the portal command and APIs (#311)
+
+PORTAL_CANYON = "6001,,a swirling portal to the canyon,50,20,0,-1,-1"
+PORTAL_CANDLE = "6002,,a candlelit portal,60,20,0,-1,-1"
+PORTAL_BAGGED = "6003,,a portal in a bag,70,20,0,-1,-1"
+ALIAS_API = "plugins.client.aliases:alias.add"
+ENTER = "enter"
+PORTAL_SLOT = WEARLOCS.index("portal")
+
+
+def stock_portals(env: Env) -> None:
+    """Fill the state, then add two portals to the inventory and one to the bag."""
+    env.fill()
+    env.fake.feed(["{invdata}", POTION, BAG, PORTAL_CANYON, PORTAL_CANDLE, "{/invdata}"])
+    env.fake.feed(["{invdata 2002}", GEM, PORTAL_BAGGED, "{/invdata}"])
+    env.fake.raised.clear()
+    env.sent.clear()
+
+
+def run_portal(env: Env, *words: str) -> "CommandResult":
+    """Run the portal command with the given words."""
+    env.fake.args = {"keywords": list(words)}
+    result: CommandResult = env.plugin._command_portal()
+    return result
+
+
+def pending(env: Env) -> dict[str, Any] | None:
+    """Return the portal that waits for a new room."""
+    taken: dict[str, Any] | None = env.plugin._portal_taken
+    return taken
+
+
+def taken_of(env: Env) -> dict[str, Any]:
+    """Return the portal that waits for a new room; there must be one."""
+    taken = pending(env)
+    assert taken is not None
+    return taken
+
+
+def arrive(env: Env, num: int) -> None:
+    """The GMCP room event for a room."""
+    env.fake.record = {"data": {"num": num}}
+    env.plugin._eventcb_room_info()
+
+
+def wear(env: Env, serial: int, slot: int) -> None:
+    """eq sees an item worn at a slot."""
+    env.invmon(2, serial, location=slot)
+
+
+def test_portal_apis_use_and_restore(env: Env) -> None:
+    stock_portals(env)
+    result = env.plugin._api_portal_use(6003)
+    assert result["error"] is None
+    assert result["taken"]["serial"] == 6003
+    assert result["taken"]["container"] == "2002"
+    assert env.sent == ["get 6003 2002", "wear 6003", ENTER]
+    # eq has not seen the portal move, and nothing changed: nothing is re-worn
+    assert env.plugin._api_portal_restore(result["taken"]) is False
+    assert env.sent == ["get 6003 2002", "wear 6003", ENTER]
+
+
+def test_portal_restore_api_puts_the_portal_back_after_it_was_worn(env: Env) -> None:
+    stock_portals(env)
+    result = env.plugin._api_portal_use(6001)
+    wear(env, 6001, PORTAL_SLOT)
+    env.sent.clear()
+    assert env.plugin._api_portal_restore(result["taken"]) is True
+    assert env.sent == ["remove 6001"]
+
+
+def test_portal_use_sends_enter_through_the_given_callable(env: Env) -> None:
+    stock_portals(env)
+    sent: list[list[str]] = []
+    result = env.plugin._api_portal_use("6001", sent.append)
+    assert result["error"] is None
+    assert sent == [[ENTER]]
+    assert ENTER not in env.sent
+
+
+def test_portal_use_with_an_unknown_or_bad_serial(env: Env) -> None:
+    stock_portals(env)
+    assert env.plugin._api_portal_use(999)["error"] == "eq does not know item 999"
+    assert env.plugin._api_portal_use("x")["error"] == "x is not a serial number"
+    assert env.sent == []
+
+
+def test_portal_by_name_wears_enters_and_restores_on_a_new_room(env: Env) -> None:
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    result = run_portal(env, "canyon")
+    assert result.success
+    assert "6001" in result.message[0]
+    assert env.sent[-1] == ENTER
+    assert pending(env) is not None
+    assert len(env.fake.tasks) == 1
+    env.fake.tasks[0].close()
+    wear(env, 6001, PORTAL_SLOT)
+    env.sent.clear()
+    arrive(env, 101)
+    assert pending(env) is None
+    assert env.sent == ["remove 6001"]
+
+
+def test_portal_with_the_same_room_does_not_restore(env: Env) -> None:
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    run_portal(env, "canyon")
+    env.fake.tasks[0].close()
+    env.sent.clear()
+    arrive(env, 100)
+    assert pending(env) is not None
+    assert env.sent == []
+
+
+def test_portal_room_event_without_a_pending_portal_does_nothing(env: Env) -> None:
+    stock_portals(env)
+    arrive(env, 5)
+    env.fake.record = {"data": None}
+    env.plugin._eventcb_room_info()
+    assert env.sent == []
+
+
+def test_portal_timeout_restores_when_no_room_arrives(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    run_portal(env, "canyon")
+    wear(env, 6001, PORTAL_SLOT)
+    env.sent.clear()
+
+    async def no_wait(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", no_wait)
+    asyncio.run(env.fake.tasks[0])
+    assert pending(env) is None
+    assert env.sent == ["remove 6001"]
+
+
+def test_portal_timeout_of_an_older_command_does_nothing(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    run_portal(env, "canyon")
+    env.plugin._portal_forget()
+    env.sent.clear()
+
+    async def no_wait(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", no_wait)
+    asyncio.run(env.fake.tasks[0])
+    assert env.sent == []
+
+
+def test_portal_by_serial(env: Env) -> None:
+    stock_portals(env)
+    result = run_portal(env, "6002")
+    assert result.success
+    assert taken_of(env)["serial"] == 6002
+    env.fake.tasks[0].close()
+
+
+def test_portal_by_serial_of_an_unknown_or_other_item(env: Env) -> None:
+    stock_portals(env)
+    assert not run_portal(env, "999").success
+    result = run_portal(env, "2001")
+    assert not result.success
+    assert "not a portal" in result.message[0]
+    assert env.sent == []
+
+
+def test_portal_by_serial_in_the_vault_is_not_carried(env: Env) -> None:
+    stock_portals(env)
+    env.plugin.state.upsert(
+        {"serial": 7000, "name": "a vault portal", "itype": 20, "level": 1, "container": "Vault"}
+    )
+    result = run_portal(env, "7000")
+    assert not result.success
+    assert "not carried" in result.message[0]
+
+
+def test_portal_with_no_match(env: Env) -> None:
+    stock_portals(env)
+    result = run_portal(env, "nosuch")
+    assert not result.success
+    assert "nosuch" in result.message[0]
+    assert env.sent == []
+    assert pending(env) is None
+
+
+def test_portal_with_several_matches_lists_them(env: Env) -> None:
+    stock_portals(env)
+    result = run_portal(env, "portal")
+    assert not result.success
+    assert result.message[0] == "3 portals match; use one of these serials:"
+    assert any("#bp.aardwolf.eq.portal 6001" in line for line in result.message)
+    assert env.sent == []
+
+
+def test_portal_already_worn_only_enters(env: Env) -> None:
+    stock_portals(env)
+    wear(env, 6001, PORTAL_SLOT)
+    env.sent.clear()
+    result = run_portal(env, "canyon")
+    assert result.success
+    assert env.sent == [ENTER]
+    assert pending(env) is None
+    assert env.fake.tasks == []
+
+
+def test_portal_held_with_a_second_weapon_is_restored(env: Env) -> None:
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    wear(env, 2001, WEARLOCS.index("second"))
+    env.sent.clear()
+    run_portal(env, "candlelit")
+    env.fake.tasks[0].close()
+    assert taken_of(env)["previous"]["second"] == 2001
+    # the held portal took the hand: the second weapon came off
+    wear(env, 6002, WEARLOCS.index("hold"))
+    env.invmon(1, 2001, location=WEARLOCS.index("second"))
+    env.sent.clear()
+    arrive(env, 101)
+    assert env.sent == ["remove 6002", "wear 2001 second"]
+
+
+def test_a_second_portal_command_restores_the_first(env: Env) -> None:
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    run_portal(env, "canyon")
+    wear(env, 6001, PORTAL_SLOT)
+    env.sent.clear()
+    run_portal(env, "candlelit")
+    assert taken_of(env)["serial"] == 6002
+    assert env.sent[-1] == ENTER
+    assert len(env.fake.tasks) == 2
+    for task in env.fake.tasks:
+        task.close()
+
+
+def test_disconnect_forgets_the_taken_portal(env: Env) -> None:
+    stock_portals(env)
+    run_portal(env, "canyon")
+    env.fake.tasks[0].close()
+    env.sent.clear()
+    env.disconnect()
+    assert pending(env) is None
+    assert env.sent == []
+
+
+def test_portal_command_needs_keywords() -> None:
+    from aardwolf.eq.plugin._eq import EqPlugin
+
+    names = [a["args"][0] for a in EqPlugin._command_portal.command_data.arguments]
+    assert names == ["keywords"]
+    assert EqPlugin._command_portal.command_data.arguments[0]["kwargs"]["nargs"] == "+"
+
+
+# the port alias
+
+
+def test_alias_is_not_added_without_the_aliases_plugin(env: Env) -> None:
+    env.plugin._add_port_alias()
+    assert env.fake.aliases == {}
+
+
+def test_alias_is_added_when_aliases_is_loaded(env: Env) -> None:
+    env.fake.existing.add(ALIAS_API)
+    env.plugin._add_port_alias()
+    assert env.fake.aliases == {
+        "port": {"expansion": "#bp.aardwolf.eq.portal", "group": "aardwolf_eq"}
+    }
+    env.plugin._add_port_alias()
+    assert len(env.fake.aliases) == 1
+
+
+def test_alias_is_added_from_the_late_events(env: Env) -> None:
+    env.fake.existing.add(ALIAS_API)
+    env.plugin._eventcb_add_port_alias()
+    assert "port" in env.fake.aliases
+
+
+def test_a_users_port_alias_is_kept_and_not_removed(env: Env) -> None:
+    env.fake.existing.add(ALIAS_API)
+    env.fake.aliases["port"] = {"expansion": "recall", "group": ""}
+    env.plugin._add_port_alias()
+    assert env.fake.aliases["port"]["expansion"] == "recall"
+    env.plugin.is_reloading_f = False
+    env.plugin._phook_uninitialize()
+    assert env.fake.aliases["port"]["expansion"] == "recall"
+
+
+def test_unload_removes_our_alias_and_reload_keeps_it(env: Env) -> None:
+    env.fake.existing.add(ALIAS_API)
+    env.plugin._add_port_alias()
+    env.plugin.is_reloading_f = True
+    env.plugin._phook_uninitialize()
+    assert "port" in env.fake.aliases
+    env.plugin._invmon_on = True
+    env.plugin.is_reloading_f = False
+    env.plugin._phook_uninitialize()
+    assert env.fake.aliases == {}
+
+
+def test_uninitialize_forgets_a_waiting_portal_without_restoring(env: Env) -> None:
+    stock_portals(env)
+    run_portal(env, "canyon")
+    env.fake.tasks[0].close()
+    env.sent.clear()
+    env.plugin.is_reloading_f = False
+    env.plugin._phook_uninitialize()
+    assert pending(env) is None
+    assert env.sent == []

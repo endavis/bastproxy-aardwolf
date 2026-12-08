@@ -47,28 +47,16 @@ DIRECTION_LETTERS = {
 NORECALL_REGEX = r"^You cannot (recall|return home) from this room\."
 # the direction of an exit from * that uses a portal item, followed by the item serial
 PORTAL_PREFIX = "eqportal:"
-# the wear slot of a portal item the character has bought, and the one a portal is held in
-# otherwise; a plain wear puts the portal in the right one. Both are eq's wear location names.
-PORTAL_WEARLOC = "portal"
-HELD_WEARLOC = "hold"
-# a held portal takes the hand, so wearing it can clear the off-hand slots: a second weapon or a
-# shield. They are noted before the wear and worn back after the portal is put away.
-SECOND_WEARLOC = "second"
-SHIELD_WEARLOC = "shield"
-OFFHAND_WEARLOCS = (SECOND_WEARLOC, SHIELD_WEARLOC)
 PORTAL_ITYPE = OBJECTTYPESREV["portal"]
 # the eq plugin is a soft dependency: its APIs are used by name, and only when they exist
 API_EQ_ITEM_GET = "plugins.aardwolf.eq:item.get"
-API_EQ_WORN_GET = "plugins.aardwolf.eq:eq.worn.get"
-API_EQ_ITEM_PUT = "plugins.aardwolf.eq:item.put"
-API_EQ_ITEM_EQUIP = "plugins.aardwolf.eq:item.equip"
+API_EQ_PORTAL_USE = "plugins.aardwolf.eq:portal.use"
+API_EQ_PORTAL_RESTORE = "plugins.aardwolf.eq:portal.restore"
 API_EQ_ITEM_UNEQUIP = "plugins.aardwolf.eq:item.unequip"
 API_EQ = (
     API_EQ_ITEM_GET,
-    API_EQ_WORN_GET,
-    API_EQ_ITEM_PUT,
-    API_EQ_ITEM_EQUIP,
-    API_EQ_ITEM_UNEQUIP,
+    API_EQ_PORTAL_USE,
+    API_EQ_PORTAL_RESTORE,
 )
 FLAG_NOPORTAL = "noportal"
 FLAG_NORECALL = "norecall"

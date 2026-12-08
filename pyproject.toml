@@ -321,6 +321,7 @@ pytest_add_cli_args_test_selection = [
     "tests/test_eq_display.py",
     "tests/test_eq_libs.py",
     "tests/test_eq_plugin.py",
+    "tests/test_eq_portal.py",
     "tests/test_eqdb_libs.py",
     "tests/test_eqdb_plugin.py",
     "tests/test_eventu.py",

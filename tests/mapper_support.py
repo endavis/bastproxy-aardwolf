@@ -10,6 +10,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from aardwolf.eq.libs import PortalSwap, TakenPortal
+
 if TYPE_CHECKING:
     from bastproxy.plugins.core.commands import CommandResult
 
@@ -64,13 +66,26 @@ class FakeEq:
 
     def table(self) -> dict[str, Callable[..., Any]]:
         """Return the fakes by full API name."""
+        swap = PortalSwap(
+            lambda serial: copy.deepcopy(self.items.get(int(serial))),
+            self._worn_get,
+            lambda *a: self.calls.append(("put", *a)),
+            self._equip,
+        )
         return {
             f"{EQ}:item.get": lambda serial: copy.deepcopy(self.items.get(int(serial))),
-            f"{EQ}:eq.worn.get": self._worn_get,
-            f"{EQ}:item.put": lambda *a: self.calls.append(("put", *a)),
-            f"{EQ}:item.equip": self._equip,
+            f"{EQ}:portal.use": lambda serial, send=None: self._portal_use(swap, serial, send),
+            f"{EQ}:portal.restore": lambda taken: swap.restore(TakenPortal.from_dict(taken)),
             f"{EQ}:item.unequip": lambda *a: self.calls.append(("unequip", *a)),
         }
+
+    @staticmethod
+    def _portal_use(
+        swap: PortalSwap, serial: int, send: Callable[[list[str]], None] | None
+    ) -> dict[str, Any]:
+        """Run eq's portal.use steps over the fake items."""
+        error, taken = swap.use(int(serial), send or (lambda commands: None))
+        return {"error": error, "taken": taken.as_dict() if taken else None}
 
     def _worn_get(self, location: str) -> dict[str, Any] | None:
         serial = self.worn.get(location)
