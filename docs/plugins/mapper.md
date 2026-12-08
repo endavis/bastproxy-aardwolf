@@ -98,7 +98,9 @@ core `plugins.client.mapper`, so loading it loads them too.
   portal-list reference. The item must be known to the eq plugin (`plugins.aardwolf.eq:item.get`)
   and be a portal (`itype`); otherwise nothing is sent. eq is a soft dependency, reached only
   through its APIs when they exist, so text portals work without it.
-  - *Recording.* The portal is taken out of its container and worn with a plain `wear <serial>`,
+  - *Recording.* The wearing and the putting back are the eq plugin's `portal.use` and
+    `portal.restore` (see [eq Portals](eq.md#portals)); the mapper keeps the handle `portal.use` returns and
+    chooses when to restore. The portal is taken out of its container and worn with a plain `wear <serial>`,
     which puts it in the `portal` wear slot when the character has bought that slot and holds it
     otherwise. Before the wear the items eq lists in the `portal` and `hold` slots are noted, and
     `enter` is sent. The next room change is stored as an exit from `*` and the portal goes back

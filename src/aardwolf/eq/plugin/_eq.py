@@ -1,5 +1,6 @@
 """Aardwolf eq plugin: track the items the character wears, carries, keeps and stores."""
 
+import asyncio
 import copy
 import functools
 import logging
@@ -17,9 +18,17 @@ from aardwolf._libs.eventu import own_event, own_events
 from aardwolf._libs.itemu import WEARLOCS
 
 from ..libs import (
+    ALIAS_GROUP,
+    ALIAS_NAME,
     API_A102_TOGGLE,
+    API_ALIAS_ADD,
+    API_ALIAS_GET,
+    API_ALIAS_REMOVE,
     API_EQDB_SAVE,
+    EVENT_ALIASES_LOADED,
     EVENT_DISCONNECT,
+    EVENT_GMCP_ROOM,
+    EVENT_POST_STARTUP,
     EVENTS,
     FIXED_TYPES,
     GROUP_DATA,
@@ -28,6 +37,9 @@ from ..libs import (
     INVMON_OPTION,
     KEYRING,
     PLACE_KEYS,
+    PORTAL_COMMAND_TAIL,
+    PORTAL_ITYPE,
+    PORTAL_TIMEOUT,
     TRIGGERS,
     VAULT,
     VAULT_NOT_READ,
@@ -35,12 +47,18 @@ from ..libs import (
     DisplayOptions,
     EqState,
     InvmonOutcome,
+    PortalSwap,
+    TakenPortal,
     TriggerSpec,
     TypeSpec,
+    choice_lines,
     container_lines,
     container_type,
+    find_portals,
     get_command,
     inventory_extra_lines,
+    is_carried,
+    is_our_alias,
     parse_item_line,
     put_command,
     quote_arg,
@@ -81,6 +99,11 @@ class EqPlugin(BasePlugin):
         self._bag_types: set[str] = set()
         # True while this plugin asks option 102 for the invmon tags
         self._invmon_on = False
+        # the portal the portal command took, as the handle of ``portal.use``, and the room it
+        # was used in; None when nothing waits for a new room
+        self._portal_taken: dict[str, Any] | None = None
+        self._portal_room: object = None
+        self._portal_token = 0
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -100,10 +123,17 @@ class EqPlugin(BasePlugin):
         # nothing is tracked without the invmon tags, so ask for them
         self.api(API_A102_TOGGLE)(INVMON_OPTION, True)
         self._invmon_on = True
+        self._add_port_alias()
 
     @RegisterPluginHook("uninitialize", priority=10)
     def _phook_uninitialize(self) -> None:
-        """Take back the invmon request, on reload and on unload, so the counts stay balanced."""
+        """Take back the invmon request, on reload and on unload, so the counts stay balanced.
+
+        A portal the command took is forgotten, not restored. The ``port`` alias goes on an
+        unload, when it is still ours; a reload keeps it, with its id and hits.
+        """
+        self._portal_forget()
+        self._remove_port_alias()
         if not self._invmon_on:
             return
         self._invmon_on = False
@@ -191,7 +221,11 @@ class EqPlugin(BasePlugin):
 
     def _send(self, command: str) -> None:
         """Send a command to the MUD."""
-        SendDataDirectlyToMud(NetworkData([command], owner_id=f"{self.plugin_id}:send"))()
+        self._send_all([command])
+
+    def _send_all(self, commands: list[str]) -> None:
+        """Send commands to the MUD."""
+        SendDataDirectlyToMud(NetworkData(commands, owner_id=f"{self.plugin_id}:send"))()
 
     def _parse(self, noansi: str) -> dict[str, Any] | None:
         """Parse the current line, or the text given, as an item line."""
@@ -358,10 +392,121 @@ class EqPlugin(BasePlugin):
         """Forget the items, abandon a block in progress and remove the bag types."""
         self.state.reset()
         self._stop_reading()
+        self._portal_forget()
         for cid in sorted(self._bag_types):
             self._remove_bag_type(cid)
 
+    @RegisterToEvent(event_name=EVENT_GMCP_ROOM)
+    def _eventcb_room_info(self) -> None:
+        """A room arrived: when it is not the room the portal was used in, put the portal back."""
+        if self._portal_taken is None:
+            return
+        data = self._record().get("data")
+        num = data.get("num") if isinstance(data, Mapping) else None
+        if num is None or num == self._portal_room:
+            return
+        self._portal_restore()
+
+    @RegisterToEvent(event_name=EVENT_ALIASES_LOADED)
+    @RegisterToEvent(event_name=EVENT_POST_STARTUP)
+    def _eventcb_add_port_alias(self) -> None:
+        """The aliases plugin may be loaded now: add the ``port`` alias."""
+        self._add_port_alias()
+
+    # the port alias
+
+    def _add_port_alias(self) -> None:
+        """Add the ``port`` alias for the portal command, when aliases is loaded.
+
+        It is added when no ``port`` exists and kept when it is ours. Any other ``port`` is the
+        user's and is left alone.
+        """
+        if not self.api("libs.api:api.exists")(API_ALIAS_ADD):
+            return
+        existing = self.api(API_ALIAS_GET)(ALIAS_NAME)
+        if existing is not None and not is_our_alias(existing):
+            log_to(
+                [self.plugin_id],
+                logging.DEBUG,
+                "the %s alias is the user's, so the portal alias is not added",
+                ALIAS_NAME,
+            )
+            return
+        prefix = self.api("plugins.core.commands:command.prefix.get")()
+        self.api(API_ALIAS_ADD)(ALIAS_NAME, f"{prefix}{PORTAL_COMMAND_TAIL}", ALIAS_GROUP)
+
+    def _remove_port_alias(self) -> None:
+        """Remove the ``port`` alias on an unload, when it is still the one this plugin added."""
+        if not self.api("libs.api:api.exists")(API_ALIAS_ADD) or self.is_reloading_f:
+            return
+        if is_our_alias(self.api(API_ALIAS_GET)(ALIAS_NAME)):
+            self.api(API_ALIAS_REMOVE)(ALIAS_NAME)
+
+    # the portal command
+
+    def _portal_swap(self) -> PortalSwap:
+        """Return the portal steps, run through this plugin's own item methods."""
+        return PortalSwap(
+            self.state.item_copy,
+            self.state.worn_at,
+            self._api_item_put,
+            self._api_item_equip,
+        )
+
+    def _portal_forget(self) -> None:
+        """Forget a portal that waits for a new room, without putting it back."""
+        self._portal_taken = None
+        self._portal_token += 1
+
+    def _portal_restore(self) -> None:
+        """Put the waiting portal back and wear what it displaced."""
+        taken = self._portal_taken
+        if taken is None:
+            return
+        self._portal_forget()
+        if not self._api_portal_restore(taken):
+            log_to(
+                [self.plugin_id],
+                logging.WARNING,
+                "portal %s was put back but eq has not seen which slot it took; nothing re-worn",
+                taken.get("serial"),
+            )
+
+    async def _portal_timeout(self, token: int, seconds: float) -> None:
+        """Put the portal back when no new room arrives in time."""
+        await asyncio.sleep(seconds)
+        if token == self._portal_token and self._portal_taken is not None:
+            self._portal_restore()
+
     # APIs
+
+    @AddAPI(
+        "portal.use",
+        description="wear a portal item and send enter; the caller keeps the returned handle",
+    )
+    def _api_portal_use(
+        self, serial: int | str, send: Callable[[list[str]], None] | None = None
+    ) -> dict[str, Any]:
+        """Wear a portal item and send ``enter``.
+
+        ``send`` receives the commands to send; without it they go to the MUD from this plugin.
+        The result holds ``error`` (None when it worked) and ``taken``, the handle for
+        ``portal.restore``, or None when the portal was already worn or held and nothing needs
+        putting back.
+        """
+        number = to_serial(serial)
+        if number is None:
+            return {"error": f"{serial} is not a serial number", "taken": None}
+        error, taken = self._portal_swap().use(number, send or self._send_all)
+        return {"error": error, "taken": taken.as_dict() if taken else None}
+
+    @AddAPI(
+        "portal.restore",
+        description="put a portal item taken by portal.use back and wear what it displaced",
+    )
+    def _api_portal_restore(self, taken: Mapping[str, Any]) -> bool:
+        """Put the portal back and wear the displaced items; False when none could be decided."""
+        return self._portal_swap().restore(TakenPortal.from_dict(taken))
 
     @AddAPI("item.get", description="return a copy of an item by serial, or None")
     def _api_item_get(self, serial: int | str) -> dict[str, Any] | None:
@@ -513,6 +658,51 @@ class EqPlugin(BasePlugin):
         lines = [f"Item {serial}"]
         lines.extend(f"{key}: {item[key]}" for key in sorted(item) if key != "serial")
         return CommandResult(True, lines)
+
+    @AddCommand()
+    @AddParser(description="use a portal item you carry, by name or serial")
+    @AddArgument(
+        "keywords",
+        help="words of the portal's name, or the serial of the portal item",
+        nargs="+",
+    )
+    def _command_portal(self) -> CommandResult:
+        """Wear a portal found by name, enter it, and put the gear back when the room changes."""
+        words = [str(word) for word in self._args().get("keywords", [])]
+        items = self.state.items
+        serial = to_serial(words[0]) if len(words) == 1 else None
+        if serial is not None:
+            item = items.get(serial)
+            if item is None:
+                return CommandResult(False, [f"eq does not know item {serial}"])
+            if item.get("itype") != PORTAL_ITYPE:
+                return CommandResult(False, [f"item {serial} is not a portal"])
+            if not is_carried(items, item):
+                return CommandResult(False, [f"item {serial} is not carried"])
+        else:
+            found = find_portals(items, words)
+            text = " ".join(words)
+            if not found:
+                return CommandResult(False, [f"no portal you carry matches '{text}'"])
+            if len(found) > 1:
+                prefix = self.api("plugins.core.commands:command.prefix.get")()
+                return CommandResult(False, choice_lines(found, str(prefix)))
+            item = found[0]
+            serial = int(item["serial"])
+        self._portal_restore()
+        room = self._gmcp_value("room.info.num")
+        result = self._api_portal_use(serial)
+        if result["error"]:
+            return CommandResult(False, [str(result["error"])])
+        name = item.get("name") or serial
+        if result["taken"] is not None:
+            self._portal_taken = result["taken"]
+            self._portal_room = room
+            self.api("libs.asynch:task.add")(
+                self._portal_timeout(self._portal_token, PORTAL_TIMEOUT),
+                f"{self.plugin_id}:portal",
+            )
+        return CommandResult(True, [f"Using {name} ({serial})"])
 
     @AddCommand(format=False, preamble=False)
     @AddParser(description="get an item, from wherever it is")

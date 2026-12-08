@@ -38,6 +38,9 @@ feature `INVMONTAGS` (20), the setting the `invmon` command toggles. It takes th
 it unloads. The old plugin left this to the player. The `{invmon}` and `{invitem}` lines are
 kept from the client: the plugin still reads them, and other lines are shown as usual.
 
+The aliases plugin is optional. When it is loaded the plugin adds the alias `port` for the
+[portal command](#i-want-to-use-a-portal-by-name); see [Portals](#portals).
+
 ## Behaviour
 
 - **Containers.** `Inventory`, `Worn`, `Keyring` and `Vault`, and one container per bag the
@@ -114,6 +117,38 @@ place the item came from, and so does wearing an item that came from Worn.
 The action numbers 9 to 12 and which of them are followed by a 3 or a 4 were taken from the old
 plugin and have not been checked against Aardwolf; see the live check in the pull request.
 
+### Portals
+
+The plugin wears a portal item, sends `enter` and puts the gear back, for the
+[portal command](#i-want-to-use-a-portal-by-name) and for the [mapper plugin](mapper.md), which
+calls the same steps through the `portal.use` and `portal.restore` APIs.
+
+- **Wearing.** A plain `wear <serial>` puts the portal in the `portal` slot when the character has
+  bought that slot and holds it otherwise. Before the wear the items eq lists in the `portal`,
+  `hold`, `second` and `shield` slots are noted, because a held portal takes the hand and can clear
+  the second weapon or the shield. A portal already in the `portal` or `hold` slot, or worn, only
+  gets `enter`, and nothing is restored.
+- **Putting back.** The portal goes back where it came from. Then the item that was in the slot the
+  portal took is worn there again (the slot eq lists the portal in, or else each noted slot whose
+  item changed). A held portal brings back the held item first, then the second weapon or the
+  shield, once the hand is free. When eq has not seen which slot the portal took, the portal is put
+  back, nothing is re-worn and the plugin logs a warning.
+- **The handle.** `portal.use` returns a handle (`taken`) and the caller keeps it, so the command
+  and a mapper walk never share state. `portal.restore` takes it back.
+- **The command's room check.** The portal command restores when GMCP `room.info` names a room
+  other than the one the portal was used in. It listens to core's GMCP event
+  `ev_libs.net.mud_gmcp_room.info`, so it has no dependency on another plugin. When no new room
+  arrives within 5 seconds (a refused portal, or one that leads nowhere) it restores anyway. A
+  disconnect or an unload forgets the taken portal without restoring it.
+- **Carried.** The command finds a portal that is worn, in the inventory, or in a bag that is
+  carried (a bag in a bag included). A portal in the vault or on the keyring is not carried: the
+  vault works only in a bank, and a portal does not go on the keyring.
+- **The `port` alias.** The plugin adds it, in the group `aardwolf_eq`, when the aliases plugin is
+  loaded and no `port` alias exists: at load, when aliases loads later, and when startup ends (the
+  plugin loaded events are not raised during startup). An alias `port` that is not this one is the
+  user's and is left alone. An unload removes the alias when it is still this one, and a reload
+  keeps it. Aliases is not a dependency.
+
 ## MUD output
 
 The forms below are the ones the plugin matches. The item values are made up.
@@ -156,6 +191,8 @@ All are `plugins.aardwolf.eq:<name>`.
 | API | Returns |
 | :--- | :--- |
 | `item.get(serial)` | a copy of the item, or `None`; the serial may be an int or text |
+| `portal.use(serial, send=None)` | `{"error": str or None, "taken": dict or None}`: wears the portal item and sends `enter`. `send` is a callable that takes the list of commands; without it the plugin sends them. `taken` is the handle for `portal.restore`, and is `None` when the portal was already in the `portal` or `hold` slot or worn, so nothing needs putting back |
+| `portal.restore(taken)` | `True` when the portal was put back and the displaced items were worn; `False` when eq had not seen which slot the portal took, so nothing was re-worn |
 | `item.find.by.name(name)` | copies of the items with `name` in their name, case sensitive |
 | `container.get(cid)` | `{cid, items}`, with `slots` for Worn and `counts` for Vault, or `None`; `items` are serials |
 | `container.refresh(cid)` | `True` when the read of one container was queued: `Worn`, `Inventory`, `Keyring`, `Vault` (names are not case sensitive) or a bag serial, as an int or text. `False` for an unknown container, or for the vault outside a bank |
@@ -177,10 +214,46 @@ Commands go to the MUD with `SendDataDirectlyToMud`.
 | :--- | :--- |
 | `#bp.aardwolf.eq.refresh` | queues worn, inventory, keyring, the vault in a bank, and the bags |
 | `#bp.aardwolf.eq.icache [serial]` | shows `Item <serial>` and one sorted `key: value` line per field, or says it is not cached or not a serial; without a serial it says how many items are in the cache |
+| `#bp.aardwolf.eq.portal <words or serial>` (alias `port`) | uses a portal item you carry. Words match whole words of the item name, not case sensitive, and every word must match. A serial uses that item. With no match, or several, nothing is sent and the output says so; several matches list each serial. See [I want to use a portal by name](#i-want-to-use-a-portal-by-name) |
 | `#bp.aardwolf.eq.get [item] [words]` | with a known serial, fetches the item; otherwise sends `get <item> [words]`, quoting words that hold spaces; bare, it sends `get` |
 | `#bp.aardwolf.eq.put [item] [bag]` | with a known item and no bag, puts it back where it came from; with a known bag serial, puts it there; otherwise sends `put <item> [words]`; bare, it sends `put` |
 | `#bp.aardwolf.eq.eq [-n] [-c] [-s]` | shows what is worn, one row per slot with its location, flags, level and name. `-n` leaves out the flags, `-c` adds the score and `-s` the serial. Empty optional locations (the medals, `second`, the floating, tattoo, `above`, `portal` and `sleeping` slots) are hidden, and so are the empty `shield` and `hold` while `second` is filled |
 | `#bp.aardwolf.eq.inv [container] [-n] [-c] [-s] [-g]` | shows `Inventory` (the default), `Worn`, `Keyring`, `Vault` or the bag with that serial; names are not case sensitive. Identical items (same name, flags and level) fold into one row counted as `(  n)`, with the serial `Many` under `-s`; `-g` turns grouping off. The inventory ends with the keyring count and, once the vault was read and it holds items, the vault counts. An empty container says `You have nothing in <container>`, an unread vault says to go to a bank and use `#bp.aardwolf.eq.refresh`, and an unknown container says `container <x> does not exist` |
+
+## I want to use a portal by name
+
+Use `port` (the alias) or the full command, with words of the portal's name:
+
+```text
+#bp.aardwolf.eq.portal can
+port can
+```
+
+`can` has to be a whole word, so `port canyon` finds `a swirling portal to the canyon` and `port can`
+does not. Every word you give has to be in the name, in any order, so `port swirling canyon` works.
+The plugin takes the portal out of its bag if it needs to, wears it, sends `enter`, and puts it
+back once you arrive in the new room. Whatever the portal pushed out of its slot is worn again.
+
+When two or more portals match, nothing is sent and each one is listed with the command that picks
+it, by serial:
+
+```text
+3 portals match; use one of these serials:
+  #bp.aardwolf.eq.portal 6001   a swirling portal to the canyon (level 50)
+  #bp.aardwolf.eq.portal 6002   a candlelit portal (level 60)
+```
+
+Use the serial, or add a word to the name:
+
+```text
+#bp.aardwolf.eq.portal 6001
+port canyon
+```
+
+A portal you already wear or hold only gets `enter`, and nothing is moved or put back. When you hold
+a portal in your hand it can take the hand from a second weapon or a shield; they are worn again,
+after the portal is put away. Only portals you carry are found: not the vault, and not the keyring.
+Without the aliases plugin loaded, or with a `port` alias of your own, use the full command.
 
 ## From the old plugin
 

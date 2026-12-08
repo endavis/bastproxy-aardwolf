@@ -28,10 +28,9 @@ from ..libs import (
     ALL_LINES_ID,
     ANYWHERE,
     API_EQ,
-    API_EQ_ITEM_EQUIP,
     API_EQ_ITEM_GET,
-    API_EQ_ITEM_PUT,
-    API_EQ_WORN_GET,
+    API_EQ_PORTAL_RESTORE,
+    API_EQ_PORTAL_USE,
     API_SKILL_IS_AFFECTED,
     AREAS_COMMAND,
     AREAS_COMMAND_REGEX,
@@ -78,20 +77,17 @@ from ..libs import (
     GRID_WATCHED_COMMANDS,
     GROUP_DOORS,
     GROUP_GRID,
-    HELD_WEARLOC,
     IMPORT_BATCH,
     IMPORT_SLICE,
     MAPPER,
     NOPORTAL_REGEX,
     NORECALL_REGEX,
-    OFFHAND_WEARLOCS,
     PLACE_COLUMNS,
     PLACE_KINDS,
     PLACE_TEXT_COLUMNS,
     PORTAL_COLUMNS,
     PORTAL_ITYPE,
     PORTAL_TEXT_COLUMNS,
-    PORTAL_WEARLOC,
     REFUSAL_BLOCKED,
     REFUSAL_CLOSED,
     SEARCHES,
@@ -176,18 +172,6 @@ def _chunks(items: list[Any], rows: Callable[[Any], int]) -> Iterator[list[Any]]
 
 
 @dataclass
-class _TakenPortal:
-    """A portal item taken for a use: where it came from and what the slots it can clear held.
-
-    ``previous`` holds the portal, held, second-weapon and shield slots, in that order.
-    """
-
-    serial: int
-    container: str | None
-    previous: dict[str, int | None]
-
-
-@dataclass
 class _GridWalk:
     """A grid fallback leg: plain moves on the continent toward a stored connecting room.
 
@@ -222,7 +206,7 @@ class MapperPlugin(BasePlugin):
         self._cexit_token = 0
         self._pending_portal: tuple[int, int, int] | None = None
         self._portal_token = 0
-        self._taken: _TakenPortal | None = None
+        self._taken: dict[str, Any] | None = None
         self._held_walk: tuple[Sequence[tuple[float, list[str]] | PortalStep], int] | None = None
         self._closed: frozenset[str] = frozenset()
         self._closed_at = 0
@@ -1187,18 +1171,11 @@ class MapperPlugin(BasePlugin):
         name = str(item.get("name") or "") if item else ""
         return self._escape(name) if name else str(serial)
 
-    def _worn_serial(self, location: str) -> int | None:
-        """Return the serial of the item eq lists in a wear location, or None."""
-        worn: dict[str, Any] | None = self.api(API_EQ_WORN_GET)(location)
-        return to_int(worn.get("serial")) if worn else None
-
     def _use_portal(self, serial: int) -> str | None:
         """Take a portal item, wear it and send enter; return why it cannot, else None.
 
-        A plain wear puts the portal in the portal slot when the character has bought it and
-        holds it otherwise. A held portal can also clear the second weapon or the shield, so
-        the items of the portal, held, second and shield slots are all noted for
-        `_restore_portal` to wear back once the portal is put away and the hand is free.
+        Eq's ``portal.use`` does the wearing; the mapper keeps the handle it returns, for
+        `_restore_portal` to put the portal back and wear back what it displaced.
         """
         self._restore_portal()
         if not self._eq_ready():
@@ -1206,39 +1183,11 @@ class MapperPlugin(BasePlugin):
         item = self._eq_item(serial)
         if item is None:
             return f"eq does not know item {serial}"
-        previous = {
-            loc: self._worn_serial(loc) for loc in (PORTAL_WEARLOC, HELD_WEARLOC, *OFFHAND_WEARLOCS)
-        }
-        in_hand = serial in (previous[PORTAL_WEARLOC], previous[HELD_WEARLOC])
-        if in_hand or item.get("container") == "Worn":
-            self._mud(["enter"])
-            return None
-        self.api(API_EQ_ITEM_EQUIP)(serial)
-        container = item.get("container")
-        self._taken = _TakenPortal(serial, str(container) if container else None, previous)
-        self._mud(["enter"])
+        result: dict[str, Any] = self.api(API_EQ_PORTAL_USE)(serial, self._mud)
+        if result.get("error"):
+            return str(result["error"])
+        self._taken = result.get("taken")
         return None
-
-    def _displaced_slots(self, taken: _TakenPortal) -> list[str]:
-        """Return the wear locations whose previous item the portal replaced.
-
-        A portal in the portal slot displaced that slot's item only. A portal held in the hand
-        displaced the held item and may have cleared the second weapon or the shield, so the
-        held slot comes first, then each off-hand slot that held something and now holds
-        another item or nothing. When eq has not yet seen where the portal went, every slot
-        whose item changed since it was noted is returned, the portal slot first. The caller
-        wears these back only after the portal is put away, so the hand is free.
-        """
-        if self._worn_serial(PORTAL_WEARLOC) == taken.serial:
-            return [PORTAL_WEARLOC]
-        if self._worn_serial(HELD_WEARLOC) == taken.serial:
-            return [HELD_WEARLOC] + [
-                loc
-                for loc in OFFHAND_WEARLOCS
-                if taken.previous.get(loc) is not None
-                and self._worn_serial(loc) != taken.previous[loc]
-            ]
-        return [loc for loc, was in taken.previous.items() if self._worn_serial(loc) != was]
 
     def _restore_portal(self) -> None:
         """Put the taken portal back where it came from and wear what it displaced."""
@@ -1248,21 +1197,13 @@ class MapperPlugin(BasePlugin):
         self._taken = None
         if not self._eq_ready():
             return
-        slots = self._displaced_slots(taken)
-        if taken.container:
-            self.api(API_EQ_ITEM_PUT)(taken.serial, taken.container)
-        if not slots:
+        if not self.api(API_EQ_PORTAL_RESTORE)(taken):
             log_to(
                 self.plugin_id,
                 logging.WARNING,
                 "portal %s was put back but eq has not seen which slot it took; nothing re-worn",
-                taken.serial,
+                taken.get("serial"),
             )
-            return
-        for loc in slots:
-            was = taken.previous[loc]
-            if was:
-                self.api(API_EQ_ITEM_EQUIP)(was, loc)
 
     def _finish_portal(self, uid: str) -> None:
         """Store the portal being recorded when the new room arrives."""
