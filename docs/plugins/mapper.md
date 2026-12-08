@@ -68,6 +68,21 @@ core `plugins.client.mapper`, so loading it loads them too.
   sent only for a step that starts in the room the character is in, so `w, w` from a room showing
   `(west)` sends `open w` once. The closed exits stay while a walk ends and are forgotten on a
   disconnect, or on a room change that no exits line came before.
+  *Door memory.* The map remembers which exits are doors, in the exit's requirement:
+  `{"door": true}`, or `{"door": true, "warded": true}` for a door pass door cannot get through.
+  The keys sit beside `level`, `tier` and `serial`; the path search ignores them. A flag is never
+  removed by the plugin, only a flag the map already has an exit for is written, and it is written
+  only when new. The plugin learns a door from: an exits line that shows the direction closed, read
+  when the room arrives and at a step's pre-step, and only when the line's full set of plain
+  directions equals the room's stored plain exits (see Limitations); the closed line on a walk step; the wards line,
+  which also marks it warded. The pre-step then returns `open <dir>` for every step whose exit is a
+  known door, so a `goto` opens each door on its path, once per step. Under `pass door` nothing is
+  opened, except a warded door. *Doors a goto meets.* While a `goto` is running, the closed and wards
+  lines are read only to learn: the plugin remembers the steps the goto asked about and teaches the
+  step leaving the room the run stopped in, sending no `open` and no retry. This is how a warded door
+  is learned under pass door. The route ends when the character arrives at a room it does not leave,
+  or at its end, or when a core walk starts or the link drops. Resuming the goto then opens the door
+  from the stored flag, with no exits line needed.
 - **Custom exits first on a tie.** The plugin registers an exit preference with the core mapper:
   when a plain exit and a custom exit (`cexit`) reach a room at the same cost, the path uses the
   custom exit, whichever was stored first. A cheaper plain exit still wins. Portals and recalls
@@ -76,7 +91,8 @@ core `plugins.client.mapper`, so loading it loads them too.
   allowed when the character tier, from GMCP `char.base.tier`, is at least `tier` and the level, from
   `char.status.level`, is at least `level`. For an exit from `*` or `**` (a portal or an
   anywhere command), the level counts as `level + 10 * tier`. An unknown level counts as 201 and an
-  unknown tier as 0. A requirement that is not a dict of ints blocks the exit.
+  unknown tier as 0. A requirement that is not a dict of ints blocks the exit. Other keys, such as
+  `serial`, `door` and `warded`, are ignored by this check.
 - **Movement.** Plain directions (`n s e w u d`) are joined into `run` speedwalks, as in `run 3n2e`.
   A run of one step is sent as the bare direction. Any other step, such as `enter aylor` or a custom
   exit, is split on `;` and each part is sent as a command. A `wait(N)` part (N seconds, up to 40,
@@ -89,7 +105,8 @@ core `plugins.client.mapper`, so loading it loads them too.
   `open north;wait(2);north`. The commands of an imported MUSHclient custom exit already have this
   form.
 - **Exit locks.** `lockexit` sets the level an exit needs, on any exit, plain or custom. A lock is
-  the same `{"level": n}` requirement the import writes, so the path search honours it.
+  the same `{"level": n}` requirement the import writes, so the path search honours it. It keeps the
+  `door` and `warded` flags of the exit.
 - **Portals and recall.** `portal` stores the portal under `*`, and recall under `**`. The commands
   `recall`, `home` and `hom` are stored as recalls without a flag. The path search uses a portal
   from the first room that is not `noportal`, and a recall from the first that is not `norecall`.
@@ -316,6 +333,13 @@ disconnect; a manual `readareas` is not held back by the cooldown but still star
 - The early `open` assumes the exits line arrives before the room's GMCP move; this is not
   verified on the live MUD. If it came after, the first step would get no `open` and the closed
   line would handle the door.
+- The order of the exits line and the room's GMCP move is not verified on the live MUD, so door
+  memory never trusts it: a door is learned from an exits line only when the line's full set of
+  plain directions, open and closed, equals the plain exits stored for the room it would be
+  attributed to, and not also those of the other candidate room (the previous room on arrival;
+  the current and previous rooms at the pre-step). A wrong order, an exit the map has not stored
+  yet or two rooms with the same plain exits means the door is not learned (a debug line says
+  why), never learned on the wrong room. The early `open` is unaffected. No command clears a door or warded flag; a flag the plugin learned wrongly stays.
 - A blind character may see the noportal and norecall lines differently; the old MUSHclient plugin
   checked for blindness first, this one does not.
 - If the core mapper is reloaded without this plugin, the callbacks are lost until the plugin is
@@ -341,6 +365,7 @@ deprecated.
 | `cexitdel [command]` | Delete a custom exit of the current room, or all of them. |
 | `cexitpurge [here\|all\|<area>] [-c]` | Count, or with `-c` delete, the custom exits of an area or of every area. |
 | `lockexit [exit] [-r ROOM] [-l LEVEL]` | List the exits of a room, show the lock of one, or set it. |
+| `doors [-r ROOM]` | List the exits of a room remembered as doors, and which are warded. |
 | `portal <command\|serial> [-l LEVEL] [-t TOUID] [-r]` | Add a portal that leads to a room; a serial uses the portal item and records where it leads. |
 | `portals [filter]` | The numbered portals and recalls, sorted by area. |
 | `portalchange <#N\|command> <new command>` | Change the command of a portal. |
@@ -361,7 +386,7 @@ and a telnet client sees the same aligned text. A row without a real room (empty
 links. The room is the one found for a search, the source room of a custom exit (where you use the
 exit, and where `cexitdel` works from), and the destination of a portal (`walkto` starts with portals
 enabled, so it reaches the destination through one). The code is shared with the statdb `mobkills`
-Go column in `src/aardwolf/_libs/golinks.py`. `lockexit` has no Go column.
+Go column in `src/aardwolf/_libs/golinks.py`. `lockexit` and `doors` have no Go column.
 
 The detail searches match the comma separated details of a room, whether it was captured from GMCP or
 imported. An area with no stored rooms reports "area <x> has no mapped rooms"; an area with no match
@@ -382,6 +407,10 @@ reports "No shops found in aylor".
   `all` does not stall the proxy.
 - **`lockexit`.** With no exit it lists the room's exits and their levels. With an exit and no `-l` it
   shows the level. `-l N` keeps the target and cost and sets the level; `-l 0` removes the lock.
+  The door and warded flags stay either way.
+- **`doors`.** Lists the exits of the current room (or `-r ROOM`) remembered as doors, sorted by
+  direction, with the room each leads to and whether it is warded. A room with none says so. The
+  core `showroom` also shows the keys under `requires`.
 - **`portal`.** The target defaults to the current room. `--recall` stores the portal as a recall.
   Adding a command under the other kind removes the old one. `portals` numbers the full list, and a
   filter (part of an area id) keeps those numbers. `#N` or the exact command, in quotes when it has

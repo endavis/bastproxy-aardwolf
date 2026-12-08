@@ -804,3 +804,40 @@ def test_lockexit_has_no_go_column(mapped: Env) -> None:
     _go_env(mapped)
     assert mapped.run("lockexit").success
     assert "go" not in {c["key"] for c in mapped.fake.tables[-1][2]}
+
+
+def test_doors_lists_the_doors_of_a_room(mapped: Env) -> None:
+    """The doors of the current room, or of -r, sorted, with whether each is warded."""
+    mapped.fake.exit_add("1", "s", "2", 1, {"level": 10, "door": True, "warded": True})
+    mapped.fake.exit_add("1", "n", "2", 1, {"door": True})
+    result = mapped.run("doors", room=None)
+    assert result.success
+    assert result.message == ["Mapper doors of 1"]
+    assert [c["name"] for c in mapped.fake.tables[-1][2]] == ["exit", "to", "warded"]
+    assert mapped.table_cells() == [("n", "2", "no"), ("s", "2", "yes")]
+    mapped.fake.exit_add("3", "e", "1", 1, {"door": True})
+    assert mapped.run("doors", room="3").success
+    assert mapped.table_cells() == [("e", "1", "no")]
+
+
+def test_doors_without_doors_or_with_an_unknown_room(mapped: Env) -> None:
+    """A room with no doors says so; an unknown room fails."""
+    none = mapped.run("doors", room=None)
+    assert none.success
+    assert none.message == ["Mapper: No doors known in room 1"]
+    assert not mapped.run("doors", room="77").success
+    mapped.fake.current = None
+    assert not mapped.run("doors", room=None).success
+
+
+def test_lockexit_keeps_the_door_flags(mapped: Env) -> None:
+    """Setting or removing a level leaves the door and warded keys."""
+    mapped.fake.exit_add("1", "n", "2", 1, {"door": True, "warded": True})
+    assert mapped.run("lockexit", exit=["n"], room=None, level=40).success
+    assert mapped.fake.exits[("1", "n")]["requirement"] == {
+        "level": 40,
+        "door": True,
+        "warded": True,
+    }
+    assert mapped.run("lockexit", exit=["n"], room=None, level=0).success
+    assert mapped.fake.exits[("1", "n")]["requirement"] == {"door": True, "warded": True}
