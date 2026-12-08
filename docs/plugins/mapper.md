@@ -73,7 +73,8 @@ core `plugins.client.mapper`, so loading it loads them too.
   The keys sit beside `level`, `tier` and `serial`; the path search ignores them. A flag is never
   removed by the plugin, only a flag the map already has an exit for is written, and it is written
   only when new. The plugin learns a door from: an exits line that shows the direction closed, read
-  when the room arrives and at a step's pre-step; the closed line on a walk step; the wards line,
+  when the room arrives and at a step's pre-step, and only when the line's full set of plain
+  directions equals the room's stored plain exits (see Limitations); the closed line on a walk step; the wards line,
   which also marks it warded. The pre-step then returns `open <dir>` for every step whose exit is a
   known door, so a `goto` opens each door on its path, once per step. Under `pass door` nothing is
   opened, except a warded door. *Doors a goto meets.* While a `goto` is running, the closed and wards
@@ -332,8 +333,13 @@ disconnect; a manual `readareas` is not held back by the cooldown but still star
 - The early `open` assumes the exits line arrives before the room's GMCP move; this is not
   verified on the live MUD. If it came after, the first step would get no `open` and the closed
   line would handle the door.
-- Door memory learned on arrival relies on that same exits line ordering, which is not verified live.
-  No command clears a door or warded flag; a flag the plugin learned wrongly stays.
+- The order of the exits line and the room's GMCP move is not verified on the live MUD, so door
+  memory never trusts it: a door is learned from an exits line only when the line's full set of
+  plain directions, open and closed, equals the plain exits stored for the room it would be
+  attributed to, and not also those of the other candidate room (the previous room on arrival;
+  the current and previous rooms at the pre-step). A wrong order, an exit the map has not stored
+  yet or two rooms with the same plain exits means the door is not learned (a debug line says
+  why), never learned on the wrong room. The early `open` is unaffected. No command clears a door or warded flag; a flag the plugin learned wrongly stays.
 - A blind character may see the noportal and norecall lines differently; the old MUSHclient plugin
   checked for blindness first, this one does not.
 - If the core mapper is reloaded without this plugin, the callbacks are lost until the plugin is

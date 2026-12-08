@@ -1928,3 +1928,119 @@ def test_a_walking_walk_does_not_record_a_route(env: Env) -> None:
     walking(env, STEP_E)
     pre_step(env, STEP_E)
     assert env.plugin._route == []
+
+
+# exits line attribution (#316)
+
+
+def debug_lines(env: Env, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Collect the plugin's debug lines, formatted."""
+    lines: list[str] = []
+    monkeypatch.setattr(
+        env.plugin, "_debug", lambda message, *args: lines.append(message % args), raising=False
+    )
+    return lines
+
+
+def step_from(uid: str, direction: str, touid: str) -> dict[str, Any]:
+    """Return a plain walk step."""
+    return {"fromuid": uid, "dir": direction, "touid": touid, "requirement": None}
+
+
+def test_exits_line_after_the_room_info_is_learned_on_that_room(env: Env) -> None:
+    """The room info came first: the pre-step learns when the full direction set matches."""
+    door_exits(env, "1234", ("n", "1235", None), ("s", "1236", None))
+    env.move(ROOM_A)
+    exits_line(env, "(north) south")
+    assert pre_step(env, step_from("1234", "n", "1235")) == ["open n"]
+    assert exits_added(env) == [("1234", "n", "1235", 3, {"door": True})]
+
+
+def test_exits_line_of_the_previous_room_is_not_learned_on_arrival(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A line that lists the previous room's exits, seen before the new room, learns nothing."""
+    lines = debug_lines(env, monkeypatch)
+    door_exits(env, "1234", ("n", "1235", None), ("s", "1236", None))
+    door_exits(env, "1235", ("s", "1234", None))
+    env.move(ROOM_A)
+    exits_line(env, "(north) south")
+    env.move(ROOM_B)
+    assert exits_added(env) == []
+    assert lines == ["exits line is not room 1235: it belongs to room 1234"]
+
+
+def test_exits_line_with_equal_sets_is_ambiguous_on_arrival(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the previous and the new room have the same plain exits, nothing is learned."""
+    lines = debug_lines(env, monkeypatch)
+    door_exits(env, "1234", ("s", "1235", None))
+    door_exits(env, "1235", ("s", "1234", None))
+    env.move(ROOM_A)
+    exits_line(env, "(south)")
+    env.move(ROOM_B)
+    assert exits_added(env) == []
+    assert lines == ["exits line is ambiguous between room 1235 and room 1234"]
+
+
+def test_exits_line_with_an_unmapped_exit_learns_nothing(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A listed direction the map does not have means the line cannot be tied to the room."""
+    lines = debug_lines(env, monkeypatch)
+    door_exits(env, "1234", ("n", "1235", None))
+    exits_line(env, "(north) south")
+    env.move(ROOM_A)
+    assert exits_added(env) == []
+    assert lines == ["exits line matches neither room 1234 nor room None"]
+
+
+def test_exits_line_for_the_first_room_matches_with_no_previous_room(env: Env) -> None:
+    """With no previous room there is no ambiguity."""
+    door_exits(env, "1234", ("n", "1235", None))
+    exits_line(env, "(north)")
+    env.move(ROOM_A)
+    assert exits_added(env) == [("1234", "n", "1235", 3, {"door": True})]
+
+
+def test_pre_step_learns_nothing_when_the_line_is_the_previous_rooms(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The open is still sent, but the door is not learned on the current room."""
+    lines = debug_lines(env, monkeypatch)
+    door_exits(env, "1234", ("n", "1235", None), ("s", "1236", None))
+    door_exits(env, "1235", ("s", "1234", None), ("e", "1237", None))
+    env.move(ROOM_A)
+    env.move(ROOM_B)
+    exits_line(env, "north (south)")
+    assert pre_step(env, step_from("1235", "s", "1234")) == ["open s"]
+    assert exits_added(env) == []
+    exits_line(env, "(south) east")
+    assert pre_step(env, step_from("1235", "s", "1234")) == ["open s"]
+    assert exits_added(env) == [("1235", "s", "1234", 3, {"door": True})]
+    assert lines[0] == "exits line is not room 1235: it belongs to room 1234"
+
+
+def test_pre_step_learns_nothing_when_the_line_is_ambiguous(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Equal plain exits in the current and previous room: the open goes, nothing is learned."""
+    lines = debug_lines(env, monkeypatch)
+    door_exits(env, "1234", ("s", "1235", None))
+    door_exits(env, "1235", ("s", "1234", None))
+    env.move(ROOM_A)
+    env.move(ROOM_B)
+    exits_line(env, "(south)")
+    assert pre_step(env, step_from("1235", "s", "1234")) == ["open s"]
+    assert exits_added(env) == []
+    assert lines == ["exits line is ambiguous between room 1235 and room 1234"]
+
+
+def test_disconnect_forgets_the_previous_room(env: Env) -> None:
+    """After a disconnect no room is a candidate."""
+    env.move(ROOM_A)
+    env.move(ROOM_B)
+    assert env.plugin._previous == "1234"
+    env.plugin._eventcb_disconnect()
+    assert env.plugin._previous is None

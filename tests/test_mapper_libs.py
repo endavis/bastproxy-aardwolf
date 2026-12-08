@@ -32,6 +32,7 @@ from aardwolf.mapper.libs import (
     detail_matches,
     door_direction,
     door_flags,
+    exit_directions,
     is_cexit,
     is_recall_command,
     keep_door_flags,
@@ -40,6 +41,7 @@ from aardwolf.mapper.libs import (
     movement_plan,
     open_command,
     parse_command,
+    plain_exit_directions,
     portal_marker,
     portal_requirement,
     portal_serial,
@@ -863,3 +865,29 @@ def test_door_text_columns_and_key() -> None:
     """The doors table has the exit, where it leads and whether it is warded."""
     assert [c["name"] for c in DOOR_TEXT_COLUMNS] == ["exit", "to", "warded"]
     assert DOOR_KEY == "door"
+
+
+@pytest.mark.parametrize(
+    ("line", "listed"),
+    [
+        ("(east) west", {"e", "w"}),
+        ("north (south) up down", {"n", "s", "u", "d"}),
+        ("(North)", {"n"}),
+        ("(door) west", {"w"}),
+        ("", set()),
+    ],
+)
+def test_exit_directions(line: str, listed: set[str]) -> None:
+    """Every plain direction of an exits line counts, open or closed."""
+    assert exit_directions(line) == listed
+
+
+def test_exit_directions_needs_text() -> None:
+    """Anything but text gives nothing."""
+    assert exit_directions(None) == frozenset()
+
+
+def test_plain_exit_directions_keeps_plain_exits_only() -> None:
+    """A custom exit is not a plain direction."""
+    exits = [{"dir": "n"}, {"dir": "s"}, {"dir": "enter shop"}]
+    assert plain_exit_directions(exits) == {"n", "s"}

@@ -119,6 +119,7 @@ from ..libs import (
     detail_matches,
     door_direction,
     door_flags,
+    exit_directions,
     first_positional,
     grid_cell,
     is_cexit,
@@ -135,6 +136,7 @@ from ..libs import (
     open_command,
     opposite_cell,
     parse_command,
+    plain_exit_directions,
     portal_marker,
     portal_requirement,
     portal_serial,
@@ -207,6 +209,8 @@ class MapperPlugin(BasePlugin):
     def _phook_init_plugin(self) -> None:
         """Start with no known room."""
         self._current: str | None = None
+        # the room before the current one, the other candidate an exits line may belong to
+        self._previous: str | None = None
         self._requested_areas: set[str] = set()
         self._importing = False
         self._unload_token = 0
@@ -219,6 +223,7 @@ class MapperPlugin(BasePlugin):
         self._held_walk: tuple[Sequence[tuple[float, list[str]] | PortalStep], int] | None = None
         self._closed: frozenset[str] = frozenset()
         self._closed_at = 0
+        self._exit_set: frozenset[str] = frozenset()
         self._steps_sent = 0
         self._exits_seen = False
         # the steps a goto speedwalk asked about, to learn a door the run stopped at
@@ -382,12 +387,13 @@ class MapperPlugin(BasePlugin):
         self._finish_portal(uid)
         self._restore_portal()
         self._release_walk()
-        if self._exits_seen and self._closed:
+        if self._exits_seen and self._closed and self._line_belongs(uid, self._current):
             self._learn_doors(uid, self._closed)
         if not self._exits_seen:
             self._forget_closed()
         self._exits_seen = False
         self._route_arrived(uid)
+        self._previous = self._current
         self._current = uid
         self._mapper_api("room.current.set")(uid)
         self._publish(room)
@@ -460,6 +466,7 @@ class MapperPlugin(BasePlugin):
     def _eventcb_disconnect(self) -> None:
         """Forget the room and the pending areas when the mud disconnects."""
         self._current = None
+        self._previous = None
         self._publish(None)
         self._requested_areas.clear()
         self._abort_areas()
@@ -807,10 +814,36 @@ class MapperPlugin(BasePlugin):
     def _forget_closed(self) -> None:
         """Forget the closed exits of the last exits line."""
         self._closed = frozenset()
+        self._exit_set = frozenset()
+
+    def _plain_exits(self, uid: str) -> frozenset[str]:
+        """Return the plain directions of the stored exits of a room."""
+        return plain_exit_directions(self._mapper_api("exit.list")(uid) or [])
+
+    def _line_belongs(self, uid: str, other: str | None) -> bool:
+        """Return True when the last exits line can only be the exits line of room uid.
+
+        The line lists every plain direction, open and closed; it counts for uid only when they
+        equal the plain exits stored for uid, and not also those of the other candidate room.
+        Otherwise nothing is learned from it, and a debug line says why.
+        """
+        listed = self._exit_set
+        if listed != self._plain_exits(uid):
+            if other is not None and listed == self._plain_exits(other):
+                self._debug("exits line is not room %s: it belongs to room %s", uid, other)
+            else:
+                self._debug("exits line matches neither room %s nor room %s", uid, other)
+            return False
+        if other is not None and other != uid and listed == self._plain_exits(other):
+            self._debug("exits line is ambiguous between room %s and room %s", uid, other)
+            return False
+        return True
 
     def _trigger_exits(self) -> None:
         """Keep the closed exits of an exits line, and the count of steps sent when it came."""
-        self._closed = closed_directions(self._record().get("matches", {}).get("exits"))
+        text = self._record().get("matches", {}).get("exits")
+        self._closed = closed_directions(text)
+        self._exit_set = exit_directions(text)
         self._closed_at = self._steps_sent
         self._exits_seen = True
 
@@ -905,7 +938,7 @@ class MapperPlugin(BasePlugin):
             and step.get("fromuid") == self._current
             and direction in self._closed
         )
-        if fresh:
+        if fresh and self._line_belongs(str(step["fromuid"]), self._previous):
             self._learn_doors(str(step["fromuid"]), [direction])
         if not (door or fresh) or (self._pass_door() and not warded):
             return []

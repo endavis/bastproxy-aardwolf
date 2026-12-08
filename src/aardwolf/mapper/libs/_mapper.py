@@ -803,6 +803,26 @@ def closed_directions(exits: object) -> frozenset[str]:
     return frozenset(found)
 
 
+def exit_directions(exits: object) -> frozenset[str]:
+    """Return every plain direction an exits tag text lists, open or closed (in parentheses).
+
+    `(east) west` gives {"e", "w"}. A word that is not a plain direction is ignored.
+    """
+    if not isinstance(exits, str):
+        return frozenset()
+    found: set[str] = set()
+    for word in re.findall(r"[^()\s\[\],]+", exits):
+        letter = DIRECTION_LETTERS.get(word.lower())
+        if letter is not None:
+            found.add(letter)
+    return frozenset(found)
+
+
+def plain_exit_directions(exits: Iterable[Mapping[str, Any]]) -> frozenset[str]:
+    """Return the plain directions of a room's stored exits."""
+    return frozenset(str(e["dir"]) for e in exits if e.get("dir") in PLAIN_DIRECTIONS)
+
+
 def door_direction(step: Mapping[str, Any] | None) -> str | None:
     """Return the direction of a walk step a door can be opened in, else None.
 
