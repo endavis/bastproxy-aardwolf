@@ -84,6 +84,7 @@ from ..libs import (
     MAPPER,
     NOPORTAL_REGEX,
     NORECALL_REGEX,
+    OFFHAND_WEARLOCS,
     PLACE_COLUMNS,
     PLACE_KINDS,
     PLACE_TEXT_COLUMNS,
@@ -176,7 +177,10 @@ def _chunks(items: list[Any], rows: Callable[[Any], int]) -> Iterator[list[Any]]
 
 @dataclass
 class _TakenPortal:
-    """A portal item taken for a use: where it came from and what the portal and held slots held."""
+    """A portal item taken for a use: where it came from and what the slots it can clear held.
+
+    ``previous`` holds the portal, held, second-weapon and shield slots, in that order.
+    """
 
     serial: int
     container: str | None
@@ -1174,8 +1178,9 @@ class MapperPlugin(BasePlugin):
         """Take a portal item, wear it and send enter; return why it cannot, else None.
 
         A plain wear puts the portal in the portal slot when the character has bought it and
-        holds it otherwise. The items of both slots are noted so `_restore_portal` can wear
-        back the one the portal displaced.
+        holds it otherwise. A held portal can also clear the second weapon or the shield, so
+        the items of the portal, held, second and shield slots are all noted for
+        `_restore_portal` to wear back once the portal is put away and the hand is free.
         """
         self._restore_portal()
         if not self._eq_ready():
@@ -1183,8 +1188,11 @@ class MapperPlugin(BasePlugin):
         item = self._eq_item(serial)
         if item is None:
             return f"eq does not know item {serial}"
-        previous = {loc: self._worn_serial(loc) for loc in (PORTAL_WEARLOC, HELD_WEARLOC)}
-        if serial in previous.values() or item.get("container") == "Worn":
+        previous = {
+            loc: self._worn_serial(loc) for loc in (PORTAL_WEARLOC, HELD_WEARLOC, *OFFHAND_WEARLOCS)
+        }
+        in_hand = serial in (previous[PORTAL_WEARLOC], previous[HELD_WEARLOC])
+        if in_hand or item.get("container") == "Worn":
             self._mud(["enter"])
             return None
         self.api(API_EQ_ITEM_EQUIP)(serial)
@@ -1196,12 +1204,22 @@ class MapperPlugin(BasePlugin):
     def _displaced_slots(self, taken: _TakenPortal) -> list[str]:
         """Return the wear locations whose previous item the portal replaced.
 
-        The slot eq lists the portal in is the one. When eq has not yet seen where the portal
-        went, every slot whose item changed since it was noted is returned.
+        A portal in the portal slot displaced that slot's item only. A portal held in the hand
+        displaced the held item and may have cleared the second weapon or the shield, so the
+        held slot comes first, then each off-hand slot that held something and now holds
+        another item or nothing. When eq has not yet seen where the portal went, every slot
+        whose item changed since it was noted is returned, the portal slot first. The caller
+        wears these back only after the portal is put away, so the hand is free.
         """
-        for loc in taken.previous:
-            if self._worn_serial(loc) == taken.serial:
-                return [loc]
+        if self._worn_serial(PORTAL_WEARLOC) == taken.serial:
+            return [PORTAL_WEARLOC]
+        if self._worn_serial(HELD_WEARLOC) == taken.serial:
+            return [HELD_WEARLOC] + [
+                loc
+                for loc in OFFHAND_WEARLOCS
+                if taken.previous.get(loc) is not None
+                and self._worn_serial(loc) != taken.previous[loc]
+            ]
         return [loc for loc, was in taken.previous.items() if self._worn_serial(loc) != was]
 
     def _restore_portal(self) -> None:

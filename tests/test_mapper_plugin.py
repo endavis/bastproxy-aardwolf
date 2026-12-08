@@ -945,6 +945,75 @@ def test_portal_item_unseen_move_restores_the_changed_slot(env: Env, walk: bool)
     assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 3, "hold")]
 
 
+def hold_portal(env: Env, *, walk: bool) -> None:
+    """Use portal 7, then restore it as the walk or the command path would."""
+    if walk:
+        assert env.plugin._use_portal(7) is None
+    else:
+        start_portal(env)
+        env.plugin._pending_portal = None
+        env.plugin._portal_token += 1
+    env.plugin._restore_portal()
+
+
+def stock_held(env: Env, **worn: int | None) -> None:
+    """Portal 7 lands in the hold slot, clearing the second and shield slots; `worn` is before."""
+    stock_eq(env, previous=False)
+    env.fake.eq.lands = "hold"
+    env.fake.eq.clears = ["second", "shield"]
+    for slot, serial in worn.items():
+        if serial is not None:
+            env.fake.eq.add(serial, f"item {serial}", itype=5, container="Worn")
+            env.fake.eq.worn[slot] = serial
+
+
+@pytest.mark.parametrize("walk", [False, True])
+def test_portal_item_held_rewears_the_second_weapon(env: Env, walk: bool) -> None:
+    """A held portal clears the second weapon; it is worn back after the portal is put away."""
+    stock_held(env, second=9)
+    hold_portal(env, walk=walk)
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 9, "second")]
+
+
+@pytest.mark.parametrize("walk", [False, True])
+def test_portal_item_held_rewears_the_held_item(env: Env, walk: bool) -> None:
+    """A held portal displaces the held item; it is worn back only after the put."""
+    stock_held(env, hold=8)
+    hold_portal(env, walk=walk)
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 8, "hold")]
+
+
+@pytest.mark.parametrize("walk", [False, True])
+def test_portal_item_held_rewears_hold_then_second(env: Env, walk: bool) -> None:
+    """The held item is worn back before the second weapon, both after the put."""
+    stock_held(env, hold=8, second=9)
+    hold_portal(env, walk=walk)
+    assert env.fake.eq.calls == [
+        ("equip", 7),
+        ("put", 7, "1000"),
+        ("equip", 8, "hold"),
+        ("equip", 9, "second"),
+    ]
+
+
+@pytest.mark.parametrize("walk", [False, True])
+def test_portal_item_held_rewears_the_shield(env: Env, walk: bool) -> None:
+    """A shield the held portal cleared is worn back."""
+    stock_held(env, shield=6)
+    hold_portal(env, walk=walk)
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 6, "shield")]
+
+
+@pytest.mark.parametrize("walk", [False, True])
+def test_portal_item_portal_slot_leaves_the_offhand_alone(env: Env, walk: bool) -> None:
+    """A portal in the portal slot re-wears that slot's item only, not the second or shield."""
+    stock_held(env, portal=3, second=9, shield=6)
+    env.fake.eq.lands = "portal"
+    env.fake.eq.clears = []
+    hold_portal(env, walk=walk)
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 3, "portal")]
+
+
 def test_portal_item_nothing_decided_puts_the_portal_back(env: Env) -> None:
     """With no slot seen to change the portal is put back and nothing is worn."""
     stock_eq(env)
