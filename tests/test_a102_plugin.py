@@ -321,6 +321,7 @@ def test_unload_sends_before_the_option_is_unregistered(enabled: A102Plugin, api
         "plugins.core.events:event.raise",
         "libs.api:api.toplevel.remove",
         "libs.net.protocols:gmcp.modules.remove.for.owner",
+        "libs.state:state.value.remove.for.owner",
         "libs.net.protocols:telopt.unregister.for.owner",
     ):
         stubs[name] = record(name)
@@ -469,6 +470,7 @@ def test_unload_sends_tag_offs_before_unregister(
         "plugins.core.events:event.raise",
         "libs.api:api.toplevel.remove",
         "libs.net.protocols:gmcp.modules.remove.for.owner",
+        "libs.state:state.value.remove.for.owner",
         "libs.net.protocols:telopt.unregister.for.owner",
     ):
         stubs[name] = record(name)

@@ -22,6 +22,7 @@ from bastproxy.plugins.core.commands import AddArgument, AddCommand, AddParser, 
 from bastproxy.plugins.core.events import RegisterToEvent
 
 from aardwolf._libs.golinks import GoLinks, go_table
+from aardwolf._libs.stateu import own_values, value_changes
 from aardwolf._libs.validate import int_validator
 
 from ..libs import (
@@ -94,6 +95,8 @@ from ..libs import (
     SETTING_AUTO_AREAS,
     SETTING_CEXIT_TIMEOUT,
     SKILL_PASS_DOOR,
+    STATE_VALUE_REMOVE,
+    STATE_VALUE_SET,
     TERRAIN_COLORS,
     WEB_ROUTE_ADD,
     WEB_ROUTE_REMOVE,
@@ -143,6 +146,7 @@ from ..libs import (
     room_link,
     room_markers,
     room_uid,
+    room_values,
     serial_arg,
     step_cell,
     table_data,
@@ -229,6 +233,8 @@ class MapperPlugin(BasePlugin):
         # survive a reload, so a reload is no new session
         self._areas_covered: set[str] = set()
         self._areas_last_run: float | None = None
+        # the room values last published, by full name
+        self._published: dict[str, Any] = {}
         self.attributes_to_save_on_reload = ["_areas_covered", "_areas_last_run"]
 
     @RegisterPluginHook("after_load")
@@ -364,7 +370,7 @@ class MapperPlugin(BasePlugin):
         uid = room_uid(info)
         if uid is None or not isinstance(info, dict) or uid == self._current:
             return
-        self._store_room(uid, info)
+        room = self._store_room(uid, info)
         self._finish_cexit(uid)
         self._finish_portal(uid)
         self._restore_portal()
@@ -374,16 +380,33 @@ class MapperPlugin(BasePlugin):
         self._exits_seen = False
         self._current = uid
         self._mapper_api("room.current.set")(uid)
+        self._publish(room)
         self._check_area(info.get("zone"))
         self._auto_read_areas(info.get("zone"))
         self._grid_arrived(uid, info)
 
-    def _store_room(self, uid: str, info: dict[str, Any]) -> None:
-        """Add the room to the mapper, keeping the flags it already has."""
+    def _store_room(self, uid: str, info: dict[str, Any]) -> dict[str, Any]:
+        """Add the room to the mapper, keeping the flags it already has; return what was added."""
         stored = self._mapper_api("room.get")(uid)
         flags = list(stored.get("flags") or []) if stored else []
         name = self.api("plugins.core.colors:colorcode.strip")(str(info.get("name", "")))
-        self._mapper_api("room.add")(room_from_gmcp(info, name, flags))
+        room = room_from_gmcp(info, name, flags)
+        self._mapper_api("room.add")(room)
+        return room
+
+    def _publish(self, room: object) -> None:
+        """Publish the values of the current room that changed, and remove the ones that dropped.
+
+        A value core refuses is not recorded, so the next call tries it again.
+        """
+        wanted = own_values(self.plugin_id, room_values(room))
+        to_set, to_remove = value_changes(self._published, wanted)
+        for name, value in to_set.items():
+            if self.api(STATE_VALUE_SET)(name, value):
+                self._published[name] = value
+        for name in to_remove:
+            self.api(STATE_VALUE_REMOVE)(name)
+            self._published.pop(name, None)
 
     def _check_area(self, zone: object) -> None:
         """Ask the MUD for an area the mapper does not know, once per connection."""
@@ -427,6 +450,7 @@ class MapperPlugin(BasePlugin):
     def _eventcb_disconnect(self) -> None:
         """Forget the room and the pending areas when the mud disconnects."""
         self._current = None
+        self._publish(None)
         self._requested_areas.clear()
         self._abort_areas()
         self._cancel_walk()
@@ -708,19 +732,19 @@ class MapperPlugin(BasePlugin):
         flags = list(room.get("flags") or [])
         if flag in flags:
             return
-        self._mapper_api("room.add")(
-            {
-                "uid": uid,
-                "name": room.get("name"),
-                "area": room.get("area"),
-                "terrain": room.get("terrain"),
-                "x": room.get("x"),
-                "y": room.get("y"),
-                "z": room.get("z"),
-                "details": room.get("details"),
-                "flags": [*flags, flag],
-            }
-        )
+        changed = {
+            "uid": uid,
+            "name": room.get("name"),
+            "area": room.get("area"),
+            "terrain": room.get("terrain"),
+            "x": room.get("x"),
+            "y": room.get("y"),
+            "z": room.get("z"),
+            "details": room.get("details"),
+            "flags": [*flags, flag],
+        }
+        self._mapper_api("room.add")(changed)
+        self._publish(changed)
         self._client([f"Mapper: room {uid} marked {flag}"])
 
     # doors

@@ -95,6 +95,17 @@ class FakeApi:
         self.event_regs: dict[str, Callable[..., Any]] = {}
         self.batches: list[list[dict[str, Any]]] = []
         self.batch_refused = False
+        self.state: dict[str, Any] = {}
+        self.state_refused: set[str] = set()
+
+    def _state_set(self, name: str, value: object) -> bool:
+        if name in self.state_refused:
+            return False
+        self.state[name] = value
+        return True
+
+    def _state_remove(self, name: str) -> bool:
+        return self.state.pop(name, None) is not None
 
     def _type_add(self, cmdtype: str, cmd: str, regex: str, **kwargs: object) -> None:
         self.types[cmdtype] = {"cmd": cmd, "regex": regex, **kwargs}
@@ -198,6 +209,8 @@ class FakeApi:
             f"{WEB}:web.route.add": self._route_add,
             f"{WEB}:web.route.remove": lambda owner: self.removed.append(owner),
             "plugins.core.events:event.current.record.get": lambda: self.record,
+            "libs.state:state.value.set": self._state_set,
+            "libs.state:state.value.remove": self._state_remove,
             "libs.net.protocols:gmcp.value.get": self.gmcp.get,
             "libs.net.protocols:gmcp.send": lambda message: None,
             "plugins.core.triggers:trigger.add": self._trigger_add,
@@ -1566,3 +1579,107 @@ def test_preference_callback_prefers_only_a_cexit(
 ) -> None:
     """Only a custom exit wins a tie of equal cost."""
     assert env.fake.callbacks["preference"](exit_dict) is expected
+
+
+NS = "aardwolf.mapper.room."
+ALL_FALSE = {
+    f"{NS}{name}": False
+    for name in (
+        "is_shop",
+        "is_bank",
+        "is_healer",
+        "is_trainer",
+        "is_questor",
+        "is_pk",
+        "is_graffiti",
+        "is_maze",
+        "is_noportal",
+        "is_norecall",
+    )
+}
+
+
+def test_move_publishes_the_uid_and_the_flags(env: Env) -> None:
+    """A move publishes the room uid as text and each flag as a bool."""
+    env.move(ROOM_A)
+    assert env.fake.state == {**ALL_FALSE, f"{NS}uid": "1234", f"{NS}is_bank": True}
+
+
+def test_seed_publishes_the_loaded_room(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A room in the GMCP cache at load is published."""
+    env = make(monkeypatch, tmp_path, {"room.info": ROOM_A})
+    assert env.fake.state[f"{NS}uid"] == "1234"
+    assert env.fake.state[f"{NS}is_bank"] is True
+
+
+def test_only_changed_values_are_set(env: Env) -> None:
+    """A second room sets the names that differ and no others."""
+    env.move(ROOM_A)
+    env.fake.calls.clear()
+    env.move({**ROOM_B, "details": "shop, healer"})
+    set_calls = {args[0]: args[1] for args in env.fake.called("libs.state:state.value.set")}
+    assert set_calls == {
+        f"{NS}uid": "1235",
+        f"{NS}is_bank": False,
+        f"{NS}is_shop": True,
+        f"{NS}is_healer": True,
+    }
+    assert not env.fake.called("libs.state:state.value.remove")
+
+
+def test_arriving_again_sets_nothing(env: Env) -> None:
+    """The same room again makes no set call."""
+    env.move(ROOM_A)
+    env.fake.calls.clear()
+    env.move(ROOM_A)
+    assert not env.fake.called("libs.state:state.value.set")
+
+
+def test_maze_room_publishes_is_maze(env: Env) -> None:
+    """A maze room publishes is_maze."""
+    env.move({**ROOM_A, "details": "Maze"})
+    assert env.fake.state[f"{NS}is_maze"] is True
+
+
+def test_noportal_trigger_publishes_the_flag(env: Env) -> None:
+    """The noportal line sets is_noportal on the current room, and only that name."""
+    env.move(ROOM_A)
+    env.fake.rooms["1234"] = {
+        "uid": "1234",
+        "name": "A Room",
+        "area": "aylor",
+        "details": {"details": "bank"},
+        "flags": [],
+    }
+    env.fake.calls.clear()
+    env.fake.trigger_regs["noportal"]()
+    assert env.fake.called("libs.state:state.value.set") == [(f"{NS}is_noportal", True)]
+    assert env.fake.state[f"{NS}is_bank"] is True
+
+
+def test_disconnect_removes_every_value(env: Env) -> None:
+    """A disconnect removes all the published room values, and a new arrival publishes again."""
+    env.move(ROOM_A)
+    env.plugin._eventcb_disconnect()
+    assert env.fake.state == {}
+    assert len(env.fake.called("libs.state:state.value.remove")) == len(ALL_FALSE) + 1
+    env.room_info(ROOM_A)
+    assert env.fake.state[f"{NS}uid"] == "1234"
+
+
+def test_a_refused_set_is_tried_again(env: Env) -> None:
+    """A value core refuses is not recorded, so the next publish sets it again."""
+    env.fake.state_refused.add(f"{NS}uid")
+    env.move(ROOM_A)
+    assert f"{NS}uid" not in env.fake.state
+    env.fake.state_refused.clear()
+    env.fake.calls.clear()
+    env.move(ROOM_B)
+    assert env.fake.state[f"{NS}uid"] == "1235"
+    assert env.fake.called("libs.state:state.value.set")[0] == (f"{NS}uid", "1235")
+
+
+def test_a_room_without_a_uid_publishes_nothing(env: Env) -> None:
+    """A nomap room leaves the published values as they were."""
+    env.move({**ROOM_A, "num": -1})
+    assert env.fake.state == {}

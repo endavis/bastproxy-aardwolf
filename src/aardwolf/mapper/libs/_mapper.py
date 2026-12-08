@@ -63,6 +63,27 @@ FLAG_NORECALL = "norecall"
 # mirrors the core mapper's IGNORE_EXITS_FLAG, which a plugin cannot import
 FLAG_IGNORE_EXITS = "ignoreexits"
 MAZE_DETAIL = "maze"
+# core's published-value APIs
+STATE_VALUE_SET = "libs.state:state.value.set"
+STATE_VALUE_REMOVE = "libs.state:state.value.remove"
+# the values published for the current room, as suffixes of the plugin's namespace
+VALUE_ROOM_UID = "room.uid"
+# value suffix -> the room detail item that makes it true
+ROOM_VALUE_DETAILS: dict[str, str] = {
+    "room.is_shop": "shop",
+    "room.is_bank": "bank",
+    "room.is_healer": "healer",
+    "room.is_trainer": "trainer",
+    "room.is_questor": "questor",
+    "room.is_pk": "pk",
+    "room.is_graffiti": "graffiti",
+    "room.is_maze": MAZE_DETAIL,
+}
+# value suffix -> the room flag that makes it true
+ROOM_VALUE_FLAGS: dict[str, str] = {
+    "room.is_noportal": FLAG_NOPORTAL,
+    "room.is_norecall": FLAG_NORECALL,
+}
 PLAIN_DIRECTIONS = ("n", "s", "e", "w", "u", "d")
 ANYWHERE = ("*", "**")
 UNKNOWN_UID = "-1"
@@ -252,6 +273,25 @@ def room_from_gmcp(info: Mapping[str, Any], name: str, flags: list[str]) -> dict
         "flags": room_flags,
         "exits": {str(direction): _exit_uid(value) for direction, value in exits.items()},
     }
+
+
+def room_values(room: object) -> dict[str, Any]:
+    """Return the values to publish for a room, keyed by suffix, from a core room dict.
+
+    ``room`` is the dict given to ``room.add``: its ``uid``, the comma separated
+    ``details["details"]`` text and its ``flags``. The uid is a text and each other value a
+    bool. Anything that is not a dict with a uid gives an empty dict.
+    """
+    if not isinstance(room, dict) or room.get("uid") in (None, ""):
+        return {}
+    flags = room.get("flags")
+    flag_list = flags if isinstance(flags, list | tuple) else []
+    values: dict[str, Any] = {VALUE_ROOM_UID: str(room["uid"])}
+    for suffix, detail in ROOM_VALUE_DETAILS.items():
+        values[suffix] = bool(detail_matches(room.get("details"), [detail]))
+    for suffix, flag in ROOM_VALUE_FLAGS.items():
+        values[suffix] = flag in flag_list
+    return values
 
 
 def area_from_gmcp(data: object) -> dict[str, Any] | None:

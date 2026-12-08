@@ -1,5 +1,6 @@
 """Tests for the Aardwolf quest plugin, with a stubbed API."""
 
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ from event_keys import assert_raised_described
 from statdb_support import make_db
 
 import aardwolf
-from aardwolf.quest.libs import CURRENT_HINTS
+from aardwolf.quest.libs import CURRENT_HINTS, MAPPER_APIS
 from aardwolf.quest.libs import EVENTS as SUFFIX_EVENTS
 
 if TYPE_CHECKING:
@@ -45,6 +46,48 @@ class FakeApi:
         ] = {}
         self.hints: dict[str, dict[str, Any] | None] = {}
         self.provider_changes: list[tuple[str, str]] = []
+        # the published values, the calls that made them, and the names core refuses
+        self.state: dict[str, Any] = {}
+        self.state_sets: list[tuple[str, Any]] = []
+        self.state_removes: list[str] = []
+        self.state_refused: set[str] = set()
+        # the core mapper: its rooms, areas and the room the character is in
+        self.mapper_present = False
+        self.areas: dict[str, dict[str, Any]] = {}
+        self.rooms: dict[str, dict[str, Any]] = {}
+        self.current: str | None = None
+        self.mapper_calls: list[str] = []
+
+    def add_room(self, uid: str, name: str, area: str, area_name: str) -> None:
+        """Add a room, and its area, to the fake mapper."""
+        self.areas[area] = {"uid": area, "name": area_name}
+        self.rooms[uid] = {"uid": uid, "name": name, "area": area}
+
+    def _state_set(self, name: str, value: object) -> bool:
+        self.state_sets.append((name, value))
+        if name in self.state_refused:
+            return False
+        self.state[name] = value
+        return True
+
+    def _state_remove(self, name: str) -> bool:
+        self.state_removes.append(name)
+        return self.state.pop(name, None) is not None
+
+    def _mapper(self, name: str, result: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*args: object, **kwargs: object) -> object:
+            self.mapper_calls.append(name)
+            return result(*args, **kwargs)
+
+        return call
+
+    def _room_list(self, name: str | None = None, area: str | None = None) -> list[dict[str, Any]]:
+        return [
+            r
+            for r in self.rooms.values()
+            if (area is None or r["area"] == area)
+            and (name is None or name.lower() in r["name"].lower())
+        ]
 
     def __call__(self, name: str) -> Callable[..., Any]:
         """Return the fake for an API name."""
@@ -56,6 +99,23 @@ class FakeApi:
             "plugins.core.web:web.provider.add": self._provider_add,
             "plugins.core.web:web.provider.changed.raise": self._provider_changed,
             "plugins.core.colors:colorcode.to.spans": self._to_spans,
+            "plugins.core.colors:colorcode.strip": lambda text: re.sub(r"@[A-Za-z]", "", text),
+            "libs.state:state.value.set": self._state_set,
+            "libs.state:state.value.remove": self._state_remove,
+            "libs.api:api.exists": lambda api: self.mapper_present and api in MAPPER_APIS,
+            "plugins.client.mapper:area.list": self._mapper(
+                "area.list", lambda: list(self.areas.values())
+            ),
+            "plugins.client.mapper:area.get": self._mapper(
+                "area.get", lambda uid: self.areas.get(uid)
+            ),
+            "plugins.client.mapper:room.list": self._mapper("room.list", self._room_list),
+            "plugins.client.mapper:room.get": self._mapper(
+                "room.get", lambda uid: self.rooms.get(uid)
+            ),
+            "plugins.client.mapper:room.current.get": self._mapper(
+                "room.current.get", lambda: self.current
+            ),
         }
         return table[name]
 
@@ -742,3 +802,250 @@ def test_a_warning_while_waiting_changes_nothing(env: Env) -> None:
     before = dict(env.plugin.quest)
     env.send({"action": "warning", "time": 3})
     assert dict(env.plugin.quest) == before
+
+
+NS = "aardwolf.quest."
+
+
+def mapped(env: Env) -> None:
+    """Give the fake mapper a hall in the sewers and a second hall of the same name elsewhere."""
+    env.fake.mapper_present = True
+    env.fake.add_room("10", "Dark Hall", "sewers", "Sewers")
+    env.fake.add_room("11", "Lit Hall", "sewers", "Sewers")
+
+
+def test_load_publishes_no_quest(env: Env) -> None:
+    """With no quest, the state is none and in_target_room is false; no target is published."""
+    assert env.fake.state == {f"{NS}state": "none", f"{NS}in_target_room": False}
+
+
+def test_start_publishes_active_and_the_target(env: Env) -> None:
+    """A start with exactly one matching room publishes its uid."""
+    mapped(env)
+    env.send(START)
+    assert env.fake.state == {
+        f"{NS}state": "active",
+        f"{NS}target_room": "10",
+        f"{NS}in_target_room": False,
+    }
+
+
+def test_colours_in_the_target_names_are_stripped(env: Env) -> None:
+    """The MUD's colour codes do not stop the target from resolving."""
+    mapped(env)
+    env.send({**START, "room": "@RDark Hall@w", "area": "@GSewers@w"})
+    assert env.fake.state[f"{NS}target_room"] == "10"
+
+
+def test_arriving_and_leaving_toggles_in_target_room(env: Env) -> None:
+    """The arrival event publishes in_target_room for the target and back for another room."""
+    mapped(env)
+    env.send(START)
+    env.fake.current = "10"
+    env.plugin._eventcb_room_arrived()
+    assert env.fake.state[f"{NS}in_target_room"] is True
+    env.fake.current = "11"
+    env.plugin._eventcb_room_arrived()
+    assert env.fake.state[f"{NS}in_target_room"] is False
+
+
+def test_arriving_again_sets_nothing(env: Env) -> None:
+    """A repeat arrival makes no new set call."""
+    mapped(env)
+    env.send(START)
+    env.fake.current = "10"
+    env.plugin._eventcb_room_arrived()
+    env.fake.state_sets.clear()
+    env.plugin._eventcb_room_arrived()
+    assert env.fake.state_sets == []
+
+
+def test_ambiguous_target_is_not_published_and_the_names_decide(env: Env) -> None:
+    """Two rooms of that name in the area: no target_room, in_target_room uses the names."""
+    mapped(env)
+    env.fake.add_room("12", "Dark Hall", "sewers", "Sewers")
+    env.send(START)
+    assert f"{NS}target_room" not in env.fake.state
+    env.fake.current = "12"
+    env.plugin._eventcb_room_arrived()
+    assert env.fake.state[f"{NS}in_target_room"] is True
+    env.fake.current = "11"
+    env.plugin._eventcb_room_arrived()
+    assert env.fake.state[f"{NS}in_target_room"] is False
+
+
+def test_unknown_target_is_not_published(env: Env) -> None:
+    """No room of that name: no target_room and in_target_room stays false."""
+    mapped(env)
+    env.send({**START, "room": "Nowhere"})
+    env.fake.current = "10"
+    env.plugin._eventcb_room_arrived()
+    assert env.fake.state == {
+        f"{NS}state": "active",
+        f"{NS}in_target_room": False,
+    }
+
+
+def test_the_target_is_looked_up_on_arrival_while_unresolved(env: Env) -> None:
+    """A room learned after the start resolves the target on the next arrival."""
+    mapped(env)
+    env.fake.rooms.pop("10")
+    env.send(START)
+    assert f"{NS}target_room" not in env.fake.state
+    env.fake.add_room("10", "Dark Hall", "sewers", "Sewers")
+    env.fake.current = "10"
+    env.plugin._eventcb_room_arrived()
+    assert env.fake.state[f"{NS}target_room"] == "10"
+    assert env.fake.state[f"{NS}in_target_room"] is True
+
+
+def test_comp_publishes_completed_and_keeps_the_target(env: Env) -> None:
+    """The comp message makes the state completed; the old target room still counts."""
+    mapped(env)
+    env.send(START)
+    env.fake.current = "10"
+    env.send(COMP)
+    assert env.fake.state == {
+        f"{NS}state": "completed",
+        f"{NS}target_room": "10",
+        f"{NS}in_target_room": True,
+    }
+
+
+def test_active_to_killed_to_completed(env: Env) -> None:
+    """The kill moves the state to killed, the comp message to completed."""
+    mapped(env)
+    env.send(START)
+    assert env.fake.state[f"{NS}state"] == "active"
+    env.send({"action": "killed"})
+    assert env.fake.state[f"{NS}state"] == "killed"
+    assert env.fake.state[f"{NS}target_room"] == "10"
+    env.send(COMP)
+    assert env.fake.state[f"{NS}state"] == "completed"
+
+
+@pytest.mark.parametrize("action", ["fail", "timeout"])
+def test_killed_then_fail_or_timeout_is_none(env: Env, action: str) -> None:
+    """A quest that fails or times out after the kill is none and drops the target."""
+    mapped(env)
+    env.send(START)
+    env.send({"action": "killed"})
+    env.send({"action": action})
+    assert env.fake.state == {f"{NS}state": "none", f"{NS}in_target_room": False}
+
+
+def test_status_after_a_kill_stays_killed(env: Env) -> None:
+    """Repeated status messages of the same quest keep killed, with or without the kill flag."""
+    mapped(env)
+    env.send(START)
+    env.send({"action": "killed"})
+    env.send({"action": "status", "targ": "a rat", "timer": 20})
+    assert env.fake.state[f"{NS}state"] == "killed"
+    env.send({"action": "status", "targ": "a rat", "target": "killed", "time": 15})
+    assert env.fake.state[f"{NS}state"] == "killed"
+    env.send({"action": "status", "timer": 10})
+    assert env.fake.state[f"{NS}state"] == "killed"
+
+
+def test_a_start_after_a_kill_is_active(env: Env) -> None:
+    """A start begins a new quest, so a killed state does not carry over."""
+    mapped(env)
+    env.send(START)
+    env.send({"action": "killed"})
+    env.send({**START, "targ": "a bat"})
+    assert env.fake.state[f"{NS}state"] == "active"
+
+
+def test_a_killed_quest_keeps_the_target_room(env: Env) -> None:
+    """Killed counts like active for the target room and in_target_room."""
+    mapped(env)
+    env.fake.current = "10"
+    env.send(START)
+    env.send({"action": "killed"})
+    assert env.fake.state[f"{NS}target_room"] == "10"
+    assert env.fake.state[f"{NS}in_target_room"] is True
+
+
+def test_the_documented_action_conditions_hold_together(env: Env) -> None:
+    """state=killed and is_questor=true both hold only after the kill, in a questor room."""
+    from aardwolf._libs.stateu import own_values
+    from aardwolf.mapper.libs import room_values
+
+    mapped(env)
+
+    def holds(room: dict[str, Any]) -> bool:
+        published = {
+            **env.fake.state,
+            **own_values("plugins.aardwolf.mapper", room_values(room)),
+        }
+        return (
+            published.get("aardwolf.quest.state") == "killed"
+            and published.get("aardwolf.mapper.room.is_questor") is True
+        )
+
+    plain = {"uid": "10", "details": {"details": "shop"}, "flags": []}
+    questor = {"uid": "12", "details": {"details": "questor"}, "flags": []}
+    env.send(START)
+    assert not holds(questor)
+    env.send({"action": "killed"})
+    assert not holds(plain)
+    assert holds(questor)
+    env.send(COMP)
+    assert not holds(questor)
+
+
+@pytest.mark.parametrize("action", ["fail", "timeout"])
+def test_a_failed_quest_publishes_none(env: Env, action: str) -> None:
+    """A failed or timed out quest gives none and drops the target."""
+    mapped(env)
+    env.fake.current = "10"
+    env.send(START)
+    env.send({"action": action})
+    assert env.fake.state == {f"{NS}state": "none", f"{NS}in_target_room": False}
+    assert f"{NS}target_room" not in env.fake.state
+    assert f"{NS}target_room" in [name for name, _ in env.fake.state_sets]
+    assert f"{NS}target_room" in env.fake.state_removes
+
+
+def test_without_a_mapper_no_mapper_api_is_called(env: Env) -> None:
+    """With the mapper absent the state is published and no mapper API is touched."""
+    env.send(START)
+    env.plugin._eventcb_room_arrived()
+    assert env.fake.state == {f"{NS}state": "active", f"{NS}in_target_room": False}
+    assert env.fake.mapper_calls == []
+
+
+def test_a_refused_value_is_set_again_on_the_next_change(env: Env) -> None:
+    """A value core refuses is retried, not assumed published."""
+    env.fake.state_refused.add(f"{NS}state")
+    env.send(START)
+    assert env.fake.state[f"{NS}state"] == "none"
+    env.fake.state_refused.clear()
+    env.plugin._eventcb_room_arrived()
+    assert env.fake.state[f"{NS}state"] == "active"
+
+
+def test_a_saved_completed_quest_is_published_on_load(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """After a restart the saved quest is published again, with its target."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    first = FakeApi()
+    plugin = build(tmp_path, first)
+    monkeypatch.setattr(type(plugin), "_now", staticmethod(lambda: NOW))
+    first.mapper_present = True
+    first.add_room("10", "Dark Hall", "sewers", "Sewers")
+    first.record = {"data": START}
+    plugin._eventcb_quest()
+    first.record = {"data": COMP}
+    plugin._eventcb_quest()
+    second = FakeApi()
+    second.mapper_present = True
+    second.add_room("10", "Dark Hall", "sewers", "Sewers")
+    second.current = "10"
+    build(tmp_path, second)
+    assert second.state == {
+        f"{NS}state": "completed",
+        f"{NS}target_room": "10",
+        f"{NS}in_target_room": True,
+    }
