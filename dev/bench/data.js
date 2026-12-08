@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796731945902,
+  "lastUpdate": 1796744551830,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5661,6 +5661,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000019837222605326885",
             "extra": "mean: 6.394072870379786 usec\nrounds: 171263"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "029acd625bf9f5bdcbdf36e675ba7dcc8d849158",
+          "message": "feat: publish quest and room values for action conditions (merges PR #315, addresses #314)\n\n* feat: publish quest and room values for action conditions\n\nThe quest plugin publishes aardwolf.quest.state (none, active, completed),\naardwolf.quest.target_room and aardwolf.quest.in_target_room. The mapper\npublishes aardwolf.mapper.room.uid and the room flags as booleans\n(is_shop, is_bank, is_healer, is_trainer, is_questor, is_pk, is_graffiti,\nis_maze, is_noportal, is_norecall) through core's state API, so an action\ncan read them with a state: condition. Each plugin sets a value only when\nit changes. The quest target room is resolved by area and room name and is\npublished only when exactly one room matches; in_target_room falls back to\na name comparison. Mapper values are removed on disconnect, and core\nremoves all values on unload.\n\nBumps the bastproxy entry in uv.lock to core bfbc103d, which adds\nlibs/state.py (owner-approved). The a102 unload tests stub the new core\nstate.value.remove.for.owner call that the base plugin now makes.\n\nAddresses #314\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: add a killed state to the published quest state\n\naardwolf.quest.state is now none, active, killed or completed. It becomes\nkilled when the target is killed (the GMCP killed action, or a status\nmessage that reports the target dead) and stays killed through later\nstatus messages of the same quest, until comp (completed), fail, timeout\n(none) or a new start (active). target_room and in_target_room treat\nkilled like active and completed. The documented action now waits for\nstate=killed and aardwolf.mapper.room.is_questor=true, then sends\nquest complete.\n\nAddresses #314\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-08T15:41:44Z",
+          "tree_id": "28aea5a815bd458142ce8b6e910a522806fc81ed",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/029acd625bf9f5bdcbdf36e675ba7dcc8d849158"
+        },
+        "date": 1796744551123,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5042958.005027162,
+            "unit": "iter/sec",
+            "range": "stddev: 1.5257830301305325e-8",
+            "extra": "mean: 198.29631716209659 nsec\nrounds: 52541"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 262221.46129133616,
+            "unit": "iter/sec",
+            "range": "stddev: 5.257210198530237e-7",
+            "extra": "mean: 3.8135703884624803 usec\nrounds: 139959"
           }
         ]
       }
