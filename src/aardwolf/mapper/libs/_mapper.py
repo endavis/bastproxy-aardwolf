@@ -51,6 +51,11 @@ PORTAL_PREFIX = "eqportal:"
 # otherwise; a plain wear puts the portal in the right one. Both are eq's wear location names.
 PORTAL_WEARLOC = "portal"
 HELD_WEARLOC = "hold"
+# a held portal takes the hand, so wearing it can clear the off-hand slots: a second weapon or a
+# shield. They are noted before the wear and worn back after the portal is put away.
+SECOND_WEARLOC = "second"
+SHIELD_WEARLOC = "shield"
+OFFHAND_WEARLOCS = (SECOND_WEARLOC, SHIELD_WEARLOC)
 PORTAL_ITYPE = OBJECTTYPESREV["portal"]
 # the eq plugin is a soft dependency: its APIs are used by name, and only when they exist
 API_EQ_ITEM_GET = "plugins.aardwolf.eq:item.get"

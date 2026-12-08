@@ -945,6 +945,75 @@ def test_portal_item_unseen_move_restores_the_changed_slot(env: Env, walk: bool)
     assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 3, "hold")]
 
 
+def hold_portal(env: Env, *, walk: bool) -> None:
+    """Use portal 7, then restore it as the walk or the command path would."""
+    if walk:
+        assert env.plugin._use_portal(7) is None
+    else:
+        start_portal(env)
+        env.plugin._pending_portal = None
+        env.plugin._portal_token += 1
+    env.plugin._restore_portal()
+
+
+def stock_held(env: Env, **worn: int | None) -> None:
+    """Portal 7 lands in the hold slot, clearing the second and shield slots; `worn` is before."""
+    stock_eq(env, previous=False)
+    env.fake.eq.lands = "hold"
+    env.fake.eq.clears = ["second", "shield"]
+    for slot, serial in worn.items():
+        if serial is not None:
+            env.fake.eq.add(serial, f"item {serial}", itype=5, container="Worn")
+            env.fake.eq.worn[slot] = serial
+
+
+@pytest.mark.parametrize("walk", [False, True])
+def test_portal_item_held_rewears_the_second_weapon(env: Env, walk: bool) -> None:
+    """A held portal clears the second weapon; it is worn back after the portal is put away."""
+    stock_held(env, second=9)
+    hold_portal(env, walk=walk)
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 9, "second")]
+
+
+@pytest.mark.parametrize("walk", [False, True])
+def test_portal_item_held_rewears_the_held_item(env: Env, walk: bool) -> None:
+    """A held portal displaces the held item; it is worn back only after the put."""
+    stock_held(env, hold=8)
+    hold_portal(env, walk=walk)
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 8, "hold")]
+
+
+@pytest.mark.parametrize("walk", [False, True])
+def test_portal_item_held_rewears_hold_then_second(env: Env, walk: bool) -> None:
+    """The held item is worn back before the second weapon, both after the put."""
+    stock_held(env, hold=8, second=9)
+    hold_portal(env, walk=walk)
+    assert env.fake.eq.calls == [
+        ("equip", 7),
+        ("put", 7, "1000"),
+        ("equip", 8, "hold"),
+        ("equip", 9, "second"),
+    ]
+
+
+@pytest.mark.parametrize("walk", [False, True])
+def test_portal_item_held_rewears_the_shield(env: Env, walk: bool) -> None:
+    """A shield the held portal cleared is worn back."""
+    stock_held(env, shield=6)
+    hold_portal(env, walk=walk)
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 6, "shield")]
+
+
+@pytest.mark.parametrize("walk", [False, True])
+def test_portal_item_portal_slot_leaves_the_offhand_alone(env: Env, walk: bool) -> None:
+    """A portal in the portal slot re-wears that slot's item only, not the second or shield."""
+    stock_held(env, portal=3, second=9, shield=6)
+    env.fake.eq.lands = "portal"
+    env.fake.eq.clears = []
+    hold_portal(env, walk=walk)
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 3, "portal")]
+
+
 def test_portal_item_nothing_decided_puts_the_portal_back(env: Env) -> None:
     """With no slot seen to change the portal is put back and nothing is worn."""
     stock_eq(env)
@@ -1098,10 +1167,12 @@ PORTAL_STEP = {"fromuid": "*", "dir": portal_marker(7)}
 def test_walk_uses_the_portal_first(env: Env) -> None:
     """The portal is taken and entered before the returned commands; the move puts it back."""
     stock_eq(env)
-    assert item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"}) == ["e"]
+    assert item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"}) == []
     assert env.fake.mud == [ENTER]
     assert env.fake.eq.calls == [("equip", 7)]
     env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER, ["e"]]
     assert env.fake.eq.calls[1:] == [("put", 7, "1000"), ("equip", 3, "portal")]
 
 
@@ -1122,8 +1193,86 @@ def test_walk_mid_path_portal(env: Env) -> None:
     assert item_walk(env, *steps) == ["n"]
     assert env.fake.mud == []
     env.run_tasks()
-    assert env.fake.mud == [ENTER, ["e"]]
+    assert env.fake.mud == [ENTER]
     assert env.fake.eq.calls == [("equip", 7)]
+    env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER, ["e"]]
+
+
+def record_order(env: Env) -> list[str]:
+    """Log each MUD send and each eq call, in the order they happen, into one list."""
+    log: list[str] = []
+    seen = 0
+
+    def sync() -> None:
+        nonlocal seen
+        for call in env.fake.eq.calls[seen:]:
+            log.append(" ".join(str(part) for part in call))
+        seen = len(env.fake.eq.calls)
+
+    def send(commands: list[str]) -> None:
+        sync()
+        env.fake.mud.append(commands)
+        log.append("mud " + " ".join(commands))
+
+    env.plugin._mud = send  # type: ignore[method-assign]
+    env.fake.sync_log = sync  # type: ignore[attr-defined]
+    return log
+
+
+def test_walk_portal_head_restores_before_the_next_move(env: Env) -> None:
+    """A portal at the head: wear it, enter, put, wear, and only then the move that follows."""
+    stock_eq(env)
+    log = record_order(env)
+    item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"})
+    env.move(ROOM_B)
+    env.run_tasks()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    assert log == ["equip 7", "mud enter", "put 7 1000", "equip 3 portal", "mud e"]
+
+
+def test_walk_portal_mid_walk_restores_before_the_next_move(env: Env) -> None:
+    """A portal after another step (the delayed path): the same order, then the move."""
+    stock_eq(env)
+    log = record_order(env)
+    item_walk(env, {"fromuid": "1", "dir": "n"}, PORTAL_STEP, {"fromuid": "2", "dir": "e"})
+    env.run_tasks()
+    env.move(ROOM_B)
+    env.run_tasks()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    assert log == ["equip 7", "mud enter", "put 7 1000", "equip 3 portal", "mud e"]
+
+
+def test_walk_failed_while_held_sends_nothing_and_restores(env: Env) -> None:
+    """A walk that fails before the portal's room arrives never sends the held move."""
+    stock_eq(env)
+    log = record_order(env)
+    item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"})
+    env.plugin._eventcb_walk_failed()
+    env.move(ROOM_B)
+    env.run_tasks()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    assert log == ["equip 7", "mud enter", "put 7 1000", "equip 3 portal"]
+    assert env.plugin._held_walk is None
+
+
+def test_walk_held_portal_restores_hold_then_second_before_the_move(env: Env) -> None:
+    """A held portal that cleared the second weapon: hold, then second, then the move."""
+    stock_held(env, hold=8, second=9)
+    log = record_order(env)
+    item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"})
+    env.move(ROOM_B)
+    env.run_tasks()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    assert log == [
+        "equip 7",
+        "mud enter",
+        "put 7 1000",
+        "equip 8 hold",
+        "equip 9 second",
+        "mud e",
+    ]
 
 
 def test_walk_mid_path_portal_is_cancelled(env: Env) -> None:

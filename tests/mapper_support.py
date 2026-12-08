@@ -32,12 +32,16 @@ class FakeEq:
         self.calls: list[tuple[Any, ...]] = []
         # the slot a plain wear puts an item in; None means eq has not seen it move yet
         self.lands: str | None = None
+        # slots a plain wear that lands empties, as a held portal does the second weapon
+        self.clears: list[str] = []
 
     def _equip(self, *args: int | str) -> None:
         self.calls.append(("equip", *args))
         serial = args[0]
         if len(args) == 1 and isinstance(serial, int) and self.lands is not None:
             self.worn[self.lands] = serial
+            for slot in self.clears:
+                self.worn.pop(slot, None)
             self.items[serial]["container"] = "Worn"
 
     def add(
