@@ -1167,10 +1167,12 @@ PORTAL_STEP = {"fromuid": "*", "dir": portal_marker(7)}
 def test_walk_uses_the_portal_first(env: Env) -> None:
     """The portal is taken and entered before the returned commands; the move puts it back."""
     stock_eq(env)
-    assert item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"}) == ["e"]
+    assert item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"}) == []
     assert env.fake.mud == [ENTER]
     assert env.fake.eq.calls == [("equip", 7)]
     env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER, ["e"]]
     assert env.fake.eq.calls[1:] == [("put", 7, "1000"), ("equip", 3, "portal")]
 
 
@@ -1191,8 +1193,86 @@ def test_walk_mid_path_portal(env: Env) -> None:
     assert item_walk(env, *steps) == ["n"]
     assert env.fake.mud == []
     env.run_tasks()
-    assert env.fake.mud == [ENTER, ["e"]]
+    assert env.fake.mud == [ENTER]
     assert env.fake.eq.calls == [("equip", 7)]
+    env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER, ["e"]]
+
+
+def record_order(env: Env) -> list[str]:
+    """Log each MUD send and each eq call, in the order they happen, into one list."""
+    log: list[str] = []
+    seen = 0
+
+    def sync() -> None:
+        nonlocal seen
+        for call in env.fake.eq.calls[seen:]:
+            log.append(" ".join(str(part) for part in call))
+        seen = len(env.fake.eq.calls)
+
+    def send(commands: list[str]) -> None:
+        sync()
+        env.fake.mud.append(commands)
+        log.append("mud " + " ".join(commands))
+
+    env.plugin._mud = send  # type: ignore[method-assign]
+    env.fake.sync_log = sync  # type: ignore[attr-defined]
+    return log
+
+
+def test_walk_portal_head_restores_before_the_next_move(env: Env) -> None:
+    """A portal at the head: wear it, enter, put, wear, and only then the move that follows."""
+    stock_eq(env)
+    log = record_order(env)
+    item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"})
+    env.move(ROOM_B)
+    env.run_tasks()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    assert log == ["equip 7", "mud enter", "put 7 1000", "equip 3 portal", "mud e"]
+
+
+def test_walk_portal_mid_walk_restores_before_the_next_move(env: Env) -> None:
+    """A portal after another step (the delayed path): the same order, then the move."""
+    stock_eq(env)
+    log = record_order(env)
+    item_walk(env, {"fromuid": "1", "dir": "n"}, PORTAL_STEP, {"fromuid": "2", "dir": "e"})
+    env.run_tasks()
+    env.move(ROOM_B)
+    env.run_tasks()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    assert log == ["equip 7", "mud enter", "put 7 1000", "equip 3 portal", "mud e"]
+
+
+def test_walk_failed_while_held_sends_nothing_and_restores(env: Env) -> None:
+    """A walk that fails before the portal's room arrives never sends the held move."""
+    stock_eq(env)
+    log = record_order(env)
+    item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"})
+    env.plugin._eventcb_walk_failed()
+    env.move(ROOM_B)
+    env.run_tasks()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    assert log == ["equip 7", "mud enter", "put 7 1000", "equip 3 portal"]
+    assert env.plugin._held_walk is None
+
+
+def test_walk_held_portal_restores_hold_then_second_before_the_move(env: Env) -> None:
+    """A held portal that cleared the second weapon: hold, then second, then the move."""
+    stock_held(env, hold=8, second=9)
+    log = record_order(env)
+    item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"})
+    env.move(ROOM_B)
+    env.run_tasks()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    assert log == [
+        "equip 7",
+        "mud enter",
+        "put 7 1000",
+        "equip 8 hold",
+        "equip 9 second",
+        "mud e",
+    ]
 
 
 def test_walk_mid_path_portal_is_cancelled(env: Env) -> None:

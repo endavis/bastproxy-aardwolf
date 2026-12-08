@@ -223,6 +223,7 @@ class MapperPlugin(BasePlugin):
         self._pending_portal: tuple[int, int, int] | None = None
         self._portal_token = 0
         self._taken: _TakenPortal | None = None
+        self._held_walk: tuple[Sequence[tuple[float, list[str]] | PortalStep], int] | None = None
         self._closed: frozenset[str] = frozenset()
         self._closed_at = 0
         self._steps_sent = 0
@@ -383,6 +384,7 @@ class MapperPlugin(BasePlugin):
         self._finish_cexit(uid)
         self._finish_portal(uid)
         self._restore_portal()
+        self._release_walk()
         if not self._exits_seen:
             self._forget_closed()
         self._exits_seen = False
@@ -652,6 +654,7 @@ class MapperPlugin(BasePlugin):
     def _eventcb_walk_failed(self) -> None:
         """The walk stopped or failed: drop the commands still waiting, put the portal back."""
         self._send_token += 1
+        self._held_walk = None
         self._assumed_token += 1
         self._restore_portal()
         self._doors(False)
@@ -861,6 +864,8 @@ class MapperPlugin(BasePlugin):
             plan.pop(0)
             if not self._walk_portal(head):
                 return []
+            self._hold_walk(plan, self._send_token)
+            return []
         if not plan:
             return []
         first = plan[0]
@@ -875,9 +880,22 @@ class MapperPlugin(BasePlugin):
             return False
         return True
 
+    def _hold_walk(
+        self, chunks: Sequence[tuple[float, list[str]] | PortalStep], token: int
+    ) -> None:
+        """Keep the rest of a walk until the portal's room arrives and the gear is back."""
+        self._held_walk = (chunks, token) if chunks else None
+
+    def _release_walk(self) -> None:
+        """Send the held rest of the walk, unless a newer walk or a cancel came first."""
+        held, self._held_walk = self._held_walk, None
+        if held is not None and held[1] == self._send_token:
+            self._send_rest(held[0], held[1])
+
     def _cancel_walk(self) -> None:
         """Drop the commands waiting to be sent, and any custom exit or portal being recorded."""
         self._send_token += 1
+        self._held_walk = None
         self._cexit_token += 1
         self._pending_cexit = None
         self._portal_token += 1
@@ -904,13 +922,13 @@ class MapperPlugin(BasePlugin):
         self, chunks: Sequence[tuple[float, list[str]] | PortalStep], token: int
     ) -> None:
         """Send each chunk after its delay, unless a newer walk or a cancel came first."""
-        for chunk in chunks:
+        for index, chunk in enumerate(chunks):
             if token != self._send_token:
                 return
             if isinstance(chunk, PortalStep):
-                if not self._walk_portal(chunk):
-                    return
-                continue
+                if self._walk_portal(chunk):
+                    self._hold_walk(chunks[index + 1 :], token)
+                return
             delay, commands = chunk
             if delay:
                 self._client([f"Mapper: waiting {delay:g} seconds"])
