@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796841528843,
+  "lastUpdate": 1796852968872,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6003,6 +6003,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.699744483987872e-7",
             "extra": "mean: 3.87015916092233 usec\nrounds: 138294"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b803a46f0d89e7b109a88da15b05d88262f608ac",
+          "message": "feat: unlearn a learned custom exit that lands somewhere else (merges PR #333, addresses #332)\n\nRecord which custom exits the learner added. When the player takes a\nlearned exit with a typed command (same rules as learning) and lands in\na room other than the stored destination, remove the exit and remember\nthe (from room, command) pair as unreliable so it is never learned\nagain. Hand-added, hand-replaced and previously learned exits are never\nremoved. List the unreliable pairs with `cexitpending -u` and clear them\nwith `cexitpending -u -c`.\n\nAddresses #332\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-09T21:48:52Z",
+          "tree_id": "990cd26b729d63a7cab1cf9d19f7280dd3bc524d",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/b803a46f0d89e7b109a88da15b05d88262f608ac"
+        },
+        "date": 1796852966740,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5108090.36267155,
+            "unit": "iter/sec",
+            "range": "stddev: 1.5941476010764098e-8",
+            "extra": "mean: 195.76787585977556 nsec\nrounds: 53311"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 258198.79640917358,
+            "unit": "iter/sec",
+            "range": "stddev: 5.29064575656113e-7",
+            "extra": "mean: 3.8729847462777367 usec\nrounds: 137704"
           }
         ]
       }
