@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796828219674,
+  "lastUpdate": 1796831276459,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5851,6 +5851,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000010750133422782878",
             "extra": "mean: 6.310101495963712 usec\nrounds: 163908"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7d2dea2e2d91fae98496e1aa19c3b43a5c4fcb1e",
+          "message": "feat: add read APIs for gq mobs left, mob kill rooms and the quest target (merges PR #325, addresses #324)\n\nAdd three read-only APIs that return copies, for the moblookup plugin:\n\n- plugins.aardwolf.gq:mobs.left.get() returns the mobs left, or [] off a\n  global quest.\n- plugins.aardwolf.statdb:mobkills.rooms.get(name, exact=False) returns\n  name, room_id and kills rows through a new StatStore.mobkill_rooms.\n  Kills with a room_id of 0 or below, or a non-numeric one, are left out.\n- plugins.aardwolf.quest:target.get() returns the state, mob, area, room\n  and room_uid of the current quest, or {} with no quest.\n\nEach is documented in its plugin's docs page.\n\nAddresses #324\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-09T15:47:20Z",
+          "tree_id": "a00bd4527b06cede4370c5b6610b06e110e662b0",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/7d2dea2e2d91fae98496e1aa19c3b43a5c4fcb1e"
+        },
+        "date": 1796831275889,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3912863.555376812,
+            "unit": "iter/sec",
+            "range": "stddev: 3.1669470558432445e-8",
+            "extra": "mean: 255.56730661509079 nsec\nrounds: 191645"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 215827.76825432392,
+            "unit": "iter/sec",
+            "range": "stddev: 6.86652037545728e-7",
+            "extra": "mean: 4.633324099527521 usec\nrounds: 113857"
           }
         ]
       }
