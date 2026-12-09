@@ -110,39 +110,41 @@ core `plugins.client.mapper`, so loading it loads them too.
 - **Portals and recall.** `portal` stores the portal under `*`, and recall under `**`. The commands
   `recall`, `home` and `hom` are stored as recalls without a flag. The path search uses a portal
   from the first room that is not `noportal`, and a recall from the first that is not `norecall`.
-- **Portal items.** `portal <serial>` records a portal item by using it. A command that is a single
-  word of digits above 0 is a serial; anything else is a text command as before, and `#N` stays the
-  portal-list reference. The item must be known to the eq plugin (`plugins.aardwolf.eq:item.get`)
-  and be a portal (`itype`); otherwise nothing is sent. eq is a soft dependency, reached only
-  through its APIs when they exist, so text portals work without it.
-  - *Recording.* The wearing and the putting back are the eq plugin's `portal.use` and
-    `portal.restore` (see [eq Portals](eq.md#portals)); the mapper keeps the handle `portal.use` returns and
-    chooses when to restore. The portal is taken out of its container and worn with a plain `wear <serial>`,
-    which puts it in the `portal` wear slot when the character has bought that slot and holds it
-    otherwise. Before the wear the items eq lists in the `portal` and `hold` slots are noted, and
-    `enter` is sent. The next room change is stored as an exit from `*` and the portal goes back
-    where it came from; the item that was in the slot the portal took (the slot eq lists it in, or
-    else the noted slot whose item changed) is worn there again. If neither can be told, the portal
-    is put back, nothing is re-worn and the plugin logs it.
-    With no room change before the `cexittimeout` setting runs out, or after the `noportal` line,
-    the client is told, nothing is stored and everything is put back. A portal that eq lists in
-    the `portal` or `hold` slot is just entered, with nothing restored. One recording (cexit or
-    portal) runs at a time, and `-r` is refused.
-  - *Level.* The requirement takes the item's level; `-l N` overrides it and `-l 0` stores none.
-    Before anything is sent or stored the level is checked as a walk would (tier adjusted, from GMCP);
-    a portal above the character's level is refused at once with `Mapper: <name> (<serial>) needs level <N>`.
-  - *Stored form.* The exit from `*` has the direction `eqportal:<serial>` and the requirement
-    `{"serial": S, "level": L}` (`level` left out when 0). The serial is in the requirement because
-    the core mapper asks the requirement callback only for an exit that has one. `portallevel`,
-    `portalchange` and `lockexit` keep it.
+- **Portal items.** The mapper learns where each portal item leads, by the item's name, and keeps
+  an exit for every carried portal of a known name. It reaches the eq plugin only through its APIs
+  and events (`portal.list.carried`, `portal.use`, `portal.restore`, `item.get`,
+  `eq_portals_carried_changed`, `eq_portal_used`; see [eq Portals](eq.md#portals)). eq is a soft
+  dependency: text portals work without it, and with no eq APIs the item exits stay as they are.
+  - *Learning.* On `eq_portal_used` the mapper records `item name -> room`, whichever way the
+    portal was used: eq's `portal` command (the usual way), a mapper walk or goto through a portal
+    exit. One line tells the client, `Mapper: portal <name> -> <room>`. A later use that lands
+    somewhere else corrects the record; a use that stayed in its room teaches nothing. The records
+    are in `portals.txt` in the plugin data directory, so they survive a restart. A level set with
+    `portallevel` is kept in the record.
+  - *Exits.* After each change of the carried portals, and once at load, each carried portal whose
+    name has a record gets an exit from `*` to its room, and the exits of portals no longer carried
+    are removed. A portal bought again has a new serial: it gets its exit at once, from the record
+    of its name. The exit has the direction `eqportal:<serial>` and the requirement
+    `{"serial": S, "level": L}` (`level` is the record's, else the item's, left out when 0). The
+    serial is in the requirement because the core mapper asks the requirement callback only for an
+    exit that has one. `lockexit` can change it, but the next sync sets it from the record again.
+  - *Level.* A carried portal's level is checked as a walk would (tier adjusted, from GMCP).
   - *Walking.* A walk through the exit takes the item, holds it and sends `enter` at that step,
-    then puts it back and wears the previous item on the next room change, or when the walk fails
-    or stops. If eq no longer knows the item the walk reports it and sends nothing.
-  - *Path search.* The requirement callback blocks the exit when eq is absent or does not have the
-    item, besides the level and tier check.
+    through eq's `portal.use`, then puts it back and wears the previous item on the next room
+    change, or when the walk fails or stops. If eq no longer knows the item the walk reports it
+    and sends nothing.
+  - *Path search.* The requirement callback allows an item exit only while eq lists the item as
+    carried. The vault and the keyring do not count, and with no eq the exit is blocked, besides
+    the level and tier check.
+  - *Existing exits.* The first time eq reports a carried portal, the item exits stored by serial by
+    older versions are moved to names: an exit whose item eq knows by name becomes a record (the
+    level is kept when it differs from the item's), the others are dropped. The client is told the
+    counts. Until then an empty list changes nothing, so exits are not lost before eq has read.
   - *Display.* `portals` shows `<name> (<serial>)`, or `item <serial> (not carried)`. A bare serial
     names the portal in the other portal commands; `portalrecall` refuses an item portal.
-  - `portal <serial> -t TOUID` stores the exit at once without using the item.
+  - *Commands.* `portal` takes no serial any more; it refuses one and points to
+    `#bp.aardwolf.eq.portal`. `portallevel` sets the record's level, `portaldel` forgets the
+    name, `portalchange` to a text command forgets it, and `portalpurge -c` clears the records.
 - **Bounce.** From a `noportal` room the cheapest recall is chained into a portal, and from a
   `norecall` room the cheapest portal into a recall, with no setting. A room that is both walks out
   first.
@@ -317,9 +319,10 @@ disconnect; a manual `readareas` is not held back by the cooldown but still star
 
 - Portal items: the wear slots (`portal` and `hold`), that `enter` alone takes the worn portal, and the lines
   Aardwolf prints when it refuses a portal are still to be confirmed against the live MUD. Only the
-  `noportal` line is a trigger; any other refusal ends as a timeout. The put-back sends its
-  commands on the room change, so a portal that eq has not yet seen moved is not moved back.
-  A portal to the room it starts from is never stored, since there is no room change.
+  `noportal` line is a trigger. The put-back sends its commands on the room change, so a portal
+  that eq has not yet seen moved is not moved back. A portal to the room it starts from is never
+  learned, since there is no room change. A portal refused by the MUD can teach the wrong room when
+  the player walks within 5 seconds (see the eq plugin's known limit); the next use corrects it.
 - The import is batched: it writes through the core mapper's `map.batch.add` in batches of at most
   1000 rows, each one transaction, so a large map takes seconds. The proxy stays responsive: the
   file is read in a thread and the loop runs between batches.
@@ -366,13 +369,13 @@ deprecated.
 | `cexitpurge [here\|all\|<area>] [-c]` | Count, or with `-c` delete, the custom exits of an area or of every area. |
 | `lockexit [exit] [-r ROOM] [-l LEVEL]` | List the exits of a room, show the lock of one, or set it. |
 | `doors [-r ROOM]` | List the exits of a room remembered as doors, and which are warded. |
-| `portal <command\|serial> [-l LEVEL] [-t TOUID] [-r]` | Add a portal that leads to a room; a serial uses the portal item and records where it leads. |
+| `portal <command> [-l LEVEL] [-t TOUID] [-r]` | Add a portal that leads to a room. A portal item is learned when used through eq's `portal`; a serial is refused. |
 | `portals [filter]` | The numbered portals and recalls, sorted by area. |
 | `portalchange <#N\|command> <new command>` | Change the command of a portal. |
 | `portallevel <#N\|command> <level>` | Set the level a portal needs; 0 for none. |
 | `portalrecall <#N\|command>` | Switch a portal between portal and recall. |
 | `portaldel <#N\|command>` | Delete a portal. |
-| `portalpurge [-c]` | Count, or with `-c` delete, every portal and recall. |
+| `portalpurge [-c]` | Count, or with `-c` delete, every portal and recall, and forget the portal items learned. |
 
 A search defaults to `here`, the area of the current room, and fails with "the current room is not
 known" when there is none. An area id is lowercased and matched exactly. The core `table.format` prints

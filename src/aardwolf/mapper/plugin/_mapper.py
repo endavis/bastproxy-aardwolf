@@ -11,6 +11,7 @@ from typing import Any
 
 from bastproxy.libs.logger import log_to
 from bastproxy.libs.outputlink import OutputLink, link_line
+from bastproxy.libs.persistentdict import PersistentDict
 from bastproxy.libs.records import (
     NetworkData,
     NetworkDataLine,
@@ -30,6 +31,7 @@ from ..libs import (
     ANYWHERE,
     API_EQ,
     API_EQ_ITEM_GET,
+    API_EQ_PORTAL_LIST_CARRIED,
     API_EQ_PORTAL_RESTORE,
     API_EQ_PORTAL_USE,
     API_SKILL_IS_AFFECTED,
@@ -53,6 +55,8 @@ from ..libs import (
     DOOR_WARDS_REGEX,
     EVENT_ARGS_MODIFY,
     EVENT_DISCONNECT,
+    EVENT_EQ_PORTAL_USED,
+    EVENT_EQ_PORTALS_CARRIED_CHANGED,
     EVENT_GMCP_AREA,
     EVENT_GMCP_ROOM,
     EVENT_MAP_CHANGED,
@@ -88,7 +92,9 @@ from ..libs import (
     PLACE_KINDS,
     PLACE_TEXT_COLUMNS,
     PORTAL_COLUMNS,
-    PORTAL_ITYPE,
+    PORTAL_FILE,
+    PORTAL_MIGRATED,
+    PORTAL_NAMES,
     PORTAL_TEXT_COLUMNS,
     REFUSAL_BLOCKED,
     REFUSAL_CLOSED,
@@ -137,6 +143,7 @@ from ..libs import (
     opposite_cell,
     parse_command,
     plain_exit_directions,
+    portal_exit_changes,
     portal_marker,
     portal_requirement,
     portal_serial,
@@ -217,8 +224,10 @@ class MapperPlugin(BasePlugin):
         self._pending_cexit: tuple[str, str, dict[str, Any] | None, int] | None = None
         self._send_token = 0
         self._cexit_token = 0
-        self._pending_portal: tuple[int, int, int] | None = None
-        self._portal_token = 0
+        # the portal destinations learned by item name, kept in the plugin data directory
+        self.portals = PersistentDict(
+            self.plugin_id, self.plugin_info.data_directory / PORTAL_FILE, "c"
+        )
         self._taken: dict[str, Any] | None = None
         self._held_walk: tuple[Sequence[tuple[float, list[str]] | PortalStep], int] | None = None
         self._closed: frozenset[str] = frozenset()
@@ -300,6 +309,7 @@ class MapperPlugin(BasePlugin):
         if room_uid(info) is not None:
             self._process_room(info)
         self._add_routes()
+        self._sync_portals()
         self._add_client_commands()
 
     def _add_client_commands(self) -> None:
@@ -384,7 +394,6 @@ class MapperPlugin(BasePlugin):
             return
         room = self._store_room(uid, info)
         self._finish_cexit(uid)
-        self._finish_portal(uid)
         self._restore_portal()
         self._release_walk()
         if self._exits_seen and self._closed and self._line_belongs(uid, self._current):
@@ -722,19 +731,13 @@ class MapperPlugin(BasePlugin):
     # room flags
 
     def _trigger_noportal(self) -> None:
-        """The room does not allow portals; a portal being recorded is dropped.
+        """The room does not allow portals.
 
         A walk that is walking cannot use this step either, so it is told the step is blocked.
         """
         self._set_flag(FLAG_NOPORTAL)
         if self._walking():
             self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
-        pending = self._pending_portal
-        if pending is not None:
-            self._pending_portal = None
-            self._portal_token += 1
-            self._client([f"Mapper: the portal {pending[0]} was refused; it was not stored"])
-            self._restore_portal()
 
     def _trigger_norecall(self) -> None:
         """The room does not allow recall."""
@@ -953,8 +956,8 @@ class MapperPlugin(BasePlugin):
         serial = (
             portal_serial(exit_dict.get("dir")) if exit_dict.get("fromuid") in ANYWHERE else None
         )
-        if serial is not None and self._eq_item(serial) is None:
-            self._debug("exit %s blocked: eq does not have item %s", exit_dict, serial)
+        if serial is not None and serial not in self._carried_serials():
+            self._debug("exit %s blocked: item %s is not carried", exit_dict, serial)
             return False
         allowed = requirement_allowed(
             requirement,
@@ -1014,13 +1017,11 @@ class MapperPlugin(BasePlugin):
             self._send_rest(held[0], held[1])
 
     def _cancel_walk(self) -> None:
-        """Drop the commands waiting to be sent, and any custom exit or portal being recorded."""
+        """Drop the commands waiting to be sent, and any custom exit being recorded."""
         self._send_token += 1
         self._held_walk = None
         self._cexit_token += 1
         self._pending_cexit = None
-        self._portal_token += 1
-        self._pending_portal = None
         self._taken = None
         self._pending_walk = None
         self._assumed_token += 1
@@ -1308,6 +1309,169 @@ class MapperPlugin(BasePlugin):
         name = str(item.get("name") or "") if item else ""
         return self._escape(name) if name else str(serial)
 
+    def _carried_serials(self) -> set[int]:
+        """Return the serials eq reports as carried; none when eq is not there.
+
+        The vault and the keyring do not count.
+        """
+        return {to_int(item.get("serial")) for item in self._carried()}
+
+    def _carried(self) -> list[dict[str, Any]]:
+        """Return eq's carried portals, or an empty list when eq cannot say."""
+        if not self._eq_ready():
+            return []
+        carried = self.api(API_EQ_PORTAL_LIST_CARRIED)()
+        return (
+            [dict(i) for i in carried if isinstance(i, dict)] if isinstance(carried, list) else []
+        )
+
+    def _portal_names(self) -> dict[str, dict[str, Any]]:
+        """Return a copy of the learned destinations by item name.
+
+        The store turns a key made of digits into an int, so keys are made text again.
+        """
+        stored = self.portals.get(PORTAL_NAMES)
+        if not isinstance(stored, dict):
+            return {}
+        return {str(k): dict(v) for k, v in stored.items() if isinstance(v, dict)}
+
+    def _save_portal_names(self, names: dict[str, dict[str, Any]]) -> None:
+        """Store the learned destinations."""
+        self.portals[PORTAL_NAMES] = names
+        self.portals.sync()
+
+    def _portal_name_of(self, direction: str) -> str | None:
+        """Return the name eq has for the item of an item portal exit, or None."""
+        serial = portal_serial(direction)
+        item = self._eq_item(serial) if serial is not None else None
+        name = str(item.get("name") or "") if item else ""
+        return name or None
+
+    def _forget_portal(self, direction: str) -> None:
+        """Forget the destination learned for the item an exit stands for, then sync."""
+        name = self._portal_name_of(direction)
+        names = self._portal_names()
+        if name is not None and name in names:
+            del names[name]
+            self._save_portal_names(names)
+            self._sync_portals()
+
+    def _set_portal_level(self, direction: str, level: int) -> None:
+        """Keep a level set by hand with the destination learned for the item, then sync."""
+        name = self._portal_name_of(direction)
+        names = self._portal_names()
+        if name is not None and name in names:
+            names[name]["level"] = max(level, 0)
+            self._save_portal_names(names)
+            self._sync_portals()
+
+    def _item_exits(self) -> list[dict[str, Any]]:
+        """Return the exits from the portal and recall rooms that stand for an item."""
+        return [
+            *self._mapper_api("exit.list")(ANYWHERE[0]),
+            *self._mapper_api("exit.list")(ANYWHERE[1]),
+        ]
+
+    def _sync_portals(self, carried: object = None) -> None:
+        """Make the item portal exits those of the carried portals with a learned destination.
+
+        ``carried`` is the list eq reported; without it eq is asked, and with no eq nothing
+        changes. The first non-empty list also moves the exits of the older serial scheme to
+        item names; until then an empty list changes nothing.
+        """
+        if carried is None:
+            if not self._eq_ready():
+                return
+            carried = self._carried()
+        if not isinstance(carried, list):
+            return
+        items = [dict(i) for i in carried if isinstance(i, dict)]
+        if items:
+            self._migrate_portals()
+        elif not self.portals.get(PORTAL_MIGRATED):
+            # eq may not have read its items yet; the old exits wait for the first real list
+            return
+        add, remove = portal_exit_changes(self._portal_names(), items, self._item_exits())
+        for fromuid, direction in remove:
+            self._mapper_api("exit.remove")(fromuid, direction)
+        for exit_dict in add:
+            self._mapper_api("exit.add")(
+                exit_dict["fromuid"],
+                exit_dict["dir"],
+                exit_dict["touid"],
+                exit_dict["cost"],
+                exit_dict["requirement"],
+            )
+
+    def _migrate_portals(self) -> None:
+        """Once, turn the item exits stored by serial into destinations by item name.
+
+        An exit whose item eq knows by name becomes a record, unless the name has one; the
+        others are dropped by the sync that follows. Only the counts are reported.
+        """
+        if self.portals.get(PORTAL_MIGRATED) or not self._eq_ready():
+            return
+        names = self._portal_names()
+        kept = dropped = 0
+        for exit_dict in self._item_exits():
+            direction = str(exit_dict.get("dir"))
+            serial = portal_serial(direction)
+            if serial is None:
+                continue
+            item = self._eq_item(serial)
+            name = str(item.get("name") or "") if item else ""
+            touid = str(exit_dict.get("touid") or "")
+            if item is None or not name or touid in ("", "-1"):
+                dropped += 1
+                continue
+            kept += 1
+            if name in names:
+                continue
+            record: dict[str, Any] = {"touid": touid}
+            level = requirement_level(exit_dict.get("requirement"))
+            if level != to_int(item.get("level")):
+                record["level"] = level
+            names[name] = record
+        self._save_portal_names(names)
+        self.portals[PORTAL_MIGRATED] = True
+        self.portals.sync()
+        if kept or dropped:
+            self._client(
+                [f"Mapper: portal items are now kept by name: {kept} kept, {dropped} dropped"]
+            )
+
+    @RegisterToEvent(event_name=EVENT_EQ_PORTALS_CARRIED_CHANGED)
+    def _eventcb_portals_carried_changed(self) -> None:
+        """The carried portals changed: keep the item portal exits in step with them."""
+        portals = self._record().get("portals")
+        self._sync_portals(portals if isinstance(portals, list) else None)
+
+    @RegisterToEvent(event_name=EVENT_EQ_PORTAL_USED)
+    def _eventcb_portal_used(self) -> None:
+        """A portal item was used: learn the room it leads to by the item's name.
+
+        A later use that lands somewhere else corrects the record; a level set by hand stays.
+        """
+        record = self._record()
+        name = record.get("name")
+        touid = record.get("touid")
+        if not isinstance(name, str) or not name or not isinstance(touid, str | int):
+            return
+        touid = str(touid)
+        if not touid or touid == str(record.get("fromuid")):
+            return
+        names = self._portal_names()
+        old = names.get(name)
+        new: dict[str, Any] = {"touid": touid}
+        if old is not None and "level" in old:
+            new["level"] = old["level"]
+        if old == new:
+            return
+        names[name] = new
+        self._save_portal_names(names)
+        self._client([f"Mapper: portal {self._escape(name)} -> {touid}"])
+        self._sync_portals()
+
     def _use_portal(self, serial: int) -> str | None:
         """Take a portal item, wear it and send enter; return why it cannot, else None.
 
@@ -1341,37 +1505,6 @@ class MapperPlugin(BasePlugin):
                 "portal %s was put back but eq has not seen which slot it took; nothing re-worn",
                 taken.get("serial"),
             )
-
-    def _finish_portal(self, uid: str) -> None:
-        """Store the portal being recorded when the new room arrives."""
-        pending = self._pending_portal
-        if pending is None:
-            return
-        serial, level, _ = pending
-        self._pending_portal = None
-        self._portal_token += 1
-        self._put_portal(
-            ANYWHERE[0],
-            {
-                "fromuid": ANYWHERE[0],
-                "dir": portal_marker(serial),
-                "touid": uid,
-                "cost": 1,
-                "requirement": None,
-            },
-            requirement=portal_requirement(serial, level),
-        )
-        self._client([f"Mapper: portal {self._item_name(serial)} ({serial}) -> {uid}"])
-
-    async def _portal_timeout(self, token: int, seconds: float) -> None:
-        """Stop recording a portal when no new room arrives in time."""
-        await asyncio.sleep(seconds)
-        pending = self._pending_portal
-        if token != self._portal_token or pending is None:
-            return
-        self._pending_portal = None
-        self._client([f"Mapper: no new room after using portal {pending[0]}; it was not stored"])
-        self._restore_portal()
 
     def _requirement_for(self, direction: str, level: object) -> dict[str, Any] | None:
         """Return the requirement of an exit with this direction and level; an item portal
@@ -1919,25 +2052,30 @@ class MapperPlugin(BasePlugin):
     @AddParser(description="add a portal, or a recall, that leads to a room")
     @AddArgument(
         "command",
-        help="the command that takes the portal, or the serial of a portal item to use and record",
+        help="the command that takes the portal; use eq's portal command for a portal item",
         nargs="+",
     )
     @AddArgument(
         "-l",
         "--level",
-        help="the level needed; an item portal defaults to the item's level, 0 for none",
+        help="the level needed",
         type=int,
         default=None,
     )
     @AddArgument("-t", "--touid", help="the room it leads to; the current room", default=None)
     @AddArgument("-r", "--recall", help="store it as a recall", action="store_true")
     def _command_portal(self) -> CommandResult:
-        """Add a portal; recall, home and hom are stored as recalls. A serial uses the item."""
+        """Add a portal; recall, home and hom are stored as recalls. A serial is refused."""
         args = self._args()
         text = " ".join(str(word) for word in args.get("command") or []).strip()
-        serial = serial_arg(text)
-        if serial is not None:
-            return self._portal_item(serial, args)
+        if serial_arg(text) is not None:
+            return CommandResult(
+                False,
+                [
+                    "Mapper: a portal item is learned when it is used; "
+                    "use #bp.aardwolf.eq.portal <serial>"
+                ],
+            )
         if parse_command(text) is None:
             return CommandResult(
                 False, ["Mapper: the command is empty or a wait(N) is not 0 < N <= 40"]
@@ -1952,54 +2090,6 @@ class MapperPlugin(BasePlugin):
             requirement=requirement_from_level(args.get("level")),
         )
         return CommandResult(True, [f"Mapper: {self._kind_name(kind)} {text} -> {touid}"])
-
-    def _portal_item(self, serial: int, args: dict[str, Any]) -> CommandResult:
-        """Record a portal item: use it and store the room it leads to, or with -t store it."""
-        if args.get("recall"):
-            return CommandResult(False, ["Mapper: a portal item cannot be a recall"])
-        if not self._eq_ready():
-            return CommandResult(False, ["Mapper: the eq plugin is not loaded"])
-        item = self._eq_item(serial)
-        if item is None:
-            return CommandResult(False, [f"Mapper: eq does not know item {serial}"])
-        if to_int(item.get("itype")) != PORTAL_ITYPE:
-            return CommandResult(False, [f"Mapper: item {serial} is not a portal"])
-        level = args.get("level")
-        level = to_int(item.get("level")) if level is None else to_int(level)
-        name = self._item_name(serial)
-        exit_dict = {"fromuid": ANYWHERE[0], "dir": portal_marker(serial)}
-        if not self._requirement(portal_requirement(serial, level), exit_dict):
-            return CommandResult(False, [f"Mapper: {name} ({serial}) needs level {level}"])
-        touid = args.get("touid")
-        if touid:
-            if self._known_room(str(touid)) is None:
-                return CommandResult(False, ["Mapper: the room is not known"])
-            self._put_portal(
-                ANYWHERE[0],
-                {
-                    "fromuid": ANYWHERE[0],
-                    "dir": portal_marker(serial),
-                    "touid": str(touid),
-                    "cost": 1,
-                    "requirement": None,
-                },
-                requirement=portal_requirement(serial, level),
-            )
-            return CommandResult(True, [f"Mapper: portal {name} ({serial}) -> {touid}"])
-        if self._pending_cexit is not None or self._pending_portal is not None:
-            return CommandResult(
-                False, ["Mapper: a custom exit or portal is already being recorded"]
-            )
-        failure = self._use_portal(serial)
-        if failure is not None:
-            return CommandResult(False, [f"Mapper: {failure}"])
-        self._portal_token += 1
-        self._pending_portal = (serial, level, self._portal_token)
-        timeout = int(str(self._setting(SETTING_CEXIT_TIMEOUT)))
-        self.api("libs.asynch:task.add")(
-            self._portal_timeout(self._portal_token, timeout), f"{self.plugin_id}:portal"
-        )
-        return CommandResult(True, [f"Mapper: recording portal {name} ({serial}) by entering it"])
 
     @staticmethod
     def _kind_name(kind: str) -> str:
@@ -2068,6 +2158,8 @@ class MapperPlugin(BasePlugin):
             )
         new = portal_marker(serial) if serial is not None else text
         level = requirement_level(portal["requirement"])
+        if serial is None:
+            self._forget_portal(str(portal["dir"]))
         self._put_portal(
             portal["fromuid"], portal, dir=new, requirement=self._requirement_for(new, level)
         )
@@ -2089,6 +2181,7 @@ class MapperPlugin(BasePlugin):
             portal,
             requirement=self._requirement_for(str(portal["dir"]), level),
         )
+        self._set_portal_level(str(portal["dir"]), level)
         return CommandResult(True, [f"Mapper: portal {portal['dir']} needs level {max(level, 0)}"])
 
     @AddCommand()
@@ -2114,22 +2207,25 @@ class MapperPlugin(BasePlugin):
         if portal is None:
             return failure or CommandResult(False, ["Mapper: no such portal"])
         self._mapper_api("exit.remove")(portal["fromuid"], portal["dir"])
+        self._forget_portal(str(portal["dir"]))
         return CommandResult(True, [f"Mapper: deleted portal {portal['dir']}"])
 
     @AddCommand()
     @AddParser(description="delete every portal and recall")
     @AddArgument("-c", "--confirm", help="delete them; without it only count", action="store_true")
     def _command_portalpurge(self) -> CommandResult:
-        """Delete every portal and recall; the exits of rooms stay."""
+        """Delete every portal and recall, and the item destinations learned; room exits stay."""
         portals = self._portals()
-        if not portals:
+        confirmed = bool(self._args().get("confirm"))
+        if not portals and not (confirmed and self._portal_names()):
             return CommandResult(True, ["No portals found"])
-        if not self._args().get("confirm"):
+        if not confirmed:
             return CommandResult(
                 True, [f"Mapper: {len(portals)} portals; add --confirm to delete them"]
             )
         for portal in portals:
             self._mapper_api("exit.remove")(portal["fromuid"], portal["dir"])
+        self._save_portal_names({})
         return CommandResult(True, [f"Mapper: deleted {len(portals)} portals"])
 
     # web pages

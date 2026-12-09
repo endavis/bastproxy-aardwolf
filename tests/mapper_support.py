@@ -5,6 +5,7 @@ import copy
 import sqlite3
 from collections.abc import Callable, Coroutine, Iterable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
@@ -64,6 +65,14 @@ class FakeEq:
             "container": container,
         }
 
+    def carried(self) -> list[dict[str, Any]]:
+        """Return the carried portals as eq does: not the vault or the keyring."""
+        return [
+            {"serial": serial, "name": item["name"], "level": item["level"]}
+            for serial, item in sorted(self.items.items())
+            if item["itype"] == 20 and item["container"] not in ("Vault", "Keyring")
+        ]
+
     def table(self) -> dict[str, Callable[..., Any]]:
         """Return the fakes by full API name."""
         swap = PortalSwap(
@@ -73,6 +82,7 @@ class FakeEq:
             self._equip,
         )
         return {
+            f"{EQ}:portal.list.carried": self.carried,
             f"{EQ}:item.get": lambda serial: copy.deepcopy(self.items.get(int(serial))),
             f"{EQ}:portal.use": lambda serial, send=None: self._portal_use(swap, serial, send),
             f"{EQ}:portal.restore": lambda taken: swap.restore(TakenPortal.from_dict(taken)),
@@ -102,6 +112,7 @@ class FakeMapper:
         self.notes: dict[str, str] = {}
         self.current: str | None = None
         self.args: dict[str, Any] = {}
+        self.record: dict[str, Any] = {}
         self.tasks: list[Coroutine[Any, Any, None]] = []
         self.calls: list[str] = []
         self.fail_exit_add = False
@@ -157,6 +168,7 @@ class FakeMapper:
             "exit.remove": self.exit_remove,
             "libs.asynch:task.add": lambda coro, task_name: self.tasks.append(coro),
             "plugins.core.commands:command.current.args.get": lambda: self.args,
+            "plugins.core.events:event.current.record.get": lambda: self.record,
             "plugins.core.colors:colorcode.escape": lambda text: text,
             "libs.net.protocols:gmcp.value.get": self.gmcp.get,
             "plugins.core.utils:table.format": self.table_format,
@@ -358,6 +370,7 @@ def build_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Env:
     sent: list[list[str]] = []
     plugin = _mapper.MapperPlugin.__new__(_mapper.MapperPlugin)
     plugin.plugin_id = PLUGIN_ID
+    plugin.plugin_info = SimpleNamespace(data_directory=tmp_path)  # type: ignore[assignment]
     plugin.api = MagicMock(side_effect=fake)
     plugin._client = sent.append  # type: ignore[method-assign,assignment]
     plugin._phook_init_plugin()

@@ -158,6 +158,9 @@ calls the same steps through the `portal.use` and `portal.restore` APIs.
   when the same room is reported again, or when the new room comes later than 5 seconds. A
   disconnect or an unload forgets the note. Known limit: if Aardwolf refuses the portal and the
   player walks to another room within 5 seconds, that move is reported as the destination.
+- **Who listens.** The [mapper plugin](mapper.md) consumes both events: it learns where a portal
+  leads, by item name, from `eq_portal_used`, and keeps its portal exits in step with
+  `eq_portals_carried_changed` and `portal.list.carried`.
 
 ## MUD output
 

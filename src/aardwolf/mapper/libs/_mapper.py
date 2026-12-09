@@ -6,8 +6,6 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.parse import urlencode
 
-from aardwolf._libs.itemu import OBJECTTYPESREV
-
 MAPPER = "plugins.client.mapper"
 EVENT_GMCP_ROOM = "ev_libs.net.mud_gmcp_room.info"
 EVENT_GMCP_AREA = "ev_libs.net.mud_gmcp_room.area"
@@ -47,14 +45,22 @@ DIRECTION_LETTERS = {
 NORECALL_REGEX = r"^You cannot (recall|return home) from this room\."
 # the direction of an exit from * that uses a portal item, followed by the item serial
 PORTAL_PREFIX = "eqportal:"
-PORTAL_ITYPE = OBJECTTYPESREV["portal"]
+# the file in the plugin data directory with the destinations learned by portal item name
+PORTAL_FILE = "portals.txt"
+PORTAL_NAMES = "names"
+PORTAL_MIGRATED = "migrated"
+# the events of the eq plugin the mapper listens to, by name
+EVENT_EQ_PORTALS_CARRIED_CHANGED = "ev_plugins.aardwolf.eq_portals_carried_changed"
+EVENT_EQ_PORTAL_USED = "ev_plugins.aardwolf.eq_portal_used"
 # the eq plugin is a soft dependency: its APIs are used by name, and only when they exist
 API_EQ_ITEM_GET = "plugins.aardwolf.eq:item.get"
 API_EQ_PORTAL_USE = "plugins.aardwolf.eq:portal.use"
 API_EQ_PORTAL_RESTORE = "plugins.aardwolf.eq:portal.restore"
 API_EQ_ITEM_UNEQUIP = "plugins.aardwolf.eq:item.unequip"
+API_EQ_PORTAL_LIST_CARRIED = "plugins.aardwolf.eq:portal.list.carried"
 API_EQ = (
     API_EQ_ITEM_GET,
+    API_EQ_PORTAL_LIST_CARRIED,
     API_EQ_PORTAL_USE,
     API_EQ_PORTAL_RESTORE,
 )
@@ -349,6 +355,48 @@ def portal_requirement(serial: int, level: int) -> dict[str, Any]:
     if level > 0:
         requirement["level"] = level
     return requirement
+
+
+def portal_exit_changes(
+    records: Mapping[str, Mapping[str, Any]],
+    carried: Iterable[Mapping[str, Any]],
+    exits: Iterable[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """Return the item portal exits to add and the ones to remove, as (fromuid, dir) pairs.
+
+    ``records`` maps an item name to ``{"touid", "level"}``, the level only when it was set by
+    hand. ``carried`` holds ``{serial, name, level}`` per carried portal, ``exits`` the exits
+    now stored from ``*`` and ``**``; only the ones with an item portal direction count. Each
+    carried portal whose name has a record gets an exit from ``*`` to the room, with the record's
+    level or else the item's. An exit already as wanted is left alone.
+    """
+    wanted: dict[tuple[str, str], dict[str, Any]] = {}
+    for item in carried:
+        record = records.get(str(item.get("name")))
+        serial = to_int(item.get("serial"))
+        if record is None or not record.get("touid") or serial <= 0:
+            continue
+        level = to_int(record["level"]) if "level" in record else to_int(item.get("level"))
+        exit_dict = {
+            "fromuid": ANYWHERE[0],
+            "dir": portal_marker(serial),
+            "touid": str(record["touid"]),
+            "cost": 1,
+            "requirement": portal_requirement(serial, level),
+        }
+        wanted[(ANYWHERE[0], portal_marker(serial))] = exit_dict
+    stored = {
+        (str(e.get("fromuid")), str(e.get("dir"))): e
+        for e in exits
+        if portal_serial(e.get("dir")) is not None
+    }
+    remove = [key for key in stored if key not in wanted]
+    add = []
+    for key, exit_dict in wanted.items():
+        old = stored.get(key)
+        if old is None or any(old.get(f) != exit_dict[f] for f in exit_dict):
+            add.append(exit_dict)
+    return add, remove
 
 
 DOOR_KEY = "door"

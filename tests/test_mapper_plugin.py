@@ -1,6 +1,7 @@
 """Tests for the Aardwolf mapper plugin, with a stubbed API."""
 
 import asyncio
+import os
 from collections.abc import Callable, Coroutine, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -162,7 +163,7 @@ class FakeApi:
             f"{MAPPER}:room.current.set": self._set_current,
             f"{MAPPER}:room.current.get": lambda: self.current,
             f"{MAPPER}:exit.add": self._exit_add,
-            f"{MAPPER}:exit.remove": lambda *args: True,
+            f"{MAPPER}:exit.remove": self._exit_remove,
             "libs.asynch:task.add": lambda coro, name: self.tasks.append(coro),
             "plugins.core.commands:command.current.args.get": lambda: self.args,
             "plugins.core.commands:command.add.for.plugin": self._host_add,
@@ -240,6 +241,12 @@ class FakeApi:
             ]
         return True
 
+    def _exit_remove(self, fromuid: str, dir: str) -> bool:
+        """Remove the exit when the room's exits are given in self.exits."""
+        if fromuid in self.exits:
+            self.exits[fromuid] = [e for e in self.exits[fromuid] if e["dir"] != dir]
+        return True
+
     def _register_extra_exit(self, owner: str, factory: Callable[..., Any]) -> None:
         self.extra[owner] = factory
 
@@ -315,6 +322,9 @@ def build(fake: FakeApi, sent: list[list[str]]) -> "MapperPlugin":
 
     plugin = _mapper.MapperPlugin.__new__(_mapper.MapperPlugin)
     plugin.plugin_id = PLUGIN_ID
+    plugin.plugin_info = SimpleNamespace(  # type: ignore[assignment]
+        data_directory=Path(os.environ["BASTPROXY_HOME"])
+    )
     plugin.api = MagicMock(side_effect=fake)
     plugin._client = sent.append  # type: ignore[method-assign,assignment]
     plugin._mud = fake.mud.append  # type: ignore[method-assign,assignment]
@@ -870,47 +880,9 @@ def stock_eq(env: Env, *, previous: bool = True) -> None:
         env.fake.eq.worn["portal"] = 3
 
 
-def start_portal(env: Env, **args: object) -> "CommandResult":
-    """Stand in room A with the portal in a bag, and run the portal command on it."""
-    env.move(ROOM_A)
-    env.fake.rooms["1234"] = {"uid": "1234", "name": "A Room", "area": "aylor", "flags": []}
-    env.fake.args = {**PORTAL_ARGS, **args}
-    result: CommandResult = env.plugin._command_portal()
-    return result
-
-
 def exits_added(env: Env) -> list[tuple[Any, ...]]:
     """Return the arguments of each exit.add call."""
     return env.fake.called(f"{MAPPER}:exit.add")
-
-
-def test_portal_item_records_on_arrival(env: Env) -> None:
-    """The portal is held in place of the ring, entered, stored on arrival and put back."""
-    stock_eq(env)
-    result = start_portal(env)
-    assert result.success
-    assert env.fake.mud == [ENTER]
-    assert env.fake.eq.calls == [("equip", 7)]
-    assert env.plugin._portal_token == 1
-    env.move(ROOM_B)
-    assert exits_added(env) == [("*", portal_marker(7), "1235", 1, {"serial": 7, "level": 50})]
-    assert env.sent[-1] == ["Mapper: portal a swirling portal (7) -> 1235"]
-    assert env.fake.eq.calls[1:] == [("put", 7, "1000"), ("equip", 3, "portal")]
-    assert env.plugin._pending_portal is None
-    assert env.plugin._taken is None
-
-
-def test_portal_item_level_override(env: Env) -> None:
-    """-l replaces the item's level; -l 0 stores no level."""
-    stock_eq(env)
-    start_portal(env, level=20)
-    env.move(ROOM_B)
-    assert exits_added(env)[0][4] == {"serial": 7, "level": 20}
-    env.plugin._pending_portal = None
-    env.plugin._current = None
-    start_portal(env, level=0)
-    env.move(ROOM_B)
-    assert exits_added(env)[1][4] == {"serial": 7}
 
 
 def test_portal_item_already_in_the_slot(env: Env) -> None:
@@ -918,11 +890,10 @@ def test_portal_item_already_in_the_slot(env: Env) -> None:
     stock_eq(env, previous=False)
     env.fake.eq.items[7]["container"] = "Worn"
     env.fake.eq.worn["portal"] = 7
-    assert start_portal(env).success
+    assert env.plugin._use_portal(7) is None
     assert env.fake.mud == [ENTER]
     assert env.fake.eq.calls == []
     env.move(ROOM_B)
-    assert len(exits_added(env)) == 1
     assert env.fake.eq.calls == []
 
 
@@ -930,16 +901,15 @@ def test_portal_item_from_inventory_with_an_empty_slot(env: Env) -> None:
     """With nothing in the slot only the portal is held, then put back to the inventory."""
     stock_eq(env, previous=False)
     env.fake.eq.items[7]["container"] = "Inventory"
-    start_portal(env)
+    assert env.plugin._use_portal(7) is None
     assert env.fake.eq.calls == [("equip", 7)]
     env.move(ROOM_B)
     assert env.fake.eq.calls[1:] == [("put", 7, "Inventory")]
 
 
 @pytest.mark.parametrize(("lands", "other"), [("portal", "hold"), ("hold", "portal")])
-@pytest.mark.parametrize("walk", [False, True])
 def test_portal_item_wear_lands_in_the_bought_or_held_slot(
-    env: Env, lands: str, other: str, walk: bool
+    env: Env, lands: str, other: str
 ) -> None:
     """A plain wear is sent; the item the portal displaced is worn back at that slot only."""
     stock_eq(env, previous=False)
@@ -948,42 +918,27 @@ def test_portal_item_wear_lands_in_the_bought_or_held_slot(
     env.fake.eq.worn[lands] = 3
     env.fake.eq.worn[other] = 4
     env.fake.eq.lands = lands
-    if walk:
-        assert env.plugin._use_portal(7) is None
-        env.plugin._restore_portal()
-    else:
-        start_portal(env)
-        env.plugin._pending_portal = None
-        env.plugin._portal_token += 1
-        env.plugin._restore_portal()
+    assert env.plugin._use_portal(7) is None
+    env.plugin._restore_portal()
     assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 3, lands)]
 
 
-@pytest.mark.parametrize("walk", [False, True])
-def test_portal_item_unseen_move_restores_the_changed_slot(env: Env, walk: bool) -> None:
+def test_portal_item_unseen_move_restores_the_changed_slot(env: Env) -> None:
     """When eq has not seen the portal move, the slot whose item changed is restored."""
     stock_eq(env, previous=False)
     env.fake.eq.add(3, "a ring", itype=7, container="Worn")
     env.fake.eq.worn["hold"] = 3
     env.fake.eq.lands = None
-    if walk:
-        assert env.plugin._use_portal(7) is None
-    else:
-        start_portal(env)
+    assert env.plugin._use_portal(7) is None
     env.fake.eq.worn["hold"] = 5  # eq now lists a different item there
     env.fake.eq.add(5, "a stick", itype=7, container="Worn")
     env.plugin._restore_portal()
     assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 3, "hold")]
 
 
-def hold_portal(env: Env, *, walk: bool) -> None:
-    """Use portal 7, then restore it as the walk or the command path would."""
-    if walk:
-        assert env.plugin._use_portal(7) is None
-    else:
-        start_portal(env)
-        env.plugin._pending_portal = None
-        env.plugin._portal_token += 1
+def hold_portal(env: Env) -> None:
+    """Use portal 7, then restore it as the walk does."""
+    assert env.plugin._use_portal(7) is None
     env.plugin._restore_portal()
 
 
@@ -998,27 +953,24 @@ def stock_held(env: Env, **worn: int | None) -> None:
             env.fake.eq.worn[slot] = serial
 
 
-@pytest.mark.parametrize("walk", [False, True])
-def test_portal_item_held_rewears_the_second_weapon(env: Env, walk: bool) -> None:
+def test_portal_item_held_rewears_the_second_weapon(env: Env) -> None:
     """A held portal clears the second weapon; it is worn back after the portal is put away."""
     stock_held(env, second=9)
-    hold_portal(env, walk=walk)
+    hold_portal(env)
     assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 9, "second")]
 
 
-@pytest.mark.parametrize("walk", [False, True])
-def test_portal_item_held_rewears_the_held_item(env: Env, walk: bool) -> None:
+def test_portal_item_held_rewears_the_held_item(env: Env) -> None:
     """A held portal displaces the held item; it is worn back only after the put."""
     stock_held(env, hold=8)
-    hold_portal(env, walk=walk)
+    hold_portal(env)
     assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 8, "hold")]
 
 
-@pytest.mark.parametrize("walk", [False, True])
-def test_portal_item_held_rewears_hold_then_second(env: Env, walk: bool) -> None:
+def test_portal_item_held_rewears_hold_then_second(env: Env) -> None:
     """The held item is worn back before the second weapon, both after the put."""
     stock_held(env, hold=8, second=9)
-    hold_portal(env, walk=walk)
+    hold_portal(env)
     assert env.fake.eq.calls == [
         ("equip", 7),
         ("put", 7, "1000"),
@@ -1027,21 +979,19 @@ def test_portal_item_held_rewears_hold_then_second(env: Env, walk: bool) -> None
     ]
 
 
-@pytest.mark.parametrize("walk", [False, True])
-def test_portal_item_held_rewears_the_shield(env: Env, walk: bool) -> None:
+def test_portal_item_held_rewears_the_shield(env: Env) -> None:
     """A shield the held portal cleared is worn back."""
     stock_held(env, shield=6)
-    hold_portal(env, walk=walk)
+    hold_portal(env)
     assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 6, "shield")]
 
 
-@pytest.mark.parametrize("walk", [False, True])
-def test_portal_item_portal_slot_leaves_the_offhand_alone(env: Env, walk: bool) -> None:
+def test_portal_item_portal_slot_leaves_the_offhand_alone(env: Env) -> None:
     """A portal in the portal slot re-wears that slot's item only, not the second or shield."""
     stock_held(env, portal=3, second=9, shield=6)
     env.fake.eq.lands = "portal"
     env.fake.eq.clears = []
-    hold_portal(env, walk=walk)
+    hold_portal(env)
     assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 3, "portal")]
 
 
@@ -1059,106 +1009,10 @@ def test_portal_item_already_held_is_entered_without_restore(env: Env) -> None:
     stock_eq(env, previous=False)
     env.fake.eq.items[7]["container"] = "Worn"
     env.fake.eq.worn["hold"] = 7
-    assert start_portal(env).success
+    assert env.plugin._use_portal(7) is None
     assert env.plugin._taken is None
     env.plugin._restore_portal()
     assert env.fake.eq.calls == []
-
-
-def test_portal_item_above_level_is_refused(env: Env) -> None:
-    """A portal above the tier-adjusted level is refused at once; nothing is sent or stored."""
-    stock_eq(env)
-    env.fake.gmcp.update({"char.status.level": 29, "char.base.tier": 2})  # counts as 49
-    result = start_portal(env)
-    assert not result.success
-    assert result.message == ["Mapper: a swirling portal (7) needs level 50"]
-    assert env.fake.mud == []
-    assert env.fake.eq.calls == []
-    assert env.plugin._pending_portal is None
-    assert not exits_added(env)
-    start_portal(env, touid="1234")
-    assert not exits_added(env)
-
-
-def test_portal_item_at_level_records(env: Env) -> None:
-    """A portal at the tier-adjusted level records as before."""
-    stock_eq(env)
-    env.fake.gmcp.update({"char.status.level": 30, "char.base.tier": 2})
-    assert start_portal(env).success
-    env.move(ROOM_B)
-    assert exits_added(env) == [("*", portal_marker(7), "1235", 1, {"serial": 7, "level": 50})]
-
-
-def test_portal_item_level_override_is_checked(env: Env) -> None:
-    """-l replaces the item's level for the check as well as the stored requirement."""
-    stock_eq(env)
-    env.fake.gmcp.update({"char.status.level": 10, "char.base.tier": 0})
-    assert not start_portal(env).success
-    assert start_portal(env, level=5).success
-    env.plugin._pending_portal = None
-    assert start_portal(env, level=0).success
-    env.fake.mud.clear()
-    result = start_portal(env, level=60)
-    assert result.message == ["Mapper: a swirling portal (7) needs level 60"]
-    assert env.fake.mud == []
-
-
-def test_portal_item_refusals_send_nothing(env: Env) -> None:
-    """An unknown item, a non portal, a recall, a second recording and no eq store nothing."""
-    stock_eq(env)
-    assert not start_portal(env, command=["99"]).success
-    assert not start_portal(env, command=["3"]).success
-    assert not start_portal(env, recall=True).success
-    env.fake.eq.present = False
-    assert not start_portal(env).success
-    env.fake.eq.present = True
-    env.plugin._pending_cexit = ("1234", "go", None, 1)
-    assert not start_portal(env).success
-    env.plugin._pending_cexit = None
-    assert start_portal(env).success
-    env.fake.mud.clear()
-    env.fake.eq.calls.clear()
-    assert not start_portal(env).success
-    assert env.fake.mud == []
-    assert env.fake.eq.calls == []
-    assert not exits_added(env)
-
-
-def test_portal_item_timeout(env: Env, delays: list[float]) -> None:
-    """With no new room the exit is not stored and the portal is put back."""
-    stock_eq(env)
-    start_portal(env)
-    env.run_tasks()
-    assert delays == [CEXIT_TIMEOUT]
-    assert "no new room" in env.sent[-1][0]
-    assert not exits_added(env)
-    assert env.fake.eq.calls[1:] == [("put", 7, "1000"), ("equip", 3, "portal")]
-    assert env.plugin._pending_portal is None
-
-
-def test_portal_item_refused_by_the_room(env: Env, delays: list[float]) -> None:
-    """The noportal line drops the recording and puts the portal back."""
-    stock_eq(env)
-    start_portal(env)
-    env.fake.rooms["1234"] = {"uid": "1234", "name": "A Room", "area": "aylor", "flags": []}
-    env.fake.trigger_regs["noportal"]()
-    assert "refused" in env.sent[-1][0]
-    assert env.fake.eq.calls[1:] == [("put", 7, "1000"), ("equip", 3, "portal")]
-    env.run_tasks()
-    assert not exits_added(env)
-    assert not any("no new room" in line for chunk in env.sent for line in chunk)
-
-
-def test_portal_item_direct(env: Env) -> None:
-    """With -t the exit is stored at once, nothing is used, and the room must be known."""
-    stock_eq(env)
-    env.fake.rooms["5"] = {"uid": "5"}
-    assert start_portal(env, touid="5").success
-    assert exits_added(env) == [("*", portal_marker(7), "5", 1, {"serial": 7, "level": 50})]
-    assert env.fake.mud == []
-    assert env.fake.eq.calls == []
-    assert not start_portal(env, touid="9").success
-    assert len(exits_added(env)) == 1
 
 
 def test_portal_text_command_is_unchanged(env: Env) -> None:
@@ -1173,16 +1027,14 @@ def test_portal_text_command_is_unchanged(env: Env) -> None:
     assert env.fake.eq.calls == []
 
 
-def test_disconnect_and_unload_drop_the_pending_portal(env: Env) -> None:
-    """A disconnect or an unload forget the portal being recorded and the one taken."""
+def test_disconnect_and_unload_drop_the_taken_portal(env: Env) -> None:
+    """A disconnect or an unload forget the portal taken."""
     stock_eq(env)
-    start_portal(env)
+    assert env.plugin._use_portal(7) is None
     env.plugin._eventcb_disconnect()
-    assert env.plugin._pending_portal is None
     assert env.plugin._taken is None
-    start_portal(env)
+    assert env.plugin._use_portal(7) is None
     env.plugin._phook_uninitialize()
-    assert env.plugin._pending_portal is None
     assert env.plugin._taken is None
 
 
@@ -1348,6 +1200,244 @@ def test_requirement_blocks_a_missing_item(env: Env) -> None:
     assert not callback({"serial": 7}, step)
     # a text portal does not need eq
     assert callback({"level": 50}, {"fromuid": "*", "dir": "hold 7;enter"})
+
+
+def test_requirement_needs_the_item_carried(env: Env) -> None:
+    """A portal in the vault or the keyring does not count as carried."""
+    callback = env.fake.callbacks["requirement"]
+    env.fake.gmcp.update({"char.status.level": 50, "char.base.tier": 0})
+    step = {"fromuid": "*", "dir": portal_marker(7)}
+    stock_eq(env)
+    assert callback({"serial": 7}, step)
+    for container in ("Vault", "Keyring"):
+        env.fake.eq.items[7]["container"] = container
+        assert not callback({"serial": 7}, step)
+    env.fake.eq.items[7]["container"] = "Inventory"
+    assert callback({"serial": 7}, step)
+    assert callback({"serial": 7}, {"fromuid": "**", "dir": portal_marker(7)})
+    env.fake.gmcp.update({"char.status.level": 29, "char.base.tier": 2})  # counts as 49
+    assert not callback({"serial": 7, "level": 50}, step)
+    env.fake.gmcp.update({"char.status.level": 30, "char.base.tier": 2})  # counts as 50
+    assert callback({"serial": 7, "level": 50}, step)
+
+
+# learning and syncing portal items
+
+CARRIED_EVENT = "portals"
+
+
+def portal_env(env: Env) -> None:
+    """Stand in room A with the exit lists of the fake core mapper empty."""
+    env.fake.exits = {"*": [], "**": []}
+    env.fake.eq.add(7, "a swirling portal", level=50, container="Inventory")
+
+
+def item_exits(env: Env) -> dict[str, dict[str, Any]]:
+    """Return the item portal exits stored under *, by direction."""
+    return {e["dir"]: e for e in env.fake.exits["*"] if e["dir"].startswith("eqportal:")}
+
+
+def used(
+    env: Env,
+    name: object = "a swirling portal",
+    touid: object = "1235",
+    fromuid: object = "1234",
+    serial: int = 7,
+) -> None:
+    """Eq reports a used portal."""
+    env.fake.record = {"serial": serial, "name": name, "fromuid": fromuid, "touid": touid}
+    env.plugin._eventcb_portal_used()
+
+
+def carried_changed(env: Env) -> None:
+    """Eq reports the carried portals it now has."""
+    env.fake.record = {"portals": env.fake.eq.carried()}
+    env.plugin._eventcb_portals_carried_changed()
+
+
+def test_a_used_portal_is_learned_by_name(env: Env) -> None:
+    """The destination is recorded by name, one line tells it, the carried serial gets an exit."""
+    portal_env(env)
+    used(env)
+    assert env.plugin._portal_names() == {"a swirling portal": {"touid": "1235"}}
+    assert env.sent == [["Mapper: portal a swirling portal -> 1235"]]
+    assert item_exits(env)["eqportal:7"] == {
+        "fromuid": "*",
+        "dir": "eqportal:7",
+        "touid": "1235",
+        "cost": 1,
+        "requirement": {"serial": 7, "level": 50},
+    }
+    used(env)
+    assert len(env.sent) == 1
+
+
+def test_a_later_use_corrects_the_record(env: Env) -> None:
+    """A portal that leads elsewhere now moves the record, and the level set by hand stays."""
+    portal_env(env)
+    used(env)
+    names = env.plugin._portal_names()
+    names["a swirling portal"]["level"] = 20
+    env.plugin._save_portal_names(names)
+    used(env, touid="2000")
+    assert env.plugin._portal_names() == {"a swirling portal": {"touid": "2000", "level": 20}}
+    assert item_exits(env)["eqportal:7"]["touid"] == "2000"
+    assert item_exits(env)["eqportal:7"]["requirement"] == {"serial": 7, "level": 20}
+    assert len(env.sent) == 2
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"name": "", "touid": "5", "fromuid": "1"},
+        {"name": None, "touid": "5", "fromuid": "1"},
+        {"name": "a portal", "touid": None, "fromuid": "1"},
+        {"name": "a portal", "touid": "", "fromuid": "1"},
+        {"name": "a portal", "touid": [5], "fromuid": "1"},
+        {"name": "a portal", "touid": "5", "fromuid": "5"},
+        {},
+    ],
+)
+def test_a_bad_portal_used_payload_learns_nothing(env: Env, payload: dict[str, Any]) -> None:
+    """A missing name or room, or a portal that stayed in its room, is ignored."""
+    portal_env(env)
+    env.fake.record = payload
+    env.plugin._eventcb_portal_used()
+    assert env.plugin._portal_names() == {}
+    assert env.sent == []
+    assert item_exits(env) == {}
+
+
+def test_a_learned_portal_survives_a_rebuild(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The records are on disk: a plugin built again over the data directory has them."""
+    first = make(monkeypatch, tmp_path, {})
+    portal_env(first)
+    used(first)
+    again = make(monkeypatch, tmp_path, {})
+    assert again.plugin._portal_names() == {"a swirling portal": {"touid": "1235"}}
+
+
+def test_load_time_sync_adds_the_exits(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """At load the carried portals with a record get their exits, without any event."""
+    first = make(monkeypatch, tmp_path, {})
+    portal_env(first)
+    used(first)
+    fake = FakeApi()
+    fake.exits = {"*": [], "**": []}
+    fake.eq.add(9, "a swirling portal", level=40)
+    build(fake, [])
+    assert [e["dir"] for e in fake.exits["*"]] == ["eqportal:9"]
+    assert fake.exits["*"][0]["requirement"] == {"serial": 9, "level": 40}
+
+
+def test_a_bought_again_portal_gets_its_exit_at_once(env: Env) -> None:
+    """The new serial of a known name is routed and the lost serial's exit goes."""
+    portal_env(env)
+    used(env)
+    env.fake.eq.items.clear()
+    env.fake.eq.add(12, "a swirling portal", level=50)
+    carried_changed(env)
+    assert list(item_exits(env)) == ["eqportal:12"]
+    assert item_exits(env)["eqportal:12"]["touid"] == "1235"
+
+
+def test_losing_and_regaining_a_portal(env: Env) -> None:
+    """An empty carried list removes the exits; the portal back restores the exit."""
+    portal_env(env)
+    used(env)
+    env.fake.record = {"portals": []}
+    env.plugin._eventcb_portals_carried_changed()
+    assert item_exits(env) == {}
+    carried_changed(env)
+    assert list(item_exits(env)) == ["eqportal:7"]
+    env.fake.eq.items[7]["container"] = "Vault"
+    carried_changed(env)
+    assert item_exits(env) == {}
+
+
+def test_sync_without_eq_changes_nothing(env: Env) -> None:
+    """With no eq APIs a sync leaves the exits alone."""
+    portal_env(env)
+    used(env)
+    env.fake.eq.present = False
+    env.plugin._sync_portals()
+    assert list(item_exits(env)) == ["eqportal:7"]
+
+
+def test_a_portal_without_a_record_has_no_exit(env: Env) -> None:
+    """A carried portal whose name was never used gets no exit."""
+    portal_env(env)
+    carried_changed(env)
+    assert item_exits(env) == {}
+
+
+def test_migration_moves_serial_exits_to_names(env: Env) -> None:
+    """Exits of items eq knows by name become records; the rest are dropped; counts only."""
+    portal_env(env)
+    env.fake.eq.add(8, "a gleaming portal", level=30, container="Vault")
+    env.fake.eq.add(5, "a ring", itype=7)
+    old = [
+        ("eqportal:7", "1235", {"serial": 7, "level": 50}),
+        ("eqportal:8", "2000", {"serial": 8, "level": 10}),
+        ("eqportal:99", "3000", {"serial": 99, "level": 50}),
+        ("eqportal:5", "-1", {"serial": 5}),
+    ]
+    for direction, touid, requirement in old:
+        env.fake.exits["*"].append(
+            {
+                "fromuid": "*",
+                "dir": direction,
+                "touid": touid,
+                "cost": 1,
+                "requirement": requirement,
+            }
+        )
+    env.plugin._sync_portals([])
+    assert env.sent == []
+    assert env.plugin._portal_names() == {}
+    carried_changed(env)
+    assert env.plugin._portal_names() == {
+        "a swirling portal": {"touid": "1235"},
+        "a gleaming portal": {"touid": "2000", "level": 10},
+    }
+    assert env.sent == [["Mapper: portal items are now kept by name: 2 kept, 2 dropped"]]
+    assert list(item_exits(env)) == ["eqportal:7"]
+    assert env.plugin.portals["migrated"] is True
+    env.fake.exits["*"].append(
+        {"fromuid": "*", "dir": "eqportal:8", "touid": "9", "cost": 1, "requirement": None}
+    )
+    carried_changed(env)
+    assert len(env.sent) == 1
+    assert env.plugin._portal_names()["a gleaming portal"] == {"touid": "2000", "level": 10}
+
+
+def test_migration_waits_for_a_carried_portal(env: Env) -> None:
+    """An empty first list does not migrate, so the exits are not lost before eq has read."""
+    portal_env(env)
+    env.fake.exits["*"].append(
+        {"fromuid": "*", "dir": "eqportal:7", "touid": "1235", "cost": 1, "requirement": None}
+    )
+    env.plugin._sync_portals([])
+    assert env.plugin.portals.get("migrated") is None
+    assert list(item_exits(env)) == ["eqportal:7"]
+
+
+def test_a_learned_portal_walks_through_eq(env: Env) -> None:
+    """The exit of a learned, carried portal is walked with the carried serial."""
+    portal_env(env)
+    env.fake.eq.items[7]["container"] = "1000"
+    env.fake.eq.add(3, "a ring", itype=7, container="Worn")
+    env.fake.eq.worn["portal"] = 3
+    env.fake.eq.lands = "portal"
+    used(env)
+    step = item_exits(env)["eqportal:7"]
+    assert item_walk(env, step) == []
+    assert env.fake.mud == [ENTER]
+    assert env.fake.eq.calls == [("equip", 7)]
+    env.move(ROOM_B)
+    assert env.fake.eq.calls[1:] == [("put", 7, "1000"), ("equip", 3, "portal")]
 
 
 # doors
