@@ -42,6 +42,7 @@ from aardwolf.mapper.libs import (
     open_command,
     parse_command,
     plain_exit_directions,
+    portal_exit_changes,
     portal_marker,
     portal_requirement,
     portal_serial,
@@ -891,3 +892,90 @@ def test_plain_exit_directions_keeps_plain_exits_only() -> None:
     """A custom exit is not a plain direction."""
     exits = [{"dir": "n"}, {"dir": "s"}, {"dir": "enter shop"}]
     assert plain_exit_directions(exits) == {"n", "s"}
+
+
+def _stored(
+    serial: int, touid: str, level: int | None = None, fromuid: str = "*"
+) -> dict[str, Any]:
+    """Return a stored item portal exit."""
+    return {
+        "fromuid": fromuid,
+        "dir": portal_marker(serial),
+        "touid": touid,
+        "cost": 1,
+        "requirement": portal_requirement(serial, 0 if level is None else level),
+    }
+
+
+PORTAL_RECORDS = {"a swirling portal": {"touid": "10"}}
+
+
+def test_portal_exit_changes_adds_for_a_carried_name() -> None:
+    """A carried portal with a record gets an exit from *, with the item's level."""
+    carried = [{"serial": 7, "name": "a swirling portal", "level": 50}]
+    add, remove = portal_exit_changes(PORTAL_RECORDS, carried, [])
+    assert add == [_stored(7, "10", 50)]
+    assert remove == []
+
+
+def test_portal_exit_changes_level_override() -> None:
+    """A level in the record replaces the item's; 0 leaves the level out."""
+    carried = [{"serial": 7, "name": "a swirling portal", "level": 50}]
+    records = {"a swirling portal": {"touid": "10", "level": 20}}
+    assert portal_exit_changes(records, carried, [])[0] == [_stored(7, "10", 20)]
+    records = {"a swirling portal": {"touid": "10", "level": 0}}
+    assert portal_exit_changes(records, carried, [])[0] == [_stored(7, "10")]
+
+
+def test_portal_exit_changes_removes_what_is_not_carried() -> None:
+    """An exit of a serial not carried goes, from * and from **; other exits stay."""
+    stored = [
+        _stored(7, "10", 50),
+        _stored(8, "10", 50, "**"),
+        {"fromuid": "*", "dir": "hold 7;enter", "touid": "3", "cost": 1, "requirement": None},
+    ]
+    add, remove = portal_exit_changes(PORTAL_RECORDS, [], stored)
+    assert add == []
+    assert remove == [("*", portal_marker(7)), ("**", portal_marker(8))]
+
+
+def test_portal_exit_changes_without_a_record() -> None:
+    """A carried portal whose name has no record, or no room, gets no exit."""
+    carried = [{"serial": 7, "name": "another portal", "level": 5}]
+    assert portal_exit_changes(PORTAL_RECORDS, carried, []) == ([], [])
+    carried = [{"serial": 7, "name": "a swirling portal", "level": 5}]
+    assert portal_exit_changes({"a swirling portal": {"touid": ""}}, carried, []) == ([], [])
+
+
+def test_portal_exit_changes_moves_a_copy_from_the_other_kind() -> None:
+    """An exit under ** is removed and the one under * is added."""
+    carried = [{"serial": 7, "name": "a swirling portal", "level": 50}]
+    add, remove = portal_exit_changes(PORTAL_RECORDS, carried, [_stored(7, "10", 50, "**")])
+    assert add == [_stored(7, "10", 50)]
+    assert remove == [("**", portal_marker(7))]
+
+
+def test_portal_exit_changes_no_churn() -> None:
+    """Exits already as wanted give no change; a changed room or level is added again."""
+    carried = [{"serial": 7, "name": "a swirling portal", "level": 50}]
+    assert portal_exit_changes(PORTAL_RECORDS, carried, [_stored(7, "10", 50)]) == ([], [])
+    assert portal_exit_changes(PORTAL_RECORDS, carried, [_stored(7, "11", 50)])[0] == [
+        _stored(7, "10", 50)
+    ]
+    assert portal_exit_changes(PORTAL_RECORDS, carried, [_stored(7, "10", 40)])[0] == [
+        _stored(7, "10", 50)
+    ]
+
+
+def test_portal_exit_changes_same_name_twice_and_rebought() -> None:
+    """Two carried serials of a name each get an exit; a re-bought serial replaces the old."""
+    carried = [
+        {"serial": 7, "name": "a swirling portal", "level": 50},
+        {"serial": 9, "name": "a swirling portal", "level": 50},
+    ]
+    add, remove = portal_exit_changes(PORTAL_RECORDS, carried, [])
+    assert [e["dir"] for e in add] == [portal_marker(7), portal_marker(9)]
+    assert remove == []
+    add, remove = portal_exit_changes(PORTAL_RECORDS, carried[1:], [_stored(7, "10", 50)])
+    assert [e["dir"] for e in add] == [portal_marker(9)]
+    assert remove == [("*", portal_marker(7))]

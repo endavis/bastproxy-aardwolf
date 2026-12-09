@@ -643,8 +643,9 @@ def item_portal(env: Env, serial: int = 7, *, touid: str = "2", level: int | Non
     """Record the item portal with this serial straight to a room, with the item in eq."""
     if serial not in env.fake.eq.items:
         env.fake.eq.add(serial, "a swirling portal", level=50)
-    result = env.run("portal", command=[str(serial)], level=level, touid=touid, recall=False)
-    assert result.success
+    wanted = 50 if level is None else level
+    requirement = {"serial": serial, **({"level": wanted} if wanted > 0 else {})}
+    assert env.fake.exit_add("*", f"eqportal:{serial}", touid, 1, requirement)
 
 
 def test_item_portal_listing_and_references(mapped: Env) -> None:
@@ -687,6 +688,77 @@ def test_item_portal_edits(mapped: Env) -> None:
     assert mapped.run("portalchange", ref="hold 5;enter", command=["9"]).success
     assert mapped.fake.exits[("*", "eqportal:9")]["requirement"] == {"serial": 9, "level": 30}
     assert mapped.fake.exits[("*", "eqportal:9")]["touid"] == "2"
+
+
+def learned(env: Env, *, level: int | None = None) -> None:
+    """Item 7 is carried and its name leads to room 2; the sync makes its exit."""
+    env.fake.eq.add(7, "a swirling portal", level=50)
+    record: dict[str, Any] = {"touid": "2"}
+    if level is not None:
+        record["level"] = level
+    env.plugin._save_portal_names({"a swirling portal": record})
+    env.plugin._sync_portals()
+    assert ("*", "eqportal:7") in env.fake.exits
+
+
+def test_portal_refuses_a_serial(mapped: Env) -> None:
+    """A bare serial is refused with a pointer to eq's portal; nothing is stored or sent."""
+    mapped.fake.eq.add(7, "a swirling portal")
+    result = mapped.run("portal", command=["7"], level=None, touid="2", recall=False)
+    assert not result.success
+    assert "#bp.aardwolf.eq.portal" in result.message[0]
+    assert ("*", "eqportal:7") not in mapped.fake.exits
+    assert mapped.plugin._portal_names() == {}
+
+
+def test_portallevel_sets_the_record_level(mapped: Env) -> None:
+    """The level set on an item exit is kept with the name, so a sync keeps it."""
+    learned(mapped)
+    assert mapped.run("portallevel", ref="#1", level=30).success
+    assert mapped.plugin._portal_names()["a swirling portal"] == {"touid": "2", "level": 30}
+    mapped.plugin._sync_portals()
+    assert mapped.fake.exits[("*", "eqportal:7")]["requirement"] == {"serial": 7, "level": 30}
+    assert mapped.run("portallevel", ref="#1", level=0).success
+    mapped.plugin._sync_portals()
+    assert mapped.fake.exits[("*", "eqportal:7")]["requirement"] == {"serial": 7}
+
+
+def test_portaldel_forgets_the_name(mapped: Env) -> None:
+    """A deleted item exit does not come back at the next sync."""
+    learned(mapped)
+    assert mapped.run("portaldel", ref="7").success
+    assert mapped.plugin._portal_names() == {}
+    mapped.plugin._sync_portals()
+    assert ("*", "eqportal:7") not in mapped.fake.exits
+
+
+def test_portalchange_to_text_forgets_the_name(mapped: Env) -> None:
+    """An item exit changed to a text command is not made again by a sync."""
+    learned(mapped, level=30)
+    assert mapped.run("portalchange", ref="#1", command=["hold", "5;enter"]).success
+    assert mapped.plugin._portal_names() == {}
+    mapped.plugin._sync_portals()
+    assert ("*", "eqportal:7") not in mapped.fake.exits
+    assert mapped.fake.exits[("*", "hold 5;enter")]["requirement"] == {"level": 30}
+
+
+def test_portalpurge_clears_the_records(mapped: Env) -> None:
+    """The purge with --confirm forgets the learned destinations too; without it nothing goes."""
+    learned(mapped)
+    assert mapped.run("portalpurge", confirm=False).success
+    assert mapped.plugin._portal_names() != {}
+    assert mapped.run("portalpurge", confirm=True).success
+    assert mapped.plugin._portal_names() == {}
+    mapped.plugin._sync_portals()
+    assert ("*", "eqportal:7") not in mapped.fake.exits
+
+
+def test_portalpurge_clears_records_with_no_exit(mapped: Env) -> None:
+    """Records with no exit in the map are cleared by the purge as well."""
+    mapped.plugin._save_portal_names({"a swirling portal": {"touid": "2"}})
+    assert mapped.run("portalpurge", confirm=False).message == ["No portals found"]
+    assert mapped.run("portalpurge", confirm=True).success
+    assert mapped.plugin._portal_names() == {}
 
 
 def test_lockexit_keeps_the_serial(mapped: Env) -> None:
