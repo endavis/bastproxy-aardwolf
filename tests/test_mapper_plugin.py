@@ -415,7 +415,7 @@ def test_after_load_adds_commands_under_client_mapper(env: Env) -> None:
     assert all(func.__self__ is env.plugin for _, func in hosted)  # type: ignore[attr-defined]
     names = {func.__name__ for _, func in hosted}
     assert names == own_command_names()
-    assert len(names) == 19
+    assert len(names) == 20
     assert not names & {"_command_help", "_command_save", "_command_reset", "_command_set"}
 
 

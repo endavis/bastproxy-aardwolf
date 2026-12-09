@@ -307,6 +307,53 @@ the cooldown, starts another. The guards exist because repeated automatic comman
 botting to the MUD. The zones read and the time of the last read survive a reload and a
 disconnect; a manual `readareas` is not held back by the cooldown but still starts the cooldown.
 
+### Speedwalks from Aylor recall
+
+Aardwolf's `speedwalks` command lists the route from the Aylor recall room to every area. Some
+routes end in a step that is not a direction (`sleep`, `dance`, `enter hole`), and the map has no
+exit for it, so a `goto` into such an area finds no path. The plugin stores the routes, walks one
+when asked, and learns the missing step as a custom exit.
+
+- **Capture.** The reply is read whether you type `speedwalks` or `speedwalks -r` sends it; nothing
+  is sent otherwise. The start is the line `Directions from Aylor recall`, then the column header
+  and the dashed line. Each row is the area name in 30 characters, two spaces, then the route. The
+  read ends at a blank line or a prompt, and a reply with no rows, a missing header or more than
+  600 lines fails and keeps what is stored. The routes are kept in `speedwalks.txt` in the plugin
+  data directory, and a new read replaces them all.
+- **Area names.** A name is matched to an area keyword through the stored areas (read them with
+  `readareas`), after the same fix-up table. A name that one row and one area have is stored under
+  the keyword. A name that is listed twice (`The School of Horror`), shared by areas or unknown is
+  stored under the name, with `#1`, `#2` after a repeated one, and no keyword.
+- **Routes and notes.** The text is split on `;` and each command is stripped, so `; ` works. It is
+  a route when one command is a `run`; anything else (`See 'help duel'.`, `Hidden!`,
+  `Unreachable!`, the Vidblain coordinates, an empty text) is stored as a note with no route.
+- **Walking a route.** The route is walked one command at a time, never sent whole. `run 2s8e` is
+  expanded to ten moves, a bare direction is a move, `open n` and `op n` are door steps that go out
+  in front of the next move, and any other command is an other step. The next step goes out when a
+  new room arrives. A step waits `cexittimeout` seconds for it: a move that times out, a refused
+  move (`Alas, you cannot go that way.`) or a warded or locked door stops the walk and says why;
+  a closed door is remembered as a door, opened and the move sent again once.
+- **Learning.** The room an other step was sent in and the new room it led to get a custom exit
+  with that command, as `cexit` records one, so a path search reaches the area afterwards. An other
+  step that times out learns nothing, and the rest of that walk learns nothing, so a late arrival
+  is never credited to a later command.
+- **Fallback.** When `walkto` or `next` reports `no path`, or a typed `goto` finds no stored path,
+  the plugin looks for a route of the target room's area before the continent grid fallback. It
+  applies only when the room is stored and is not a continent room, the area has a route and the
+  character is not in that area. The character goes to the Aylor recall room (`32418`, the value on
+  the owner's map; the mapper has no other source for it) with a whole-path `goto`, unless it is
+  there, and gives up after 20 seconds without it. It walks the route, and on the first arrival in
+  the room's area drops the rest and calls `goto.start` for the room. The walk is adapter-only: it
+  needs no hook in the core mapper. A `walkto`, `next`, `goto`, `resume` or `stop` you type, a
+  disconnect or an unload cancels it.
+- **APIs.** `speedwalk.get(area)` returns the stored `key`, `name`, `keyword`, `route` and `note`,
+  or None. `speedwalk.run(area)` goes to the Aylor recall room, walks the route and learns its
+  steps, and returns False when the area has no route that can be read or a speedwalk is running.
+  `speedwalk.goto(uid)` is the fallback for one room. Nothing is sent unless a caller asks.
+- **Limits.** A row with no `run` command is a note, even when it is a route. The Aylor recall uid is a
+  constant. The plugin cannot tell a late arrival of a step that timed out from the next one, so
+  after such a timeout later arrivals are only matched to moves, never learned.
+
 ### Limitations
 
 - The assumed exits depend on the width derived from the stored rooms, so an area with rooms on
@@ -359,6 +406,7 @@ deprecated.
 | :--- | :--- |
 | `importmush <path>` | Copy a MUSHclient `Aardwolf.db` into the map, with progress lines and a summary. |
 | `readareas` | Send `areas keywords` and store each area's name and level range (see [The area list](#the-area-list)). Fails while a read is running or the character is not active. |
+| `speedwalks [filter] [-r]` | List the stored routes and notes from Aylor recall, or with `-r` send `speedwalks` and store the reply (see [Speedwalks from Aylor recall](#speedwalks-from-aylor-recall)). `-r` fails while a read is running or the character is not active. |
 | `shops [here\|<area>]` | The rooms of an area with a `shop` or `bank` detail. |
 | `train [here\|<area>]` | The rooms of an area with a `trainer` detail. |
 | `quest [here\|<area>]` | The rooms of an area with a `questor` detail. |
@@ -510,7 +558,8 @@ entered, so a change needs no reload.
 | `ev_plugins.client.mapper_room_changed` | update the assumed continent exit index |
 | `ev_plugins.client.mapper_map_changed` | drop the assumed continent exit index |
 | `cmd_mapperareas_timeout` | drop an area list read that got no end |
-| `ev_plugins.core.commands_args_modify` | read, never changed: see which walk command ran, and whether `-n` was given |
+| `cmd_mapperspeedwalks_timeout` | drop a speedwalks read that got no end |
+| `ev_plugins.core.commands_args_modify` | read, never changed: see which walk command ran, and whether `-n` was given; cancel a speedwalk |
 
 ## Published values
 
