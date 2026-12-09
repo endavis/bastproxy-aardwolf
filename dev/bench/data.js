@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796824658645,
+  "lastUpdate": 1796828219674,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5813,6 +5813,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.914611057839717e-7",
             "extra": "mean: 3.8192586687760124 usec\nrounds: 138716"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7b4fdb1a1997378d8bab3b889887b30b1c438cd7",
+          "message": "feat: set up the character on first active: dtrack a skill and create a private group (merges PR #323, addresses #322)\n\nfeat: set up the character on first active with a dtrack skill and a private group\n\nAdd the setupchar plugin. When the character first becomes active it sends\n`dtrack skill <skill>` and `group create <Name>! private`, the name read from\nGMCP char.base.name. The `skill` setting defaults to backstab and an empty\nvalue skips dtrack; the `group` setting defaults to on, and an unknown name\nskips the group command.\n\nAddresses #322\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-09T14:56:12Z",
+          "tree_id": "454be84ccd6bf4ac19e949112eaed6b85717e199",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/7b4fdb1a1997378d8bab3b889887b30b1c438cd7"
+        },
+        "date": 1796828218795,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2762984.1175205735,
+            "unit": "iter/sec",
+            "range": "stddev: 1.2471603711251172e-7",
+            "extra": "mean: 361.9275238170289 nsec\nrounds: 192308"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 158476.05631060846,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000010750133422782878",
+            "extra": "mean: 6.310101495963712 usec\nrounds: 163908"
           }
         ]
       }
