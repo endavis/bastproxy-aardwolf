@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796836466741,
+  "lastUpdate": 1796840008268,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5927,6 +5927,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.106300425658106e-7",
             "extra": "mean: 6.251176279416752 usec\nrounds: 169549"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d441f37536815425c04206a2474eaab654d75fae",
+          "message": "feat: learn custom exits from the movement commands the player types (merges PR #329, addresses #328)\n\nA non-direction command the client sent, followed by a room change with\nno other line sent to the MUD in between and within a window setting, is\na candidate custom exit. A candidate seen twice with the same result is\nadded as an exit; a second sighting in a different room discards it.\nAardwolf's own commands are ignored except a keep-list, both settings.\nMapper walking, other plugins' sends and eq portal use are never learned,\nand exits that already exist are never changed. cexitpending lists or\nclears the pending candidates.\n\nAddresses #328\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-09T18:12:52Z",
+          "tree_id": "5295835efaef04ad7b3833d7410904b37ddadaa8",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/d441f37536815425c04206a2474eaab654d75fae"
+        },
+        "date": 1796840007771,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4842406.030973846,
+            "unit": "iter/sec",
+            "range": "stddev: 2.2566030627103428e-8",
+            "extra": "mean: 206.50891181029115 nsec\nrounds: 56764"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 254189.93323698489,
+            "unit": "iter/sec",
+            "range": "stddev: 8.140498243516146e-7",
+            "extra": "mean: 3.93406610271889 usec\nrounds: 148655"
           }
         ]
       }
