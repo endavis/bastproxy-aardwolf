@@ -1382,3 +1382,53 @@ def test_mobkills_details_flag_shows_every_column(env: Env) -> None:
     assert [c["name"] for c in env.fake.tables[-1][2]] == ["Name", "Lvl", "Room", "Go"]
     _run(env, "mobkills", count=10, details=True)
     assert [c["name"] for c in env.fake.tables[-1][2]][-2:] == ["Flags", "Go"]
+
+
+def test_api_mobkills_rooms_get_returns_the_store_result(env: Env) -> None:
+    """The API returns the rooms of the matching kills with the kills in each."""
+    for name, room in (("a rat", 5), ("a rat", 5), ("a rat", 6), ("a bat", 7), ("a rat", -1)):
+        env.store.save_mobkill({"name": name, "room_id": room})
+    assert env.plugin._api_mobkills_rooms_get("rat") == [
+        {"name": "a rat", "room_id": 5, "kills": 2},
+        {"name": "a rat", "room_id": 6, "kills": 1},
+    ]
+    assert env.plugin._api_mobkills_rooms_get("a ra", exact=True) == []
+    assert env.plugin._api_mobkills_rooms_get("a bat", exact=True) == [
+        {"name": "a bat", "room_id": 7, "kills": 1}
+    ]
+    assert env.plugin._api_mobkills_rooms_get("  ") == []
+
+
+def test_api_mobkills_rooms_get_without_a_database_is_empty(env: Env) -> None:
+    """With no database the API returns an empty list."""
+    env.plugin.statdb = None
+    assert env.plugin._api_mobkills_rooms_get("rat") == []
+
+
+def test_api_mobkills_rooms_get_logs_a_sqlite_error_and_is_empty(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sqlite error is logged at ERROR and the API returns an empty list."""
+    from aardwolf.statdb.plugin import _statdb
+
+    logged: list[tuple[Any, ...]] = []
+
+    def fail(*_args: object) -> object:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(env.store, "mobkill_rooms", fail)
+    monkeypatch.setattr(_statdb, "log_to", lambda *args, **kwargs: logged.append(args))
+    assert env.plugin._api_mobkills_rooms_get("rat") == []
+    assert len(logged) == 1
+    assert logged[0][1] == 40  # logging.ERROR
+
+
+def test_api_mobkills_rooms_get_result_is_a_copy(env: Env) -> None:
+    """Changing a result does not change the next one."""
+    env.store.save_mobkill({"name": "a rat", "room_id": 5})
+    first = env.plugin._api_mobkills_rooms_get("rat")
+    first[0]["kills"] = 99
+    first.clear()
+    assert env.plugin._api_mobkills_rooms_get("rat") == [
+        {"name": "a rat", "room_id": 5, "kills": 1}
+    ]

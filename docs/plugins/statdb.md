@@ -282,7 +282,7 @@ It also listens to the two setting events
 
 ## APIs
 
-The plugin adds none of its own. `database.add` registers these under the plugin:
+The plugin adds `mobkills.rooms.get`, and `database.add` registers the others under the plugin:
 
 | API | Description |
 | :--- | :--- |
@@ -290,6 +290,16 @@ The plugin adds none of its own. `database.add` registers these under the plugin
 | `plugins.aardwolf.statdb:stats.modify(sql, data)` | Run one modifying statement. |
 | `plugins.aardwolf.statdb:stats.modify.many(sql, data)` | Run a modifying statement for each item of `data`. |
 | `plugins.aardwolf.statdb:stats.row.get(row_id, table)` | Get one row of a table by its key. |
+| `plugins.aardwolf.statdb:mobkills.rooms.get(name, exact=False)` | The rooms a mob was killed in. |
+
+`mobkills.rooms.get` returns a list of `{"name", "room_id", "kills"}` rows, one for each mob name
+and room, with the most kills first, then by name and room. `name` is a literal part of the mob name,
+ignoring case; with `exact=True` it is the whole name. `%`, `_` and `\` match themselves. An empty
+or blank name returns `[]`. A kill counts only when its room id is above 0: a kill saved with no
+room (0, -1 or -2), no room id, or one that is not a number is left out, so every `room_id` is a
+real room number. The database stores no room or area name, so look the id up with the mapper.
+The API returns `[]` when the database is not available, and logs an error and returns `[]` when it
+cannot be read. The rows are new each call, so changing them changes nothing.
 
 Known gap: the `dbremove` command removes one row and does not remove the `cpmobs` or `gqmobs` rows
 of a removed campaign or global quest. The old plugin did. The schema has no cascade and the

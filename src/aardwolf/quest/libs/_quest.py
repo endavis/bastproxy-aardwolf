@@ -1,7 +1,7 @@
 """Constants and the state helper of the quest plugin. No bastproxy imports."""
 
 import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 EVENT_GMCP_QUEST = "ev_libs.net.mud_gmcp_comm.quest"
@@ -437,6 +437,32 @@ def same_name(left: object, right: object) -> bool:
 def single_match[T](items: Sequence[T]) -> T | None:
     """Return the only item, or None when there are none or several."""
     return items[0] if len(items) == 1 else None
+
+
+def quest_target(
+    current: Mapping[str, Any], target_room: str | None, strip: Callable[[str], str]
+) -> dict[str, Any]:
+    """Return the quest target: ``state``, ``mob``, ``area``, ``room`` and ``room_uid``.
+
+    ``current`` is a ``quest_current`` result and ``target_room`` the uid of the target room,
+    or None when it is not known. The names have their colour codes taken off with ``strip``;
+    one that is missing or empty is None. A quest that is none of active, killed or completed
+    gives an empty dict, as ``quest_values`` publishes no target for it.
+    """
+    state = quest_state_name(current)
+    if state == STATE_NONE:
+        return {}
+
+    def clean(value: object) -> str | None:
+        return strip(str(value)) or None if value else None
+
+    return {
+        "state": state,
+        "mob": clean(current.get("target")),
+        "area": clean(current.get("area")),
+        "room": clean(current.get("room")),
+        "room_uid": target_room,
+    }
 
 
 def quest_values(

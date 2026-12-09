@@ -99,6 +99,20 @@ The plugin registers to `ev_libs.net.mud_gmcp_comm.quest` and reads the `action`
 
 Every payload is a plain dict copy; changing it does not change the saved state.
 
+## APIs
+
+| API | Returns |
+| :--- | :--- |
+| `plugins.aardwolf.quest:target.get` | the quest target |
+
+`target.get` returns `{"state", "mob", "area", "room", "room_uid"}`. `state` is `active`, `killed`
+or `completed`, as the `aardwolf.quest.state` value says. `mob`, `area` and `room` are the names
+from the quest with their colour codes taken off, or None when the MUD gave none. `room_uid` is
+the uid of the target room, as in the `aardwolf.quest.target_room` value, and None when the mapper
+is not there or the room is not found or not the only match. It returns `{}` when there is no
+quest, or the quest failed, timed out or ended with an unknown outcome. The result is a new dict
+each call.
+
 ## Web data providers
 
 The plugin registers one data provider with the core web plugin (`plugins.core.web:web.provider.add`), so

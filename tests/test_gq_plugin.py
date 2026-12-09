@@ -1126,3 +1126,42 @@ def test_several_kills_before_a_prompt_remove_each_mob(env: Env) -> None:
     env.fake.feed(DEAD)  # DEAD3
     env.kill("A bat")  # the prompt raises kill 3
     assert left() == []
+
+
+def test_api_mobs_left_is_empty_before_joining(env: Env) -> None:
+    """With no gquest joined, the API returns an empty list."""
+    assert env.plugin._api_mobs_left_get() == []
+
+
+def test_api_mobs_left_returns_the_mobs(env: Env) -> None:
+    """After a join and a check, the API returns the mobs left."""
+    env.join(RAT, BAT)
+    assert env.plugin._api_mobs_left_get() == [
+        {"name": "A rat", "nocolorname": "A rat", "location": "Sewers", "num": 2},
+        {"name": "A bat", "nocolorname": "A bat", "location": "Cave", "num": 1},
+    ]
+
+
+def test_api_mobs_left_is_a_copy(env: Env) -> None:
+    """Changing the result, even a nested mob, leaves the stored mobs alone."""
+    env.join(RAT)
+    result = env.plugin._api_mobs_left_get()
+    result[0]["name"] = "changed"
+    result.append({"name": "extra"})
+    assert env.plugin.track["mobsleft"][0]["name"] == "A rat"
+    assert len(env.plugin.track["mobsleft"]) == 1
+
+
+def test_api_mobs_left_is_empty_after_the_gquest_ends(env: Env) -> None:
+    """After a quit the API returns an empty list."""
+    env.join(RAT)
+    env.fake.feed(QUIT)
+    assert env.plugin._api_mobs_left_get() == []
+
+
+def test_api_mobs_left_ignores_stale_mobs_while_not_joined(env: Env) -> None:
+    """Mobs left over in the saved list are not offered when no gquest is joined."""
+    env.join(RAT)
+    env.fake.settings["joined"] = -1
+    assert env.plugin.track["mobsleft"] != []
+    assert env.plugin._api_mobs_left_get() == []

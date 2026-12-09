@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from bastproxy.libs.api import AddAPI
 from bastproxy.libs.logger import log_to
 from bastproxy.libs.outputlink import OutputLink, link_line
 from bastproxy.libs.records import NetworkData, NetworkDataLine, SendDataDirectlyToClient
@@ -332,6 +333,26 @@ class StatdbPlugin(BasePlugin):
     def _actual_level(self) -> int:
         """Return the total level from GMCP."""
         return actual_level_from_gmcp(self.api("libs.net.protocols:gmcp.value.get"))
+
+    @AddAPI(
+        "mobkills.rooms.get",
+        description="return the rooms a mob was killed in, with the kills in each",
+    )
+    def _api_mobkills_rooms_get(self, name: str, exact: bool = False) -> list[dict[str, Any]]:
+        """Return ``name``, ``room_id`` and ``kills`` rows, most kills first.
+
+        ``name`` matches part of a mob name, ignoring case; with ``exact`` the whole name. Kills
+        with no known room are left out. Empty when the database is unavailable or unreadable.
+        """
+        if self.statdb is None:
+            return []
+        try:
+            return self.statdb.mobkill_rooms(name, exact)
+        except sqlite3.Error:
+            log_to(
+                self.plugin_id, logging.ERROR, "could not read the mob kill rooms", exc_info=True
+            )
+            return []
 
     @RegisterToEvent(event_name=EVENT_LEVEL_HERO)
     @RegisterToEvent(event_name=EVENT_LEVEL_SUPERHERO)
