@@ -368,6 +368,8 @@ pytest_add_cli_args_test_selection = [
     "tests/test_repop_plugin.py",
     "tests/test_scanh_libs.py",
     "tests/test_scanh_plugin.py",
+    "tests/test_setupchar_libs.py",
+    "tests/test_setupchar_plugin.py",
     "tests/test_skills_libs.py",
     "tests/test_skills_plugin.py",
     "tests/test_statdb_plugin.py",

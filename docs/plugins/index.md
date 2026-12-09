@@ -60,6 +60,7 @@ lists every discovered plugin, loaded or not.
 | [cp](cp.md) | `plugins.aardwolf.cp` | Follows the campaigns of the character and raises the mobs left, the completion and the failure as events. |
 | [gq](gq.md) | `plugins.aardwolf.gq` | Follows the global quests of the character and raises the declaration, the mobs left and the end as events. |
 | [promptfix](promptfix.md) | `plugins.aardwolf.promptfix` | Makes the prompt and the battle prompt end in `%c`, so the next line from the MUD never sticks to them, and marks the prompt lines as prompts. |
+| [setupchar](setupchar.md) | `plugins.aardwolf.setupchar` | Tracks a skill with `dtrack` and creates a private group named for the character when it is first active. |
 | [scanh](scanh.md) | `plugins.aardwolf.scanh` | Highlights the campaign, global quest and quest mobs in the `scan` output. |
 | [move](move.md) | `plugins.aardwolf.move` | Raises an event when the character moves to another room, with the rooms and the direction. |
 | [mapper](mapper.md) | `plugins.aardwolf.mapper` | Feeds the core mapper with Aardwolf rooms, areas, room flags and walking rules. |

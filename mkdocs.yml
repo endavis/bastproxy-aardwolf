@@ -129,6 +129,7 @@ nav:
       - cp: plugins/cp.md
       - gq: plugins/gq.md
       - promptfix: plugins/promptfix.md
+      - setupchar: plugins/setupchar.md
       - scanh: plugins/scanh.md
       - move: plugins/move.md
       - mapper: plugins/mapper.md
