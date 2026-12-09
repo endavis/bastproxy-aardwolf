@@ -1415,3 +1415,215 @@ def test_uninitialize_forgets_a_waiting_portal_without_restoring(env: Env) -> No
     env.plugin._phook_uninitialize()
     assert pending(env) is None
     assert env.sent == []
+
+
+# portal events and the carried portals API (#318)
+
+EVENT_CARRIED = f"ev_{PLUGIN_ID}_portals_carried_changed"
+EVENT_PORTAL_USED = f"ev_{PLUGIN_ID}_portal_used"
+CANYON = {"serial": 6001, "name": "a swirling portal to the canyon", "level": 50}
+CANDLE = {"serial": 6002, "name": "a candlelit portal", "level": 60}
+BAGGED = {"serial": 6003, "name": "a portal in a bag", "level": 70}
+
+
+def carried_events(env: Env) -> list[list[dict[str, Any]]]:
+    """Return the portal lists of the carried-changed events raised so far."""
+    return [args["portals"] for name, args in env.fake.raised if name == EVENT_CARRIED]
+
+
+def used_events(env: Env) -> list[dict[str, Any]]:
+    """Return the payloads of the portal-used events raised so far."""
+    return [args for name, args in env.fake.raised if name == EVENT_PORTAL_USED]
+
+
+def test_carried_event_and_events_are_declared(env: Env) -> None:
+    assert EVENT_CARRIED in env.fake.events_added
+    assert EVENT_PORTAL_USED in env.fake.events_added
+
+
+def test_portal_list_carried_api_leaves_out_vault_and_keyring(env: Env) -> None:
+    stock_portals(env)
+    env.fake.feed(["{vault}", "7001,,a vault portal,5,20,0,-1,-1", "{/vault}"])
+    env.fake.feed(["{keyring}", "7002,,a keyring portal,5,20,0,-1,-1", "{/keyring}"])
+    assert env.plugin._api_portal_list_carried() == [CANYON, CANDLE, BAGGED]
+
+
+def test_a_refresh_raises_the_carried_event_once(env: Env) -> None:
+    env.fill()
+    block = ["{invdata}", POTION, BAG, PORTAL_CANYON, "{/invdata}"]
+    env.fake.feed(block)
+    assert carried_events(env) == [[CANYON]]
+    assert_raised_described(env.fake.raised, EVENTS)
+    env.fake.feed(block)
+    assert carried_events(env) == [[CANYON]]
+
+
+def test_the_carried_event_payload_is_a_copy(env: Env) -> None:
+    stock_portals(env)
+    env.plugin._carried_portals = []
+    env.plugin._check_carried_portals()
+    carried_events(env)[0][0]["name"] = "changed"
+    assert env.plugin._carried_portals[0]["name"] == CANYON["name"]
+
+
+def test_a_bag_read_raises_the_carried_event(env: Env) -> None:
+    env.fill()
+    env.fake.feed(["{invdata 2002}", GEM, PORTAL_BAGGED, "{/invdata}"])
+    assert carried_events(env) == [[BAGGED]]
+
+
+def test_dropping_a_portal_raises_the_carried_event(env: Env) -> None:
+    stock_portals(env)
+    env.invmon(3, 6001)
+    assert carried_events(env) == [[CANDLE, BAGGED]]
+
+
+def test_picking_up_a_portal_raises_the_carried_event(env: Env) -> None:
+    stock_portals(env)
+    env.invmon(3, 6001)
+    env.fake.raised.clear()
+    env.fake.feed(["{invitem}" + PORTAL_CANYON])
+    assert carried_events(env) == []
+    env.invmon(4, 6001)
+    assert carried_events(env) == [[CANYON, CANDLE, BAGGED]]
+
+
+def test_vault_and_keyring_moves_raise_the_carried_event(env: Env) -> None:
+    stock_portals(env)
+    env.invmon(9, 6001)
+    assert carried_events(env) == [[CANDLE, BAGGED]]
+    env.invmon(10, 6001)
+    assert carried_events(env)[-1] == [CANYON, CANDLE, BAGGED]
+    env.invmon(11, 6002)
+    assert carried_events(env)[-1] == [CANYON, BAGGED]
+    env.invmon(12, 6002)
+    assert carried_events(env)[-1] == [CANYON, CANDLE, BAGGED]
+    assert len(carried_events(env)) == 4
+
+
+def test_a_move_between_carried_places_raises_no_carried_event(env: Env) -> None:
+    stock_portals(env)
+    env.invmon(6, 6001, container=2002)
+    env.invmon(5, 6001, container=2002)
+    wear(env, 6001, PORTAL_SLOT)
+    assert carried_events(env) == []
+
+
+def test_disconnect_and_death_give_an_empty_list_once(env: Env) -> None:
+    stock_portals(env)
+    env.fake.feed(["You die."])
+    assert carried_events(env) == [[]]
+    env.fake.feed(["You die."])
+    assert carried_events(env) == [[]]
+    env.fake.feed(["{invdata}", POTION, BAG, PORTAL_CANYON, "{/invdata}"])
+    assert carried_events(env) == [[], [CANYON]]
+    env.disconnect()
+    env.disconnect()
+    assert carried_events(env) == [[], [CANYON], []]
+
+
+def test_an_identify_raises_only_when_a_portal_detail_changed(env: Env) -> None:
+    stock_portals(env)
+    assert env.plugin._api_item_identify_add(6001, {"name": "a renamed portal"})
+    assert carried_events(env) == [[{**CANYON, "name": "a renamed portal"}, CANDLE, BAGGED]]
+    env.fake.raised.clear()
+    assert env.plugin._api_item_identify_add(6001, {"worth": 5})
+    assert carried_events(env) == []
+
+
+def test_no_vault_does_not_raise_when_nothing_changed(env: Env) -> None:
+    stock_portals(env)
+    env.fake.feed([NO_VAULT])
+    assert carried_events(env) == []
+
+
+# the portal used event
+
+
+def test_a_portal_used_by_the_api_reports_the_room_it_led_to(env: Env) -> None:
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    assert env.plugin._api_portal_use(6001)["error"] is None
+    arrive(env, 100)
+    assert used_events(env) == []
+    arrive(env, 205)
+    assert used_events(env) == [
+        {"serial": 6001, "name": CANYON["name"], "fromuid": "100", "touid": "205"}
+    ]
+    assert_raised_described(env.fake.raised, EVENTS)
+    arrive(env, 206)
+    assert len(used_events(env)) == 1
+
+
+def test_a_portal_used_by_the_command_raises_the_event_and_still_restores(env: Env) -> None:
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    run_portal(env, "canyon")
+    env.fake.tasks[0].close()
+    wear(env, 6001, PORTAL_SLOT)
+    env.sent.clear()
+    arrive(env, 101)
+    assert env.sent == ["remove 6001"]
+    assert used_events(env) == [
+        {"serial": 6001, "name": CANYON["name"], "fromuid": "100", "touid": "101"}
+    ]
+
+
+def test_an_already_worn_portal_still_reports_the_room(env: Env) -> None:
+    stock_portals(env)
+    wear(env, 6001, PORTAL_SLOT)
+    env.fake.gmcp["room.info.num"] = 100
+    env.plugin._api_portal_use(6001)
+    arrive(env, 7)
+    assert [u["touid"] for u in used_events(env)] == ["7"]
+
+
+def test_a_portal_noted_too_long_ago_raises_nothing(env: Env) -> None:
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    env.plugin._api_portal_use(6001)
+    assert env.plugin._portal_used is not None
+    env.plugin._portal_used["at"] -= 60
+    arrive(env, 7)
+    assert used_events(env) == []
+    assert env.plugin._portal_used is None
+
+
+def test_a_refused_portal_notes_nothing(env: Env) -> None:
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    assert env.plugin._api_portal_use(999)["error"]
+    assert env.plugin._api_portal_use("x")["error"]
+    assert env.plugin._portal_used is None
+
+
+def test_no_gmcp_room_notes_nothing(env: Env) -> None:
+    stock_portals(env)
+    assert env.plugin._api_portal_use(6001)["error"] is None
+    assert env.plugin._portal_used is None
+    arrive(env, 7)
+    assert used_events(env) == []
+
+
+def test_disconnect_and_uninitialize_clear_the_portal_used_note(env: Env) -> None:
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    env.plugin._api_portal_use(6001)
+    env.disconnect()
+    assert env.plugin._portal_used is None
+    env.plugin._api_portal_use(6001)
+    env.plugin.is_reloading_f = False
+    env.plugin._phook_uninitialize()
+    assert env.plugin._portal_used is None
+
+
+def test_a_second_portal_use_replaces_the_first(env: Env) -> None:
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    env.plugin._api_portal_use(6001)
+    env.fake.gmcp["room.info.num"] = 200
+    env.plugin._api_portal_use(6002)
+    arrive(env, 300)
+    assert used_events(env) == [
+        {"serial": 6002, "name": CANDLE["name"], "fromuid": "200", "touid": "300"}
+    ]

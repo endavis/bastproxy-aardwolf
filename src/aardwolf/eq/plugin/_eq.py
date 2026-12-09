@@ -4,6 +4,7 @@ import asyncio
 import copy
 import functools
 import logging
+import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -40,6 +41,8 @@ from ..libs import (
     PORTAL_COMMAND_TAIL,
     PORTAL_ITYPE,
     PORTAL_TIMEOUT,
+    SUFFIX_PORTAL_USED,
+    SUFFIX_PORTALS_CARRIED_CHANGED,
     TRIGGERS,
     VAULT,
     VAULT_NOT_READ,
@@ -51,6 +54,7 @@ from ..libs import (
     TakenPortal,
     TriggerSpec,
     TypeSpec,
+    carried_portals,
     choice_lines,
     container_lines,
     container_type,
@@ -104,6 +108,9 @@ class EqPlugin(BasePlugin):
         self._portal_taken: dict[str, Any] | None = None
         self._portal_room: object = None
         self._portal_token = 0
+        # the last list of carried portals reported, and the portal used that waits for a new room
+        self._carried_portals: list[dict[str, Any]] = []
+        self._portal_used: dict[str, Any] | None = None
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -133,6 +140,7 @@ class EqPlugin(BasePlugin):
         unload, when it is still ours; a reload keeps it, with its id and hits.
         """
         self._portal_forget()
+        self._portal_used = None
         self._remove_port_alias()
         if not self._invmon_on:
             return
@@ -300,6 +308,7 @@ class EqPlugin(BasePlugin):
             self._raise(name, payload)
         for cid in outcome.refresh:
             self._queue(cid)
+        self._check_carried_portals()
 
     def _trigger_invitem(self) -> None:
         """An invitem line: add the item to the cache, or update it."""
@@ -309,6 +318,7 @@ class EqPlugin(BasePlugin):
             log_to([self.plugin_id], logging.DEBUG, "invitem is not an item line: %s", data)
             return
         self.state.upsert(parsed)
+        self._check_carried_portals()
 
     def _trigger_data_start(self) -> None:
         """The start tag of a block: begin reading the container it names."""
@@ -351,6 +361,7 @@ class EqPlugin(BasePlugin):
             self._queue(bag)
         if self._known_type(cid):
             self.api("plugins.core.mudcmds:command.finish")(type_for(cid).cmdtype)
+        self._check_carried_portals()
 
     def _stop_reading(self) -> None:
         """Forget the block being read."""
@@ -364,6 +375,7 @@ class EqPlugin(BasePlugin):
         self.state.commit(VAULT, [])
         self.state.vault_counts = None
         self.api("plugins.core.mudcmds:command.finish")(type_for(VAULT).cmdtype)
+        self._check_carried_portals()
 
     def _trigger_vaultcounts(self) -> None:
         """The counts that follow a vault block: the items, the total and the maximum."""
@@ -383,7 +395,38 @@ class EqPlugin(BasePlugin):
         log_to([self.plugin_id], logging.DEBUG, "the character died, bags dropped: %s", dropped)
         self._stop_reading()
         self._sync_types()
+        self._check_carried_portals()
         self._refresh_all()
+
+    def _check_carried_portals(self) -> None:
+        """Raise the changed event when the list of carried portals is not the one last reported."""
+        current = carried_portals(self.state.items)
+        if current == self._carried_portals:
+            return
+        self._carried_portals = current
+        self._raise(SUFFIX_PORTALS_CARRIED_CHANGED, {"portals": current})
+
+    def _check_portal_used(self, num: object) -> None:
+        """A room arrived: report the portal used when the room is not the one it was used in.
+
+        A note older than the portal timeout is dropped without an event. The same room keeps
+        the note waiting.
+        """
+        used = self._portal_used
+        if used is None or num is None or str(num) == used["fromuid"]:
+            return
+        self._portal_used = None
+        if time.monotonic() - used["at"] > PORTAL_TIMEOUT:
+            return
+        self._raise(
+            SUFFIX_PORTAL_USED,
+            {
+                "serial": used["serial"],
+                "name": used["name"],
+                "fromuid": used["fromuid"],
+                "touid": str(num),
+            },
+        )
 
     # events
 
@@ -393,16 +436,21 @@ class EqPlugin(BasePlugin):
         self.state.reset()
         self._stop_reading()
         self._portal_forget()
+        self._portal_used = None
+        self._check_carried_portals()
         for cid in sorted(self._bag_types):
             self._remove_bag_type(cid)
 
     @RegisterToEvent(event_name=EVENT_GMCP_ROOM)
     def _eventcb_room_info(self) -> None:
         """A room arrived: when it is not the room the portal was used in, put the portal back."""
-        if self._portal_taken is None:
+        if self._portal_taken is None and self._portal_used is None:
             return
         data = self._record().get("data")
         num = data.get("num") if isinstance(data, Mapping) else None
+        self._check_portal_used(num)
+        if self._portal_taken is None:
+            return
         if num is None or num == self._portal_room:
             return
         self._portal_restore()
@@ -498,7 +546,30 @@ class EqPlugin(BasePlugin):
         if number is None:
             return {"error": f"{serial} is not a serial number", "taken": None}
         error, taken = self._portal_swap().use(number, send or self._send_all)
+        if error is None:
+            self._note_portal_used(number)
         return {"error": error, "taken": taken.as_dict() if taken else None}
+
+    def _note_portal_used(self, serial: int) -> None:
+        """Note a used portal and the room it was used in; nothing without a GMCP room number."""
+        room = self._gmcp_value("room.info.num")
+        item = self.state.item_copy(serial)
+        if room is None or item is None:
+            return
+        self._portal_used = {
+            "serial": serial,
+            "name": str(item.get("name") or serial),
+            "fromuid": str(room),
+            "at": time.monotonic(),
+        }
+
+    @AddAPI(
+        "portal.list.carried",
+        description="return the portal items the character carries, as serial, name and level",
+    )
+    def _api_portal_list_carried(self) -> list[dict[str, Any]]:
+        """Return the carried portals sorted by serial; the vault and keyring are left out."""
+        return carried_portals(self.state.items)
 
     @AddAPI(
         "portal.restore",
@@ -629,6 +700,7 @@ class EqPlugin(BasePlugin):
             saved = {key: value for key, value in item.items() if key not in PLACE_KEYS}
             saved |= {key: value for key, value in attributes.items() if key != "serial"}
             self.api(API_EQDB_SAVE)(copy.deepcopy(saved))
+        self._check_carried_portals()
         return True
 
     # commands
