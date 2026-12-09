@@ -21,6 +21,9 @@ CEXIT_LEARN_MIN_WINDOW = 1
 CEXIT_LEARN_MAX_WINDOW = 10
 # the file in the plugin data directory with the candidates seen once
 CEXIT_PENDING_FILE = "cexitpending.txt"
+# the file with the exits the learner added, and the file with the commands it gave up on
+CEXIT_LEARNED_FILE = "cexitlearned.txt"
+CEXIT_UNRELIABLE_FILE = "cexitunreliable.txt"
 # the most candidates kept; the oldest go first
 MAX_PENDING = 100
 CEXIT_PENDING_TEXT_COLUMNS: list[dict[str, str]] = [
@@ -28,12 +31,20 @@ CEXIT_PENDING_TEXT_COLUMNS: list[dict[str, str]] = [
     {"name": "command", "key": "command"},
     {"name": "to", "key": "to"},
 ]
+CEXIT_UNRELIABLE_TEXT_COLUMNS: list[dict[str, str]] = [
+    {"name": "uid", "key": "uid"},
+    {"name": "command", "key": "command"},
+    {"name": "to", "key": "to"},
+    {"name": "landed", "key": "landed"},
+]
 
 # what record_sighting returns
 SIGHT_KNOWN = "known"
 SIGHT_PENDING = "pending"
 SIGHT_CONFIRMED = "confirmed"
 SIGHT_CONFLICT = "conflict"
+SIGHT_UNRELIABLE = "unreliable"
+SIGHT_MISMATCH = "mismatch"
 
 DIRECTIONS = frozenset(
     {
@@ -726,10 +737,48 @@ class CexitLearner:
         return Sighting(fromuid, command, uid)
 
 
-def record_sighting(pending: MutableMapping[str, Any], sighting: Sighting, has_exit: bool) -> str:
-    """Count a sighting and return what it made: known, pending, confirmed or conflict.
+def learned_key(fromuid: str, command: str) -> str:
+    """Return the key of a learned exit or a candidate; a room uid has no ``|``."""
+    return f"{fromuid}|{command}"
+
+
+def remember_learned(learned: MutableMapping[str, Any], sighting: Sighting) -> None:
+    """Record that the learner added the exit of this sighting."""
+    learned[sighting.key] = {
+        "fromuid": sighting.fromuid,
+        "command": sighting.command,
+        "touid": sighting.touid,
+    }
+
+
+def check_learned(learned: MutableMapping[str, Any], sighting: Sighting, exit_touid: str) -> str:
+    """Judge a sighting that met an existing exit of that name; return known or mismatch.
+
+    The exit counts as learned only when a record exists and its ``touid`` is the exit's. A
+    landing elsewhere then is a mismatch. A record that no longer matches the exit (it was
+    edited by hand) is dropped and the exit left alone, as is an exit with no record.
+    """
+    found = learned.get(sighting.key)
+    if found is None:
+        return SIGHT_KNOWN
+    if str(found.get("touid")) != str(exit_touid):
+        del learned[sighting.key]
+        return SIGHT_KNOWN
+    if sighting.touid != str(exit_touid):
+        return SIGHT_MISMATCH
+    return SIGHT_KNOWN
+
+
+def record_sighting(
+    pending: MutableMapping[str, Any],
+    sighting: Sighting,
+    has_exit: bool,
+    unreliable: MutableMapping[str, Any] | None = None,
+) -> str:
+    """Count a sighting; return what it made: known, unreliable, pending, confirmed or conflict.
 
     ``has_exit`` is True when the room already has an exit with that name; it is never changed.
+    A command in ``unreliable`` is never learned again: its candidate is dropped.
     A second sighting with the same result confirms the candidate; one with another result
     discards it.
     """
@@ -737,6 +786,9 @@ def record_sighting(pending: MutableMapping[str, Any], sighting: Sighting, has_e
     if has_exit:
         pending.pop(key, None)
         return SIGHT_KNOWN
+    if unreliable is not None and key in unreliable:
+        pending.pop(key, None)
+        return SIGHT_UNRELIABLE
     found = pending.get(key)
     if found is None:
         pending[key] = {
@@ -758,5 +810,19 @@ def pending_rows(pending: MutableMapping[str, Any]) -> list[tuple[str, str, str]
     return [
         (str(item.get("fromuid")), str(item.get("command")), str(item.get("touid")))
         for item in pending.values()
+        if isinstance(item, dict)
+    ]
+
+
+def unreliable_rows(unreliable: MutableMapping[str, Any]) -> list[tuple[str, str, str, str]]:
+    """Return the (uid, command, to, landed) rows of the commands given up on."""
+    return [
+        (
+            str(item.get("fromuid")),
+            str(item.get("command")),
+            str(item.get("touid")),
+            str(item.get("landed")),
+        )
+        for item in unreliable.values()
         if isinstance(item, dict)
     ]

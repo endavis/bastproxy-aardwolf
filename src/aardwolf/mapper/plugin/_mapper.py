@@ -51,12 +51,15 @@ from ..libs import (
     CEXIT_LEARN_MAX_WINDOW,
     CEXIT_LEARN_MIN_WINDOW,
     CEXIT_LEARN_WINDOW,
+    CEXIT_LEARNED_FILE,
     CEXIT_MAX_TIMEOUT,
     CEXIT_MIN_TIMEOUT,
     CEXIT_PENDING_FILE,
     CEXIT_PENDING_TEXT_COLUMNS,
     CEXIT_TEXT_COLUMNS,
     CEXIT_TIMEOUT,
+    CEXIT_UNRELIABLE_FILE,
+    CEXIT_UNRELIABLE_TEXT_COLUMNS,
     DOOR_CLOSED_REGEX,
     DOOR_LOCKED_KEY_REGEX,
     DOOR_LOCKED_OTHER_REGEX,
@@ -118,7 +121,9 @@ from ..libs import (
     SETTING_CEXIT_TIMEOUT,
     SIGHT_CONFIRMED,
     SIGHT_KNOWN,
+    SIGHT_MISMATCH,
     SIGHT_PENDING,
+    SIGHT_UNRELIABLE,
     SKILL_PASS_DOOR,
     SPEEDWALK_RECALL_TIMEOUT,
     SPEEDWALK_TEXT_COLUMNS,
@@ -156,6 +161,7 @@ from ..libs import (
     area_link,
     area_needs_name,
     assumed_exits,
+    check_learned,
     closed_directions,
     command_chunks,
     continent_room,
@@ -172,6 +178,7 @@ from ..libs import (
     is_recall_command,
     keep_door_flags,
     keep_level_details,
+    learned_key,
     lookup,
     manhattan,
     match_rows,
@@ -194,6 +201,7 @@ from ..libs import (
     portal_sort_key,
     read_mush_db,
     record_sighting,
+    remember_learned,
     requirement_allowed,
     requirement_from_level,
     requirement_level,
@@ -211,6 +219,7 @@ from ..libs import (
     table_view,
     to_int,
     total_wait,
+    unreliable_rows,
     with_door,
     word_list,
 )
@@ -340,6 +349,16 @@ class MapperPlugin(BasePlugin):
         self.cexit_pending = PersistentDict(
             self.plugin_id, self.plugin_info.data_directory / CEXIT_PENDING_FILE, "c"
         )
+        # the exits the learner added ("from|command" -> record), to tell them from hand-made ones
+        self.cexit_learned = PersistentDict(
+            self.plugin_id, self.plugin_info.data_directory / CEXIT_LEARNED_FILE, "c"
+        )
+        # the commands that landed somewhere else than the learned exit; never learned again
+        self.cexit_unreliable = PersistentDict(
+            self.plugin_id, self.plugin_info.data_directory / CEXIT_UNRELIABLE_FILE, "c"
+        )
+        # the learned exit the last mismatch removed, to restore when a portal use explains it
+        self._last_removed: dict[str, Any] | None = None
         self._learner = CexitLearner()
         # the last sighting, its result and when it was seen, for a portal use that follows it
         self._last_sighting: tuple[Sighting, str, float] | None = None
@@ -2289,7 +2308,13 @@ class MapperPlugin(BasePlugin):
         self._pending_cexit = None
         self._cexit_token += 1
         self._mapper_api("exit.add")(fromuid, command, uid, 1, requirement)
+        self._forget_learned(fromuid, command)
         self._client([f"Mapper: custom exit {fromuid} ({command}) -> {uid}"])
+
+    def _forget_learned(self, fromuid: str, command: str) -> None:
+        """Drop the record that the learner added this exit: it is now made or removed by hand."""
+        if self.cexit_learned.pop(learned_key(str(fromuid), command), None) is not None:
+            self.cexit_learned.sync()
 
     # learning custom exits from typed commands
 
@@ -2313,6 +2338,7 @@ class MapperPlugin(BasePlugin):
         self._learner.clear()
         self._last_sighting = None
         self._portal_skip = None
+        self._last_removed = None
 
     @RegisterToEvent(event_name=EVENT_TO_MUD_READ)
     def _eventcb_mud_sent(self) -> None:
@@ -2360,10 +2386,27 @@ class MapperPlugin(BasePlugin):
         sighting = self._learner.arrived(uid, now, self._learn_window())
         if sighting is None:
             return
-        has_exit = any(
-            e["dir"] == sighting.command for e in self._mapper_api("exit.list")(sighting.fromuid)
+        found = next(
+            (
+                e
+                for e in self._mapper_api("exit.list")(sighting.fromuid)
+                if e["dir"] == sighting.command
+            ),
+            None,
         )
-        result = record_sighting(self.cexit_pending, sighting, has_exit)
+        self._last_removed = None
+        result = SIGHT_KNOWN
+        if found is not None:
+            result = check_learned(self.cexit_learned, sighting, str(found["touid"]))
+            self.cexit_learned.sync()
+        else:
+            self._forget_learned(sighting.fromuid, sighting.command)
+        if result == SIGHT_MISMATCH and found is not None:
+            self._unlearn(sighting, found)
+        else:
+            result = record_sighting(
+                self.cexit_pending, sighting, found is not None, self.cexit_unreliable
+            )
         self.cexit_pending.sync()
         self._last_sighting = (sighting, result, now)
         log_to(
@@ -2379,12 +2422,36 @@ class MapperPlugin(BasePlugin):
             self._mapper_api("exit.add")(
                 sighting.fromuid, sighting.command, sighting.touid, 1, None
             )
+            remember_learned(self.cexit_learned, sighting)
+            self.cexit_learned.sync()
             self._client(
                 [
                     f"Mapper: learned custom exit {sighting.fromuid} "
                     f"({self._escape(sighting.command)}) -> {sighting.touid}"
                 ]
             )
+
+    def _unlearn(self, sighting: Sighting, found: dict[str, Any]) -> None:
+        """Remove a learned exit that a typed command left by landing somewhere else."""
+        self._last_removed = dict(found)
+        self._mapper_api("exit.remove")(sighting.fromuid, sighting.command)
+        self.cexit_learned.pop(sighting.key, None)
+        self.cexit_learned.sync()
+        self.cexit_pending.pop(sighting.key, None)
+        self.cexit_unreliable[sighting.key] = {
+            "fromuid": sighting.fromuid,
+            "command": sighting.command,
+            "touid": str(found["touid"]),
+            "landed": sighting.touid,
+        }
+        self.cexit_unreliable.sync()
+        self._client(
+            [
+                f"Mapper: removed learned custom exit {sighting.fromuid} "
+                f"({self._escape(sighting.command)}) -> {found['touid']}: it landed in "
+                f"{sighting.touid} and will not be learned again"
+            ]
+        )
 
     def _learn_portal_used(self, record: dict[str, Any]) -> None:
         """A portal item was used: its room change is no custom exit.
@@ -2412,7 +2479,26 @@ class MapperPlugin(BasePlugin):
             self.cexit_pending.sync()
         elif result == SIGHT_CONFIRMED:
             self._mapper_api("exit.remove")(sighting.fromuid, sighting.command)
-        elif result == SIGHT_KNOWN:
+            self._forget_learned(sighting.fromuid, sighting.command)
+        elif result == SIGHT_MISMATCH:
+            removed, self._last_removed = self._last_removed, None
+            if removed is None:
+                return
+            restored = str(removed["touid"])
+            self._mapper_api("exit.add")(
+                sighting.fromuid,
+                sighting.command,
+                restored,
+                removed.get("cost", 1),
+                removed.get("requirement"),
+            )
+            remember_learned(
+                self.cexit_learned, Sighting(sighting.fromuid, sighting.command, restored)
+            )
+            self.cexit_learned.sync()
+            self.cexit_unreliable.pop(sighting.key, None)
+            self.cexit_unreliable.sync()
+        elif result in (SIGHT_KNOWN, SIGHT_UNRELIABLE):
             return
         log_to(
             self.plugin_id,
@@ -2426,8 +2512,16 @@ class MapperPlugin(BasePlugin):
     @AddCommand()
     @AddParser(description="list the typed commands that moved the character once, or clear them")
     @AddArgument("-c", "--clear", help="forget them all", action="store_true")
+    @AddArgument(
+        "-u",
+        "--unreliable",
+        help="the learned exits removed for landing elsewhere; with -c let them be learned again",
+        action="store_true",
+    )
     def _command_cexitpending(self) -> CommandResult:
         """List the commands seen once as custom exit candidates; with -c forget them."""
+        if self._args().get("unreliable"):
+            return self._cexit_unreliable_result(bool(self._args().get("clear")))
         if self._args().get("clear"):
             count = len(self.cexit_pending)
             self.cexit_pending.clear()
@@ -2441,6 +2535,22 @@ class MapperPlugin(BasePlugin):
             return CommandResult(True, ["No pending custom exits"])
         title = f"Mapper pending custom exits: {len(rows)}"
         return CommandResult(True, self._text_table(title, CEXIT_PENDING_TEXT_COLUMNS, rows, 0))
+
+    def _cexit_unreliable_result(self, clear: bool) -> CommandResult:
+        """List the commands given up on, or with ``clear`` let them be learned again."""
+        if clear:
+            count = len(self.cexit_unreliable)
+            self.cexit_unreliable.clear()
+            self.cexit_unreliable.sync()
+            return CommandResult(True, [f"Mapper: cleared {count} unreliable custom exits"])
+        rows = [
+            (uid, self._escape(command), to, landed)
+            for uid, command, to, landed in unreliable_rows(self.cexit_unreliable)
+        ]
+        if not rows:
+            return CommandResult(True, ["No unreliable custom exits"])
+        title = f"Mapper unreliable custom exits: {len(rows)}"
+        return CommandResult(True, self._text_table(title, CEXIT_UNRELIABLE_TEXT_COLUMNS, rows, 0))
 
     async def _cexit_timeout(self, token: int, seconds: float) -> None:
         """Stop recording a custom exit when no new room arrives in time."""
@@ -2482,6 +2592,7 @@ class MapperPlugin(BasePlugin):
             if fromuid == str(touid):
                 return CommandResult(False, ["Mapper: the exit must lead to another room"])
             self._mapper_api("exit.add")(fromuid, text, str(touid), 1, requirement)
+            self._forget_learned(fromuid, text)
             return CommandResult(True, [f"Mapper: custom exit {fromuid} ({text}) -> {touid}"])
         current = self._mapper_api("room.current.get")()
         if self._known_room(current) is None:
@@ -2583,6 +2694,7 @@ class MapperPlugin(BasePlugin):
             return CommandResult(False, ["Mapper: no matching custom exit in this room"])
         for item in found:
             self._mapper_api("exit.remove")(str(current), item["dir"])
+            self._forget_learned(str(current), item["dir"])
         return CommandResult(True, [f"Mapper: deleted {len(found)} custom exits from {current}"])
 
     @AddCommand()
@@ -2620,6 +2732,7 @@ class MapperPlugin(BasePlugin):
         started = time.monotonic()
         for fromuid, direction in targets:
             self._mapper_api("exit.remove")(fromuid, direction)
+            self._forget_learned(fromuid, direction)
             if time.monotonic() - started >= IMPORT_SLICE:
                 await asyncio.sleep(0)
                 started = time.monotonic()

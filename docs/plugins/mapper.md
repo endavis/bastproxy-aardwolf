@@ -380,7 +380,15 @@ with `noprompt` on or off.
 - **Confirm twice.** The first sighting (from room, command, to room) is kept as pending. The same
   result a second time adds the exit; a second sighting in a different room discards the
   candidate. An exit with that command in the room already, such as one you added by hand, is
-  never changed. `cexitpending` lists the pending candidates and `cexitpending -c` clears them.
+  never changed by a sighting that agrees with it. `cexitpending` lists the pending candidates and
+  `cexitpending -c` clears them.
+- **Unlearning.** The mapper records each exit it learned (`cexitlearned.txt`). When you type that
+  command and land in a different room than the learned exit leads to, the mapper removes the exit
+  and never learns that command from that room again (`cexitunreliable.txt`). Only an exit it
+  learned itself is ever removed: one you added or replaced by hand, or learned before this
+  record existed, stays. `cexitdel`, `cexit -t` and `cexitpurge` also drop the record. A portal
+  use reported right after the landing restores the removed exit. `cexitpending -u` lists the
+  commands given up on and `cexitpending -u -c` lets them be learned again.
 - **What is learnable.** Aardwolf's own commands are ignored (the `cexitlearnignore` setting holds
   the list) except the `cexitlearnkeep` words, which default to `enter sleep wake rest sit stand
   say give buy put drop drink pour fill read listen ring pick fly land`. A word that is not an
@@ -455,7 +463,7 @@ deprecated.
 | `cexit <command> [-l LEVEL] [-T SECONDS] [-t TOUID] [-f FROMUID]` | Record a custom exit, or add it with `-t`. |
 | `cexits [here\|thisroom\|<area>]` | The custom exits of the current area, the current room or an area. |
 | `cexitdel [command]` | Delete a custom exit of the current room, or all of them. |
-| `cexitpending [-c]` | List the custom exits seen once and waiting for a second sighting; `-c` clears them (see [Learning custom exits from your commands](#learning-custom-exits-from-your-commands)). |
+| `cexitpending [-c] [-u]` | List the custom exits seen once and waiting for a second sighting; `-c` clears them; `-u` lists the learned exits removed for landing elsewhere, `-u -c` clears that list (see [Learning custom exits from your commands](#learning-custom-exits-from-your-commands)). |
 | `cexitpurge [here\|all\|<area>] [-c]` | Count, or with `-c` delete, the custom exits of an area or of every area. |
 | `lockexit [exit] [-r ROOM] [-l LEVEL]` | List the exits of a room, show the lock of one, or set it. |
 | `doors [-r ROOM]` | List the exits of a room remembered as doors, and which are warded. |
