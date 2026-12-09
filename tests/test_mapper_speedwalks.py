@@ -897,3 +897,127 @@ def test_the_fallback_leaves_the_grid_fallback_alone(sw: Walk) -> None:
     no_path(sw, "900")
     assert sw.plugin._speedwalk is None
     assert len(sw.fake.tasks) == 1
+
+
+# reading the speedwalks by itself
+
+
+@pytest.fixture
+def empty(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Walk]:
+    """A loaded plugin with an active character and no speedwalks stored."""
+    made = Walk(make(monkeypatch, tmp_path, {}))
+    made.fake.rooms[AYLOR_RECALL_UID] = {"uid": AYLOR_RECALL_UID, "area": "aylor"}
+    made.fake.areas.update({k: {"uid": k, "name": v} for k, v in AREAS.items()})
+    made.fake.active = True
+    yield made
+    for task in made.fake.tasks:
+        task.close()
+
+
+def test_the_first_active_sends_speedwalks_when_none_are_stored(empty: Walk) -> None:
+    """The queue is asked once, and the MUD gets nothing from the plugin itself."""
+    empty.plugin._phook_character_active_speedwalks()
+    assert empty.fake.queued == [SPEEDWALKS_TYPE]
+    assert empty.fake.mud == []
+
+
+def test_nothing_is_sent_when_speedwalks_are_stored(sw: Walk) -> None:
+    """A full store is left alone, active character or not."""
+    sw.fake.active = True
+    sw.plugin._phook_character_active_speedwalks()
+    assert sw.fake.queued == []
+
+
+def test_nothing_is_sent_for_an_inactive_character(empty: Walk) -> None:
+    """The hook only reads once the character is active, and a later one still can."""
+    empty.fake.active = False
+    empty.plugin._phook_character_active_speedwalks()
+    assert empty.fake.queued == []
+    empty.fake.active = True
+    empty.plugin._phook_character_active_speedwalks()
+    assert empty.fake.queued == [SPEEDWALKS_TYPE]
+
+
+def test_the_automatic_read_is_sent_at_most_once_per_connection(empty: Walk) -> None:
+    """A failed read does not loop; a disconnect lets the next connection try again."""
+    empty.plugin._phook_character_active_speedwalks()
+    empty.fake.types[SPEEDWALKS_TYPE]["beforef"]()
+    empty.plugin._eventcb_speedwalks_timeout()
+    empty.plugin._phook_character_active_speedwalks()
+    assert empty.plugin._auto_read_speedwalks() is False
+    assert empty.fake.queued == [SPEEDWALKS_TYPE]
+    empty.plugin._eventcb_disconnect()
+    empty.plugin._phook_character_active_speedwalks()
+    assert empty.fake.queued == [SPEEDWALKS_TYPE, SPEEDWALKS_TYPE]
+
+
+def test_refresh_sends_even_after_the_automatic_read(empty: Walk) -> None:
+    """-r always sends, whatever the automatic read did."""
+    empty.plugin._phook_character_active_speedwalks()
+    empty.fake.types[SPEEDWALKS_TYPE]["beforef"]()
+    empty.plugin._eventcb_speedwalks_timeout()
+    empty.fake.args = {"refresh": True}
+    assert empty.plugin._command_speedwalks().success
+    assert empty.fake.queued == [SPEEDWALKS_TYPE, SPEEDWALKS_TYPE]
+
+
+def test_the_reply_of_the_automatic_read_is_hidden_and_stored(empty: Walk) -> None:
+    """The queued type hides the output and times the read; the reply is stored."""
+    empty.plugin._phook_character_active_speedwalks()
+    kind = empty.fake.types[SPEEDWALKS_TYPE]
+    assert kind["hide_output"] is True
+    kind["beforef"]()
+    assert empty.fake.started == [SPEEDWALKS_TYPE]
+    capture(empty, reply_lines(), prompt=True)
+    assert empty.fake.finished == [SPEEDWALKS_TYPE]
+    assert set(empty.plugin._speedwalk_entries()) == set(AREAS)
+
+
+def test_a_typed_reply_is_shown_and_stored(empty: Walk) -> None:
+    """A typed speedwalks is read without the type: it is not started, so not hidden."""
+    capture(empty, reply_lines(), prompt=True)
+    assert empty.fake.started == []
+    assert empty.fake.finished == []
+    assert set(empty.plugin._speedwalk_entries()) == set(AREAS)
+
+
+def test_run_with_no_speedwalks_reads_them_and_returns_false(empty: Walk) -> None:
+    """speedwalk.run asks for the read, tells the client to retry and walks nothing."""
+    assert not run_area(empty, "kimr")
+    assert empty.fake.queued == [SPEEDWALKS_TYPE]
+    assert empty.sent[-1] == ["Mapper: no speedwalks stored yet, reading them now; try again after"]
+    assert empty.plugin._speedwalk is None
+    assert empty.fake.mud == []
+    assert not run_area(empty, "kimr")
+    assert empty.fake.queued == [SPEEDWALKS_TYPE]
+    assert "being read" in empty.sent[-1][0]
+    empty.fake.types[SPEEDWALKS_TYPE]["beforef"]()
+    capture(empty, reply_lines(), prompt=True)
+    assert run_area(empty, "kimr")
+
+
+def test_run_after_a_failed_automatic_read_points_at_the_refresh(empty: Walk) -> None:
+    """With the one automatic read spent, the client is told to use speedwalks -r."""
+    empty.plugin._phook_character_active_speedwalks()
+    empty.fake.types[SPEEDWALKS_TYPE]["beforef"]()
+    empty.plugin._eventcb_speedwalks_timeout()
+    assert not run_area(empty, "kimr")
+    assert empty.fake.queued == [SPEEDWALKS_TYPE]
+    assert empty.sent[-1] == ["Mapper: no speedwalks stored; read them with speedwalks -r"]
+
+
+def test_the_fallback_with_no_speedwalks_reads_them(empty: Walk) -> None:
+    """A no-path fallback to a stored room off the continents asks for the read."""
+    stored(empty, "9002")
+    assert not empty.plugin._api_speedwalk_goto("9002")
+    assert empty.fake.queued == [SPEEDWALKS_TYPE]
+    assert empty.plugin._speedwalk is None
+    assert empty.fake.mud == []
+
+
+def test_the_fallback_with_no_speedwalks_ignores_a_room_it_cannot_reach(empty: Walk) -> None:
+    """An unknown room or a continent room does not start a read."""
+    empty.fake.rooms["9003"] = {"uid": "9003", "area": "cont1", "x": 0, "y": 0}
+    assert not empty.plugin._api_speedwalk_goto("9001")
+    assert not empty.plugin._api_speedwalk_goto("9003")
+    assert empty.fake.queued == []

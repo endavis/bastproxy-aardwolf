@@ -314,12 +314,24 @@ routes end in a step that is not a direction (`sleep`, `dance`, `enter hole`), a
 exit for it, so a `goto` into such an area finds no path. The plugin stores the routes, walks one
 when asked, and learns the missing step as a custom exit.
 
-- **Capture.** The reply is read whether you type `speedwalks` or `speedwalks -r` sends it; nothing
-  is sent otherwise. The start is the line `Directions from Aylor recall`, then the column header
+- **Capture.** The reply is read whether you type `speedwalks`, `speedwalks -r` sends it or the
+  plugin asks for it itself (see *Automatic read*). The start is the line `Directions from Aylor recall`, then the column header
   and the dashed line. Each row is the area name in 30 characters, two spaces, then the route. The
   read ends at a blank line or a prompt, and a reply with no rows, a missing header or more than
   600 lines fails and keeps what is stored. The routes are kept in `speedwalks.txt` in the plugin
   data directory, and a new read replaces them all.
+- **Automatic read.** When the character becomes active and no speedwalks are stored, the plugin
+  queues `speedwalks` once (the `character_active` plugin hook, after the area read, so the names
+  match). The mudcmds queue sends it and hides the reply, as it does for the area read; a
+  `speedwalks` you type, and its reply, are shown. It sends at most once per connection: a failed
+  read does not loop, and a disconnect clears the flag so the next connection tries once more.
+  `speedwalks -r` always sends. Nothing is sent while the store holds speedwalks.
+- **Read on demand.** When `speedwalk.run`, `speedwalk.goto` or the no-path fallback needs a route
+  and none are stored, the plugin queues the same read and tells the client `no speedwalks stored
+  yet, reading them now; try again after`. It does not continue the request: `speedwalk.run` and
+  `speedwalk.goto` return False and the caller retries once the read ends. If the one automatic
+  read was already spent the client is told to use `speedwalks -r`. A typed `goto` from a room
+  that is not a continent cell does not check for a route, so it does not start the read.
 - **Area names.** A name is matched to an area keyword through the stored areas (read them with
   `readareas`), after the same fix-up table. A name that one row and one area have is stored under
   the keyword. A name that is listed twice (`The School of Horror`), shared by areas or unknown is
@@ -348,8 +360,10 @@ when asked, and learns the missing step as a custom exit.
   disconnect or an unload cancels it.
 - **APIs.** `speedwalk.get(area)` returns the stored `key`, `name`, `keyword`, `route` and `note`,
   or None. `speedwalk.run(area)` goes to the Aylor recall room, walks the route and learns its
-  steps, and returns False when the area has no route that can be read or a speedwalk is running.
-  `speedwalk.goto(uid)` is the fallback for one room. Nothing is sent unless a caller asks.
+  steps, and returns False when the area has no route that can be read, no speedwalks are stored (it starts
+  the read) or a speedwalk is running.
+  `speedwalk.goto(uid)` is the fallback for one room. Apart from the read above, nothing is sent
+  unless a caller asks.
 - **Limits.** A row with no `run` command is a note, even when it is a route. The Aylor recall uid is a
   constant. The plugin cannot tell a late arrival of a step that timed out from the next one, so
   after such a timeout later arrivals are only matched to moves, never learned.

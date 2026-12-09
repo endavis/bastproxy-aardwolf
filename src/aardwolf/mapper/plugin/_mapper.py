@@ -310,6 +310,8 @@ class MapperPlugin(BasePlugin):
         # the speedwalks command is queued, and then the queue is sending it
         self._sw_asked = False
         self._sw_queued = False
+        # True once the plugin sent speedwalks by itself on this connection; a disconnect clears it
+        self._sw_auto_sent = False
         self._speedwalk: _SpeedwalkRun | None = None
         self._sw_token = 0
         self.attributes_to_save_on_reload = ["_areas_covered", "_areas_last_run"]
@@ -549,7 +551,7 @@ class MapperPlugin(BasePlugin):
         self._publish(None)
         self._requested_areas.clear()
         self._abort_areas()
-        self._sw_reading = self._sw_asked = self._sw_queued = False
+        self._sw_reading = self._sw_asked = self._sw_queued = self._sw_auto_sent = False
         self._sw_reader.start()
         self._cancel_walk()
         self._forget_closed()
@@ -599,6 +601,14 @@ class MapperPlugin(BasePlugin):
         info = self._gmcp(GMCP_ROOM)
         if isinstance(info, dict):
             self._auto_read_areas(info.get("zone"))
+
+    @RegisterPluginHook("character_active", priority=60)
+    def _phook_character_active_speedwalks(self) -> None:
+        """The character is active: read the speedwalks when none are stored.
+
+        It runs after the areas hook, so the areas are queued first and the names match.
+        """
+        self._auto_read_speedwalks()
 
     def _areas_started(self) -> None:
         """The queue is sending areas keywords: start its timing and look at every line."""
@@ -1387,6 +1397,43 @@ class MapperPlugin(BasePlugin):
         self._sw_queued = True
         self.api("plugins.core.mudcmds:command.start")(SPEEDWALKS_TYPE)
 
+    def _queue_speedwalks(self) -> bool:
+        """Queue speedwalks; return False while a read runs or the character is not active.
+
+        The queue hides the reply from the client, which a typed speedwalks does not get.
+        """
+        if self._sw_reading or self._sw_asked or not self.api("libs.api:character.is.active")():
+            return False
+        self._sw_asked = True
+        self.api("plugins.core.mudcmds:command.queue")(SPEEDWALKS_TYPE)
+        return True
+
+    def _auto_read_speedwalks(self) -> bool:
+        """Send speedwalks by itself when none are stored; at most once per connection.
+
+        Return True when it was queued. A failed read is not tried again by itself, so it cannot
+        loop; ``speedwalks -r`` always sends.
+        """
+        if self._sw_auto_sent or self._speedwalk_entries():
+            return False
+        if not self._queue_speedwalks():
+            return False
+        self._sw_auto_sent = True
+        return True
+
+    def _speedwalks_missing(self, target: str) -> bool:
+        """Return True when none are stored and the room is one a route could take the walk to."""
+        return not self._speedwalk_entries() and self._speedwalk_area(target) is not None
+
+    def _speedwalks_wanted(self) -> None:
+        """A route is needed and none are stored: read them and tell the client to retry."""
+        if self._auto_read_speedwalks():
+            self._client(["Mapper: no speedwalks stored yet, reading them now; try again after"])
+        elif self._sw_reading or self._sw_asked:
+            self._client(["Mapper: no speedwalks stored yet, they are being read; try again after"])
+        else:
+            self._client(["Mapper: no speedwalks stored; read them with speedwalks -r"])
+
     def _speedwalks_line(self, text: str, is_prompt: bool) -> None:
         """Feed a line to the speedwalks reader; the first line of a typed reply starts a read."""
         if not self._sw_reading:
@@ -1440,11 +1487,10 @@ class MapperPlugin(BasePlugin):
             if isinstance(value, dict)
         }
 
-    def _speedwalk_entry(self, target: str) -> Speedwalk | None:
-        """Return the entry for the area of a stored room the speedwalk can reach.
+    def _speedwalk_area(self, target: str) -> str | None:
+        """Return the area of a stored room a speedwalk could reach, or None.
 
-        The room must not be a continent room, and its area must differ from the current one and
-        have a route.
+        The room must not be a continent room, and its area must differ from the current one.
         """
         room = self._known_room(target)
         if room is None or continent_room(room) is not None or not room.get("area"):
@@ -1452,7 +1498,17 @@ class MapperPlugin(BasePlugin):
         here = self._known_room(self._current)
         if here is not None and here.get("area") == room.get("area"):
             return None
-        entry = lookup(self._speedwalk_entries(), str(room["area"]))
+        return str(room["area"])
+
+    def _speedwalk_entry(self, target: str) -> Speedwalk | None:
+        """Return the entry for the area of a stored room the speedwalk can reach.
+
+        The area must have a route.
+        """
+        area = self._speedwalk_area(target)
+        if area is None:
+            return None
+        entry = lookup(self._speedwalk_entries(), area)
         return entry if entry is not None and entry.route else None
 
     def _speedwalk_fallback(self, target: str) -> bool:
@@ -1461,6 +1517,9 @@ class MapperPlugin(BasePlugin):
         Return True when the walk started. The character goes to the Aylor recall room, walks
         the route and, on the first arrival in the area, goes on to the room with a goto.
         """
+        if self._speedwalks_missing(target):
+            self._speedwalks_wanted()
+            return False
         entry = self._speedwalk_entry(target)
         room = self._known_room(target)
         if entry is None or room is None or self._speedwalk is not None:
@@ -1655,6 +1714,9 @@ class MapperPlugin(BasePlugin):
         This function returns True when the walk started, and False when the area has no route
         that can be walked or a speedwalk is already running.
         """
+        if not self._speedwalk_entries():
+            self._speedwalks_wanted()
+            return False
         entry = lookup(self._speedwalk_entries(), str(area))
         if entry is None or not entry.route:
             return False
@@ -1680,10 +1742,8 @@ class MapperPlugin(BasePlugin):
         if args.get("refresh"):
             if self._sw_reading or self._sw_asked:
                 return CommandResult(False, ["Mapper speedwalks: the list is already being read"])
-            if not self.api("libs.api:character.is.active")():
+            if not self._queue_speedwalks():
                 return CommandResult(False, ["Mapper speedwalks: the character is not active"])
-            self._sw_asked = True
-            self.api("plugins.core.mudcmds:command.queue")(SPEEDWALKS_TYPE)
             return CommandResult(True, ["Mapper speedwalks: reading the list"])
         found = filter_entries(self._speedwalk_entries(), str(args.get("filter") or ""))
         if not found:
