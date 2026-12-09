@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import sqlite3
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -9,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from bastproxy.libs.api import AddAPI
 from bastproxy.libs.logger import log_to
 from bastproxy.libs.outputlink import OutputLink, link_line
 from bastproxy.libs.persistentdict import PersistentDict
@@ -43,6 +45,7 @@ from ..libs import (
     AREAS_TIMEOUT,
     AREAS_TIMEOUT_EVENT,
     AREAS_TYPE,
+    AYLOR_RECALL_UID,
     CEXIT_COLUMNS,
     CEXIT_MAX_TIMEOUT,
     CEXIT_MIN_TIMEOUT,
@@ -102,8 +105,22 @@ from ..libs import (
     SETTING_AUTO_AREAS,
     SETTING_CEXIT_TIMEOUT,
     SKILL_PASS_DOOR,
+    SPEEDWALK_RECALL_TIMEOUT,
+    SPEEDWALK_TEXT_COLUMNS,
+    SPEEDWALKS_COMMAND,
+    SPEEDWALKS_COMMAND_REGEX,
+    SPEEDWALKS_ENTRIES,
+    SPEEDWALKS_FILE,
+    SPEEDWALKS_MAX_LINES,
+    SPEEDWALKS_START_REGEX,
+    SPEEDWALKS_TIMEOUT,
+    SPEEDWALKS_TIMEOUT_EVENT,
+    SPEEDWALKS_TYPE,
     STATE_VALUE_REMOVE,
     STATE_VALUE_SET,
+    STEP_DOOR,
+    STEP_MOVE,
+    STEP_OTHER,
     TERRAIN_COLORS,
     WEB_ROUTE_ADD,
     WEB_ROUTE_REMOVE,
@@ -113,6 +130,9 @@ from ..libs import (
     MushDbError,
     MushMap,
     PortalStep,
+    Speedwalk,
+    SpeedwalksReader,
+    Step,
     WebRequest,
     area_arg,
     area_from_gmcp,
@@ -126,13 +146,17 @@ from ..libs import (
     door_direction,
     door_flags,
     exit_directions,
+    expand_route,
+    filter_entries,
     first_positional,
     grid_cell,
     is_cexit,
     is_recall_command,
     keep_door_flags,
     keep_level_details,
+    lookup,
     manhattan,
+    match_rows,
     merge_area_row,
     mismatch_lines,
     movement_plan,
@@ -209,6 +233,26 @@ class _GridWalk:
     sent: str | None = None
 
 
+@dataclass
+class _SpeedwalkRun:
+    """A route being walked one command at a time from the Aylor recall room.
+
+    ``state`` is ``recall`` while the character goes to the recall room, then ``walking``. With
+    a ``handoff`` room, the walk ends on the first arrival in ``area`` and goes on to that room.
+    """
+
+    name: str
+    steps: list[Step]
+    handoff: str | None = None
+    area: str | None = None
+    state: str = "recall"
+    index: int = 0
+    sent: Step | None = None
+    origin: str | None = None
+    learn: bool = True
+    retried: bool = False
+
+
 class MapperPlugin(BasePlugin):
     """Give the core mapper the rooms, areas and walking rules of Aardwolf."""
 
@@ -256,6 +300,20 @@ class MapperPlugin(BasePlugin):
         self._areas_last_run: float | None = None
         # the room values last published, by full name
         self._published: dict[str, Any] = {}
+        # the routes the speedwalks reply listed, kept in the plugin data directory
+        self.speedwalks = PersistentDict(
+            self.plugin_id, self.plugin_info.data_directory / SPEEDWALKS_FILE, "c"
+        )
+        self._sw_reader = SpeedwalksReader()
+        # True from the first line of a speedwalks reply until it ends, times out or the link drops
+        self._sw_reading = False
+        # the speedwalks command is queued, and then the queue is sending it
+        self._sw_asked = False
+        self._sw_queued = False
+        # True once the plugin sent speedwalks by itself on this connection; a disconnect clears it
+        self._sw_auto_sent = False
+        self._speedwalk: _SpeedwalkRun | None = None
+        self._sw_token = 0
         self.attributes_to_save_on_reload = ["_areas_covered", "_areas_last_run"]
 
     @RegisterPluginHook("after_load")
@@ -292,6 +350,19 @@ class MapperPlugin(BasePlugin):
         )
         self.api("plugins.core.events:event.register")(
             AREAS_TIMEOUT_EVENT, self._eventcb_areas_timeout
+        )
+        self.api("plugins.core.mudcmds:type.add")(
+            SPEEDWALKS_TYPE,
+            SPEEDWALKS_COMMAND,
+            SPEEDWALKS_COMMAND_REGEX,
+            beforef=self._speedwalks_started,
+            timeout=SPEEDWALKS_TIMEOUT,
+            hide_output=True,
+            hide_start=SPEEDWALKS_START_REGEX,
+            hide_max=SPEEDWALKS_MAX_LINES + 2,
+        )
+        self.api("plugins.core.events:event.register")(
+            SPEEDWALKS_TIMEOUT_EVENT, self._eventcb_speedwalks_timeout
         )
         self.api("plugins.core.triggers:trigger.register")(ALL_LINES_ID, self._areas_line)
         self._add_trigger("noportal", NOPORTAL_REGEX, self._trigger_noportal)
@@ -409,6 +480,7 @@ class MapperPlugin(BasePlugin):
         self._check_area(info.get("zone"))
         self._auto_read_areas(info.get("zone"))
         self._grid_arrived(uid, info)
+        self._speedwalk_arrived(uid, info)
 
     def _store_room(self, uid: str, info: dict[str, Any]) -> dict[str, Any]:
         """Add the room to the mapper, keeping the flags it already has; return what was added."""
@@ -479,6 +551,8 @@ class MapperPlugin(BasePlugin):
         self._publish(None)
         self._requested_areas.clear()
         self._abort_areas()
+        self._sw_reading = self._sw_asked = self._sw_queued = self._sw_auto_sent = False
+        self._sw_reader.start()
         self._cancel_walk()
         self._forget_closed()
         self._exits_seen = False
@@ -528,6 +602,14 @@ class MapperPlugin(BasePlugin):
         if isinstance(info, dict):
             self._auto_read_areas(info.get("zone"))
 
+    @RegisterPluginHook("character_active", priority=60)
+    def _phook_character_active_speedwalks(self) -> None:
+        """The character is active: read the speedwalks when none are stored.
+
+        It runs after the areas hook, so the areas are queued first and the names match.
+        """
+        self._auto_read_speedwalks()
+
     def _areas_started(self) -> None:
         """The queue is sending areas keywords: start its timing and look at every line."""
         self._areas_reader.start()
@@ -544,13 +626,19 @@ class MapperPlugin(BasePlugin):
         self._areas_listening = flag
 
     def _areas_line(self) -> None:
-        """Feed a line to the reader; the end of the reply ends the read."""
-        if not self._areas_listening:
-            return
-        line = self._record().get("line")
+        """Feed a line to the readers; the end of a reply ends its read.
+
+        The area list is read only when it was asked for; the speedwalks reply is also read when
+        the user typed it. A running speedwalk reads the refusals it waits for.
+        """
+        record = self.api("plugins.core.events:event.current.record.get")() or {}
+        line = record.get("line")
         text = str(getattr(line, "noansi", line)) if line is not None else ""
-        if self._areas_reader.feed(text, bool(getattr(line, "is_prompt", False))):
+        is_prompt = bool(getattr(line, "is_prompt", False))
+        if self._areas_listening and self._areas_reader.feed(text, is_prompt):
             self._areas_end()
+        self._speedwalks_line(text, is_prompt)
+        self._speedwalk_line(text)
 
     def _areas_end(self) -> None:
         """The reply is complete: write the areas, say how it went and finish the command."""
@@ -697,6 +785,8 @@ class MapperPlugin(BasePlugin):
         pending, self._pending_walk = self._pending_walk, None
         target = record.get("target")
         if pending is not None and record.get("reason") == "no path" and target:
+            if self._speedwalk_fallback(str(target)):
+                return
             self._grid_begin(str(target), not pending[1])
 
     @RegisterToEvent(event_name=EVENT_WALK_DONE)
@@ -1026,6 +1116,7 @@ class MapperPlugin(BasePlugin):
         self._pending_walk = None
         self._assumed_token += 1
         self._grid_cancel()
+        self._speedwalk_cancel()
 
     def _mud(self, commands: list[str]) -> None:
         """Send commands to the MUD."""
@@ -1080,6 +1171,7 @@ class MapperPlugin(BasePlugin):
         self._pending_walk = None
         if command in GRID_CANCEL_COMMANDS:
             self._grid_cancel()
+            self._speedwalk_cancel()
         if command in GRID_WATCHED_COMMANDS:
             self._pending_walk = (str(command), noportals_arg(args))
         elif command == GRID_GOTO_COMMAND:
@@ -1095,7 +1187,9 @@ class MapperPlugin(BasePlugin):
 
     def _goto_hint(self, target: str | None) -> None:
         """Queue a check that tells the user to use walkto when goto has no path to give."""
-        if not target or target == self._current or self._current_cell() is None:
+        if not target or target == self._current:
+            return
+        if self._current_cell() is None and self._speedwalk_entry(target) is None:
             return
         self._grid_cancel()
         self.api("libs.asynch:task.add")(
@@ -1107,7 +1201,11 @@ class MapperPlugin(BasePlugin):
         await asyncio.sleep(0)
         if token != self._grid_token or self._current != start or start is None:
             return
-        if self._mapper_api("path.get")(start, target) is None:
+        if self._mapper_api("path.get")(start, target) is not None:
+            return
+        if self._speedwalk_fallback(target):
+            return
+        if self._current_cell() is not None:
             self._client(
                 [f"Mapper: no stored path to {target}; walkto {target} tries grid moves from here"]
             )
@@ -1288,6 +1386,371 @@ class MapperPlugin(BasePlugin):
             self._client([f"Mapper: the grid moves are done; walking to {grid.target}"])
         else:
             self._client([f"Mapper: could not start the walk to {grid.target}"])
+
+    # speedwalks
+
+    def _speedwalks_started(self) -> None:
+        """The queue is sending speedwalks: start its timing and read the reply."""
+        self._sw_reader.start()
+        self._sw_reading = True
+        self._sw_asked = False
+        self._sw_queued = True
+        self.api("plugins.core.mudcmds:command.start")(SPEEDWALKS_TYPE)
+
+    def _queue_speedwalks(self) -> bool:
+        """Queue speedwalks; return False while a read runs or the character is not active.
+
+        The queue hides the reply from the client, which a typed speedwalks does not get.
+        """
+        if self._sw_reading or self._sw_asked or not self.api("libs.api:character.is.active")():
+            return False
+        self._sw_asked = True
+        self.api("plugins.core.mudcmds:command.queue")(SPEEDWALKS_TYPE)
+        return True
+
+    def _auto_read_speedwalks(self) -> bool:
+        """Send speedwalks by itself when none are stored; at most once per connection.
+
+        Return True when it was queued. A failed read is not tried again by itself, so it cannot
+        loop; ``speedwalks -r`` always sends.
+        """
+        if self._sw_auto_sent or self._speedwalk_entries():
+            return False
+        if not self._queue_speedwalks():
+            return False
+        self._sw_auto_sent = True
+        return True
+
+    def _speedwalks_missing(self, target: str) -> bool:
+        """Return True when none are stored and the room is one a route could take the walk to."""
+        return not self._speedwalk_entries() and self._speedwalk_area(target) is not None
+
+    def _speedwalks_wanted(self) -> None:
+        """A route is needed and none are stored: read them and tell the client to retry."""
+        if self._auto_read_speedwalks():
+            self._client(["Mapper: no speedwalks stored yet, reading them now; try again after"])
+        elif self._sw_reading or self._sw_asked:
+            self._client(["Mapper: no speedwalks stored yet, they are being read; try again after"])
+        else:
+            self._client(["Mapper: no speedwalks stored; read them with speedwalks -r"])
+
+    def _speedwalks_line(self, text: str, is_prompt: bool) -> None:
+        """Feed a line to the speedwalks reader; the first line of a typed reply starts a read."""
+        if not self._sw_reading:
+            if is_prompt or not re.match(SPEEDWALKS_START_REGEX, text):
+                return
+            self._sw_reader.start()
+            self._sw_reading = True
+        if self._sw_reader.feed(text, is_prompt):
+            self._speedwalks_end()
+
+    def _speedwalks_end(self) -> None:
+        """The reply is complete: store the routes, say how it went and finish a queued command."""
+        self._sw_reading = False
+        queued, self._sw_queued = self._sw_queued, False
+        reader = self._sw_reader
+        if reader.ok:
+            areas = {
+                str(area["uid"]): str(area.get("name") or "")
+                for area in self._mapper_api("area.list")() or []
+            }
+            entries = match_rows(reader.rows, areas)
+            self.speedwalks[SPEEDWALKS_ENTRIES] = {e.key: e.to_dict() for e in entries}
+            self.speedwalks.sync()
+            routes = sum(1 for entry in entries if entry.route is not None)
+            self._client([f"Mapper speedwalks: {len(entries)} areas read, {routes} with a route"])
+        else:
+            self._client([f"Mapper speedwalks: the list could not be read ({reader.reason})"])
+        if queued:
+            self.api("plugins.core.mudcmds:command.finish")(SPEEDWALKS_TYPE)
+
+    def _eventcb_speedwalks_timeout(self) -> None:
+        """No end to the reply: the queue is freed by the timeout, so stop reading."""
+        if not self._sw_queued:
+            return
+        self._sw_reading = False
+        self._sw_queued = False
+        self._sw_reader.start()
+        self._client(["Mapper speedwalks: the list could not be read (timed out)"])
+
+    def _speedwalk_entries(self) -> dict[str, Speedwalk]:
+        """Return the stored entries by key.
+
+        The store turns a key made of digits into an int, so keys are made text again.
+        """
+        stored = self.speedwalks.get(SPEEDWALKS_ENTRIES)
+        if not isinstance(stored, dict):
+            return {}
+        return {
+            str(key): Speedwalk.from_dict(str(key), value)
+            for key, value in stored.items()
+            if isinstance(value, dict)
+        }
+
+    def _speedwalk_area(self, target: str) -> str | None:
+        """Return the area of a stored room a speedwalk could reach, or None.
+
+        The room must not be a continent room, and its area must differ from the current one.
+        """
+        room = self._known_room(target)
+        if room is None or continent_room(room) is not None or not room.get("area"):
+            return None
+        here = self._known_room(self._current)
+        if here is not None and here.get("area") == room.get("area"):
+            return None
+        return str(room["area"])
+
+    def _speedwalk_entry(self, target: str) -> Speedwalk | None:
+        """Return the entry for the area of a stored room the speedwalk can reach.
+
+        The area must have a route.
+        """
+        area = self._speedwalk_area(target)
+        if area is None:
+            return None
+        entry = lookup(self._speedwalk_entries(), area)
+        return entry if entry is not None and entry.route else None
+
+    def _speedwalk_fallback(self, target: str) -> bool:
+        """Walk the stored route of the area of a room the map has no path to.
+
+        Return True when the walk started. The character goes to the Aylor recall room, walks
+        the route and, on the first arrival in the area, goes on to the room with a goto.
+        """
+        if self._speedwalks_missing(target):
+            self._speedwalks_wanted()
+            return False
+        entry = self._speedwalk_entry(target)
+        room = self._known_room(target)
+        if entry is None or room is None or self._speedwalk is not None:
+            return False
+        self._client([f"Mapper: no stored path to {target}; trying the speedwalk of {entry.name}"])
+        return self._speedwalk_start(entry, target, str(room["area"]))
+
+    def _speedwalk_start(
+        self, entry: Speedwalk, handoff: str | None = None, area: str | None = None
+    ) -> bool:
+        """Start a route: go to the Aylor recall room if not there, then walk it. False if not."""
+        steps = expand_route(entry.route) if entry.route else None
+        if steps is None or self._speedwalk is not None:
+            return False
+        run = _SpeedwalkRun(entry.name, steps, handoff, area)
+        if self._current == AYLOR_RECALL_UID:
+            run.state = "walking"
+            self._speedwalk = run
+            self._client([f"Mapper: walking the speedwalk of {entry.name}"])
+            self._speedwalk_next()
+            return True
+        if not self._mapper_api("goto.start")(AYLOR_RECALL_UID):
+            self._client([f"Mapper: no path to the Aylor recall room, {entry.name} not walked"])
+            return False
+        self._speedwalk = run
+        self._sw_token += 1
+        self.api("libs.asynch:task.add")(
+            self._speedwalk_recall_timeout(self._sw_token), f"{self.plugin_id}:speedwalk"
+        )
+        self._client([f"Mapper: going to the Aylor recall room for the speedwalk of {entry.name}"])
+        return True
+
+    async def _speedwalk_recall_timeout(self, token: int) -> None:
+        """Stop a speedwalk whose leg to the Aylor recall room stalled."""
+        await asyncio.sleep(SPEEDWALK_RECALL_TIMEOUT)
+        run = self._speedwalk
+        if token == self._sw_token and run is not None and run.state == "recall":
+            self._speedwalk_stop("the Aylor recall room was not reached in time")
+
+    def _speedwalk_timeout_seconds(self) -> float:
+        """Return the seconds a step waits for its new room."""
+        return float(str(self._setting(SETTING_CEXIT_TIMEOUT)))
+
+    def _speedwalk_next(self) -> None:
+        """Send the next step, with the door commands before it, or finish the route."""
+        run = self._speedwalk
+        if run is None or run.state != "walking":
+            return
+        commands: list[str] = []
+        while run.index < len(run.steps) and run.steps[run.index].kind == STEP_DOOR:
+            commands.append(run.steps[run.index].command)
+            run.index += 1
+        if run.index >= len(run.steps):
+            if commands:
+                self._mud(commands)
+            self._speedwalk_end(f"Mapper: the speedwalk of {run.name} is done")
+            return
+        step = run.steps[run.index]
+        run.index += 1
+        run.sent, run.origin, run.retried = step, self._current, False
+        commands.append(step.command)
+        self._speedwalk_send(commands)
+
+    def _speedwalk_send(self, commands: list[str]) -> None:
+        """Send commands for the step in flight and start its timeout."""
+        self._sw_token += 1
+        self._mud(commands)
+        self.api("libs.asynch:task.add")(
+            self._speedwalk_timeout(self._sw_token), f"{self.plugin_id}:speedwalk"
+        )
+
+    async def _speedwalk_timeout(self, token: int) -> None:
+        """Handle a step the MUD did not answer in time.
+
+        A move stops the walk. Any other step learns nothing, and no later arrival is credited to
+        a command, so the walk goes on with learning off.
+        """
+        await asyncio.sleep(self._speedwalk_timeout_seconds())
+        run = self._speedwalk
+        if token != self._sw_token or run is None or run.sent is None:
+            return
+        step, run.sent = run.sent, None
+        if step.kind == STEP_MOVE:
+            self._speedwalk_stop(f"no new room after {step.command}")
+            return
+        run.learn = False
+        self._client([f"Mapper: no new room after {step.command}; it is not stored as an exit"])
+        self._speedwalk_next()
+
+    def _speedwalk_line(self, text: str) -> None:
+        """Read the lines that refuse the move being waited for."""
+        run = self._speedwalk
+        if run is None or run.sent is None or run.sent.kind != STEP_MOVE:
+            return
+        if re.match(GRID_REFUSAL_REGEX, text):
+            self._speedwalk_stop(f"the MUD refused {run.sent.command}")
+        elif re.match(DOOR_CLOSED_REGEX, text):
+            self._speedwalk_closed(run, run.sent)
+        elif any(
+            re.match(regex, text)
+            for regex in (DOOR_WARDS_REGEX, DOOR_LOCKED_KEY_REGEX, DOOR_LOCKED_OTHER_REGEX)
+        ):
+            self._speedwalk_stop(f"the door of {run.sent.command} will not open")
+
+    def _speedwalk_closed(self, run: _SpeedwalkRun, step: Step) -> None:
+        """A door is closed on a move: remember it, open it and send the move again, once."""
+        if run.retried or run.origin is None:
+            self._speedwalk_stop(f"the door of {step.command} stayed closed")
+            return
+        run.retried = True
+        self._learn_doors(run.origin, [step.command])
+        self._speedwalk_send([open_command(step.command), step.command])
+
+    def _speedwalk_arrived(self, uid: str, info: dict[str, Any]) -> None:
+        """Read a new room: reach the recall room, learn a step, hand over or send the next."""
+        run = self._speedwalk
+        if run is None:
+            return
+        if run.state == "recall":
+            if uid == AYLOR_RECALL_UID:
+                run.state = "walking"
+                self._sw_token += 1
+                self._client([f"Mapper: walking the speedwalk of {run.name}"])
+                self._speedwalk_next()
+            return
+        step, origin, run.sent = run.sent, run.origin, None
+        if step is None:
+            return
+        self._sw_token += 1
+        if step.kind == STEP_OTHER and run.learn and origin is not None:
+            self._speedwalk_learn(origin, step.command, uid)
+        if run.handoff is not None and info.get("zone") == run.area:
+            self._speedwalk_handoff(run)
+            return
+        self._speedwalk_next()
+
+    def _speedwalk_learn(self, origin: str, command: str, uid: str) -> None:
+        """Store a command that led from one room to another as a custom exit."""
+        known = self._mapper_api("exit.list")(origin) or []
+        if any(e.get("dir") == command and str(e.get("touid")) == uid for e in known):
+            return
+        self._mapper_api("exit.add")(origin, command, uid, 1, None)
+        self._client([f"Mapper: custom exit {origin} ({command}) -> {uid}"])
+
+    def _speedwalk_handoff(self, run: _SpeedwalkRun) -> None:
+        """The area is reached: drop the rest of the route and go to the room."""
+        target = str(run.handoff)
+        self._speedwalk_end("")
+        if self._current == target:
+            return
+        if self._mapper_api("goto.start")(target):
+            self._client([f"Mapper: in the area of {run.name}; going to {target}"])
+        else:
+            self._client([f"Mapper: in the area of {run.name}; no path to {target}"])
+
+    def _speedwalk_end(self, message: str) -> None:
+        """Drop the speedwalk and say why, unless there is nothing to say."""
+        self._speedwalk = None
+        self._sw_token += 1
+        if message:
+            self._client([message])
+
+    def _speedwalk_stop(self, reason: str) -> None:
+        """Stop the speedwalk and tell the client why."""
+        run = self._speedwalk
+        name = run.name if run is not None else "the route"
+        self._speedwalk_end(f"Mapper: the speedwalk of {name} stopped: {reason}")
+
+    def _speedwalk_cancel(self) -> None:
+        """Drop a speedwalk without a word."""
+        self._speedwalk = None
+        self._sw_token += 1
+
+    @AddAPI("speedwalk.get", description="get the stored route or note of an area, or None")
+    def _api_speedwalk_get(self, area: str) -> dict[str, Any] | None:
+        """Return the speedwalk of an area as a dict with key, name, keyword, route and note.
+
+        @Yarea@w = the area keyword, or its name
+        """
+        entry = lookup(self._speedwalk_entries(), str(area))
+        return {"key": entry.key, **entry.to_dict()} if entry is not None else None
+
+    @AddAPI("speedwalk.run", description="go to the Aylor recall room and walk an area's route")
+    def _api_speedwalk_run(self, area: str) -> bool:
+        """Walk the stored route of an area from the Aylor recall room, learning its steps.
+
+        The character first goes to the Aylor recall room unless it is there. Nothing is sent
+        unless this is called.
+
+        @Yarea@w = the area keyword, or its name
+
+        This function returns True when the walk started, and False when the area has no route
+        that can be walked or a speedwalk is already running.
+        """
+        if not self._speedwalk_entries():
+            self._speedwalks_wanted()
+            return False
+        entry = lookup(self._speedwalk_entries(), str(area))
+        if entry is None or not entry.route:
+            return False
+        return self._speedwalk_start(entry)
+
+    @AddAPI("speedwalk.goto", description="walk the area route to a room the map has no path to")
+    def _api_speedwalk_goto(self, uid: str) -> bool:
+        """Walk the route of a room's area, then go to the room.
+
+        @Yuid@w = a stored room that is not on a continent
+
+        This function returns True when the walk started.
+        """
+        return self._speedwalk_fallback(str(uid))
+
+    @AddCommand()
+    @AddParser(description="list the area routes from Aylor recall, or read them again")
+    @AddArgument("filter", help="part of an area id or name", nargs="?", default="")
+    @AddArgument("-r", "--refresh", help="send speedwalks and store the reply", action="store_true")
+    def _command_speedwalks(self) -> CommandResult:
+        """List the stored routes of the areas; with -r read them from the MUD first."""
+        args = self._args()
+        if args.get("refresh"):
+            if self._sw_reading or self._sw_asked:
+                return CommandResult(False, ["Mapper speedwalks: the list is already being read"])
+            if not self._queue_speedwalks():
+                return CommandResult(False, ["Mapper speedwalks: the character is not active"])
+            return CommandResult(True, ["Mapper speedwalks: reading the list"])
+        found = filter_entries(self._speedwalk_entries(), str(args.get("filter") or ""))
+        if not found:
+            return CommandResult(True, ["No speedwalks found"])
+        rows = [(e.key, self._escape(e.name), self._escape(e.text())) for e in found]
+        title = f"Mapper speedwalks: {len(rows)}"
+        return CommandResult(True, self._text_table(title, SPEEDWALK_TEXT_COLUMNS, rows))
 
     # portal items
 
