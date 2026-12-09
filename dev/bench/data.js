@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796831276459,
+  "lastUpdate": 1796836466741,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5889,6 +5889,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 6.86652037545728e-7",
             "extra": "mean: 4.633324099527521 usec\nrounds: 113857"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1103f72220d5942a19e6097d9cef4e0aef257b02",
+          "message": "feat: learn area routes from Aardwolf's speedwalks, including steps that are not directions (merges PR #327, addresses #326)\n\n* feat: learn area routes from Aardwolf's speedwalks, including steps that are not directions\n\nCapture the speedwalks reply (typed, or sent by the new speedwalks -r\ncommand) into a persisted per-area store of routes and notes. Add the\nspeedwalk.get, speedwalk.run and speedwalk.goto APIs. speedwalk.run goes to\nAylor recall, then walks the route one command at a time, recording each\nnon-direction step that leads to a new room as a custom exit. A goto,\nwalkto or next with no path falls back to the area's route.\n\nAddresses #326\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: read the speedwalks by itself when none are stored\n\nQueue a hidden speedwalks read once per connection when the character\nfirst becomes active and no routes are stored. speedwalk.run, speedwalk.goto\nand the no-path fallback start the same read and tell the client to retry\nwhen the store is empty. A typed speedwalks or -r still shows the reply.\n\nAddresses #326\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-09T17:12:36Z",
+          "tree_id": "009326d3b3185ae98728db960467341eb1fcb7b3",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/1103f72220d5942a19e6097d9cef4e0aef257b02"
+        },
+        "date": 1796836465904,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2997224.4733863184,
+            "unit": "iter/sec",
+            "range": "stddev: 4.9652130241801935e-8",
+            "extra": "mean: 333.6420107601023 nsec\nrounds: 192753"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 159969.8929132266,
+            "unit": "iter/sec",
+            "range": "stddev: 9.106300425658106e-7",
+            "extra": "mean: 6.251176279416752 usec\nrounds: 169549"
           }
         ]
       }
