@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796840008268,
+  "lastUpdate": 1796841528843,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5965,6 +5965,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 8.140498243516146e-7",
             "extra": "mean: 3.93406610271889 usec\nrounds: 148655"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7087dbb17458e17dddac35900a2a041998d3b914",
+          "message": "docs: state the measured GA/EOR result in the custom exit learning limitation (merges PR #331, addresses #330)\n\nThe limitation said the proxy had no prompt information and that GA/EOR\nwith noprompt was unverified. The core does flag lines followed by GA or\nEOR (is_prompt); with noprompt on, no Aardwolf reply line was flagged\n(measured in #328), so learning keeps the time window.\n\nAddresses #330\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-09T18:38:07Z",
+          "tree_id": "e62c587805dd9b035c4d529143ee1110842f3674",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/7087dbb17458e17dddac35900a2a041998d3b914"
+        },
+        "date": 1796841528302,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4895793.7251511,
+            "unit": "iter/sec",
+            "range": "stddev: 2.163433185142691e-8",
+            "extra": "mean: 204.25697162499156 nsec\nrounds: 50925"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 258387.30615969852,
+            "unit": "iter/sec",
+            "range": "stddev: 5.699744483987872e-7",
+            "extra": "mean: 3.87015916092233 usec\nrounds: 138294"
           }
         ]
       }
