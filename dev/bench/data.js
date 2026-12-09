@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796767300519,
+  "lastUpdate": 1796822536618,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5737,6 +5737,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.12163781783466e-7",
             "extra": "mean: 3.538187894186672 usec\nrounds: 150151"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f22fcee33d4188367e38ec495a08fd8b5572ea6e",
+          "message": "feat: report carried portal items and where a used portal led, as eq events (merges PR #320, addresses #318)\n\nAdd the portal.list.carried API, which returns the carried portal items\n(vault and keyring excluded), and the portals_carried_changed event, raised\nwith the full list only when the carried set really changes. Add the\nportal_used event, raised on the room change after any portal.use with the\nserial, name, from-room and to-room uids; nothing is raised on a timeout or\na refusal.\n\nAddresses #318\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-09T13:21:34Z",
+          "tree_id": "820391054a4afd6670021c6e135519b7fdedfe3e",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/f22fcee33d4188367e38ec495a08fd8b5572ea6e"
+        },
+        "date": 1796822535752,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5529072.628555693,
+            "unit": "iter/sec",
+            "range": "stddev: 4.88697659969249e-8",
+            "extra": "mean: 180.8621566725957 nsec\nrounds: 57751"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 257914.1534074964,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000011732965005196616",
+            "extra": "mean: 3.8772591065215054 usec\nrounds: 140037"
           }
         ]
       }
