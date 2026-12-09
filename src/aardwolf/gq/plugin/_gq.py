@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from bastproxy.libs.api import AddAPI
 from bastproxy.libs.logger import get_logger, log_to
 from bastproxy.libs.persistentdict import PersistentDict
 from bastproxy.libs.webview import ViewBuilder
@@ -255,6 +256,16 @@ class GqPlugin(BasePlugin):
     def _mobsleft_payload(self) -> dict[str, Any]:
         """Return the payload of the mobsleft event."""
         return {"mobsleft": copy.deepcopy(self._mobsleft())}
+
+    @AddAPI("mobs.left.get", description="return a copy of the mobs left of the joined gquest")
+    def _api_mobs_left_get(self) -> list[dict[str, Any]]:
+        """Return a copy of the mobs left; each has name, nocolorname, location and num.
+
+        Empty when no gquest is joined, so a stale saved list is never offered.
+        """
+        if self._joined() == _NOT_JOINED:
+            return []
+        return copy.deepcopy(self._mobsleft())
 
     # the gq check command
 

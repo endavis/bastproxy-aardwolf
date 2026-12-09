@@ -46,6 +46,18 @@ def class_names(classes: object) -> list[dict[str, Any]]:
     return result
 
 
+_MOBKILL_ROOMS_EXACT = (
+    "SELECT name, CAST(room_id AS INTEGER) AS room_id, COUNT(*) AS kills FROM mobkills "
+    "WHERE name = ? COLLATE NOCASE AND CAST(room_id AS INTEGER) > 0 "
+    "GROUP BY name, CAST(room_id AS INTEGER) ORDER BY kills DESC, name, room_id"
+)
+_MOBKILL_ROOMS_LIKE = (
+    "SELECT name, CAST(room_id AS INTEGER) AS room_id, COUNT(*) AS kills FROM mobkills "
+    "WHERE name LIKE ? ESCAPE '\\' AND CAST(room_id AS INTEGER) > 0 "
+    "GROUP BY name, CAST(room_id AS INTEGER) ORDER BY kills DESC, name, room_id"
+)
+
+
 class StatStore:
     """Read and write the statdb tables through a ``Sqldb``."""
 
@@ -269,6 +281,26 @@ class StatStore:
             "SELECT * FROM mobkills WHERE name LIKE ? ESCAPE '\\' ORDER BY mk_id DESC LIMIT ?",
             (f"%{escaped}%", count),
         )
+
+    def mobkill_rooms(self, name: str, exact: bool = False) -> list[dict[str, Any]]:
+        """Return the rooms a mob was killed in, as ``name``, ``room_id`` and ``kills`` rows.
+
+        The name matches as in ``recent_mobkills``: a literal part of the mob name, or with
+        ``exact`` the whole name, ignoring ASCII case. An empty or blank name gives no rows.
+        Only real rooms count: a kill with room id 0, -1, -2, no room id or a non-numeric one
+        is left out. Rows come most kills first, then by name and room.
+        """
+        if not name.strip():
+            return []
+        if exact:
+            rows = self.db.select(_MOBKILL_ROOMS_EXACT, (name,))
+        else:
+            escaped = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            rows = self.db.select(_MOBKILL_ROOMS_LIKE, (f"%{escaped}%",))
+        return [
+            {"name": str(row["name"]), "room_id": int(row["room_id"]), "kills": int(row["kills"])}
+            for row in rows
+        ]
 
     def record_death(self) -> None:
         """Count a death."""

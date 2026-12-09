@@ -379,3 +379,88 @@ def test_recent_mobkills_exact(store: "StatStore") -> None:
     assert names("a cat' OR '1'='1") == []
     assert [row["name"] for row in store.recent_mobkills(1, "a cat", True)] == ["a cat"]
     assert len(store.recent_mobkills(10, "", True)) == 7
+
+
+def _kill(store: "StatStore", name: str, room: object = None) -> None:
+    """Save one kill of a made-up mob; a None room leaves the column at its default."""
+    info: dict[str, Any] = {"name": name}
+    if room is not None:
+        info["room_id"] = room
+    store.save_mobkill(info)
+
+
+def test_mobkill_rooms_groups_counts_and_orders(store: "StatStore") -> None:
+    """Rooms group by mob and room, most kills first, then name and room."""
+    store.save_whois(WHOIS)
+    for name, room in (
+        ("a rat", 100),
+        ("a rat", 200),
+        ("a rat", 200),
+        ("a bat", 300),
+        ("a bat", 50),
+        ("a rat", 100),
+        ("a rat", 100),
+    ):
+        _kill(store, name, room)
+    assert store.mobkill_rooms("a") == [
+        {"name": "a rat", "room_id": 100, "kills": 3},
+        {"name": "a rat", "room_id": 200, "kills": 2},
+        {"name": "a bat", "room_id": 50, "kills": 1},
+        {"name": "a bat", "room_id": 300, "kills": 1},
+    ]
+    rows = store.mobkill_rooms("rat")
+    assert all(type(r["room_id"]) is int and type(r["kills"]) is int for r in rows)
+
+
+def test_mobkill_rooms_substring_and_exact_ignore_case(store: "StatStore") -> None:
+    """A substring matches part of a name, exact the whole name, both in any ASCII case."""
+    store.save_whois(WHOIS)
+    for name in ("A Rat", "a ratxx", "a bat"):
+        _kill(store, name, 10)
+    assert [r["name"] for r in store.mobkill_rooms("RAT")] == ["A Rat", "a ratxx"]
+    assert [r["name"] for r in store.mobkill_rooms("a rat", exact=True)] == ["A Rat"]
+    assert store.mobkill_rooms("rat", exact=True) == []
+
+
+def test_mobkill_rooms_leaves_out_unknown_rooms(store: "StatStore") -> None:
+    """Room ids 0, -1, -2 and the column default are not real rooms."""
+    store.save_whois(WHOIS)
+    for room in (0, -1, -2, None):
+        _kill(store, "a rat", room)
+    assert store.mobkill_rooms("rat") == []
+    _kill(store, "a rat", 7)
+    assert store.mobkill_rooms("rat") == [{"name": "a rat", "room_id": 7, "kills": 1}]
+
+
+def test_mobkill_rooms_leaves_out_non_numeric_rooms(store: "StatStore", db: "Sqldb") -> None:
+    """A text or NULL room id is dropped."""
+    store.save_whois(WHOIS)
+    _kill(store, "a rat", 5)
+    db.modify("INSERT INTO mobkills (name, room_id) VALUES ('a rat', 'abc')")
+    db.modify("INSERT INTO mobkills (name, room_id) VALUES ('a rat', NULL)")
+    assert store.mobkill_rooms("rat") == [{"name": "a rat", "room_id": 5, "kills": 1}]
+
+
+def test_mobkill_rooms_matches_text_literally(store: "StatStore", db: "Sqldb") -> None:
+    """%, _ and a backslash match themselves, and an injection-like name matches nothing."""
+    store.save_whois(WHOIS)
+    for name in ("100% rat_x", "a ratxx", "it's \\ rat"):
+        _kill(store, name, 9)
+
+    def names(text: str) -> list[object]:
+        return [row["name"] for row in store.mobkill_rooms(text)]
+
+    assert names("%") == ["100% rat_x"]
+    assert names("t_x") == ["100% rat_x"]
+    assert names("\\") == ["it's \\ rat"]
+    assert names("x'; DROP TABLE mobkills; --") == []
+    assert len(db.select("SELECT * FROM mobkills")) == 3
+
+
+@pytest.mark.parametrize("name", ["", " ", "\t "])
+def test_mobkill_rooms_empty_name_gives_nothing(store: "StatStore", name: str) -> None:
+    """An empty or blank name returns no rows, not every mob."""
+    store.save_whois(WHOIS)
+    _kill(store, "a rat", 9)
+    assert store.mobkill_rooms(name) == []
+    assert store.mobkill_rooms(name, exact=True) == []

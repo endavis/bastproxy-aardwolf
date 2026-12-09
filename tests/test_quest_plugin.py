@@ -1049,3 +1049,53 @@ def test_a_saved_completed_quest_is_published_on_load(
         f"{NS}target_room": "10",
         f"{NS}in_target_room": True,
     }
+
+
+def test_api_target_get_is_empty_without_a_quest(env: Env) -> None:
+    """With no quest the API returns an empty dict."""
+    assert env.plugin._api_target_get() == {}
+
+
+def test_api_target_get_resolves_the_room_with_the_mapper(env: Env) -> None:
+    """After a start with the mapper, the dict holds the names and the room uid."""
+    mapped(env)
+    env.send(START)
+    assert env.plugin._api_target_get() == {
+        "state": "active",
+        "mob": "a rat",
+        "area": "Sewers",
+        "room": "Dark Hall",
+        "room_uid": "10",
+    }
+
+
+def test_api_target_get_has_no_room_uid_without_the_mapper(env: Env) -> None:
+    """Without the mapper the names are there and room_uid is None."""
+    env.send({**START, "targ": "@Ra rat@w", "room": "@RDark Hall@w"})
+    target = env.plugin._api_target_get()
+    assert target["room_uid"] is None
+    assert (target["mob"], target["room"]) == ("a rat", "Dark Hall")
+
+
+def test_api_target_get_follows_killed_completed_and_failed(env: Env) -> None:
+    """The state follows the quest; a failed quest gives an empty dict."""
+    mapped(env)
+    env.send(START)
+    env.send({"action": "killed"})
+    assert env.plugin._api_target_get()["state"] == "killed"
+    env.send(COMP)
+    done = env.plugin._api_target_get()
+    assert (done["state"], done["room_uid"]) == ("completed", "10")
+    env.send(START)
+    env.send({"action": "fail"})
+    assert env.plugin._api_target_get() == {}
+
+
+def test_api_target_get_is_a_copy(env: Env) -> None:
+    """Changing the result does not change the next one."""
+    mapped(env)
+    env.send(START)
+    first = env.plugin._api_target_get()
+    first["mob"] = "changed"
+    first.clear()
+    assert env.plugin._api_target_get()["mob"] == "a rat"

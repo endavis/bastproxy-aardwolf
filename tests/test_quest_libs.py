@@ -677,3 +677,69 @@ def test_quest_values() -> None:
     assert quest_values(done, "10", True)["in_target_room"] is True
     none = quest_current({}, 10.0)
     assert quest_values(none, "10", True) == {"state": "none", "in_target_room": False}
+
+
+def _strip_codes(text: str) -> str:
+    """A stand-in for colorcode.strip that drops ``@x`` colour codes."""
+    import re
+
+    return re.sub(r"@[a-zA-Z]", "", text)
+
+
+def test_quest_target_is_empty_without_an_active_or_finished_quest() -> None:
+    """No quest, a failed quest and a timed out quest give an empty dict."""
+    from aardwolf.quest.libs import quest_target
+
+    start = {"mobname": "a rat", "mobarea": "Sewers", "mobroom": "Hall", "killedtime": -1}
+    assert quest_target(quest_current({}, 10.0), "10", _strip_codes) == {}
+    failed = {**start, "finishtime": 5.0, "failed": 1}
+    assert quest_target(quest_current(failed, 10.0), "10", _strip_codes) == {}
+    timed_out = {**start, "finishtime": -1, "failed": 1, "starttime": 1.0, "stimer": 1}
+    assert quest_target(quest_current(timed_out, 500.0), "10", _strip_codes) == {}
+
+
+def test_quest_target_for_active_killed_and_completed() -> None:
+    """An active, killed or completed quest gives the full dict with the state."""
+    from aardwolf.quest.libs import quest_target
+
+    start = {
+        "mobname": "a rat",
+        "mobarea": "Sewers",
+        "mobroom": "Dark Hall",
+        "finishtime": -1,
+        "killedtime": -1,
+        "failed": 0,
+    }
+    expected = {"mob": "a rat", "area": "Sewers", "room": "Dark Hall", "room_uid": "10"}
+    active = quest_target(quest_current(start, 10.0), "10", _strip_codes)
+    assert active == {"state": "active", **expected}
+    killed = quest_target(quest_current({**start, "killedtime": 4.0}, 10.0), "10", _strip_codes)
+    assert killed == {"state": "killed", **expected}
+    done = quest_target(quest_current({**start, "finishtime": 5.0}, 10.0), "10", _strip_codes)
+    assert done == {"state": "completed", **expected}
+
+
+def test_quest_target_strips_colours_and_uses_none_for_missing_values() -> None:
+    """Colour codes come off the names; a missing area, room or uid is None."""
+    from aardwolf.quest.libs import quest_target
+
+    start = {
+        "mobname": "@Ra rat@w",
+        "mobarea": "@GSewers",
+        "mobroom": "",
+        "finishtime": -1,
+        "killedtime": -1,
+        "failed": 0,
+    }
+    current = quest_current(start, 10.0)
+    before = copy.deepcopy(current)
+    assert quest_target(current, None, _strip_codes) == {
+        "state": "active",
+        "mob": "a rat",
+        "area": "Sewers",
+        "room": None,
+        "room_uid": None,
+    }
+    assert current == before
+    bare = quest_target(quest_current({"mobname": "a rat", "failed": 0}, 10.0), None, _strip_codes)
+    assert (bare["area"], bare["room"], bare["room_uid"]) == (None, None, None)

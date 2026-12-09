@@ -89,6 +89,17 @@ refreshed by a new `gq check`.
 Each payload is a deep copy; changing it does not change the state. statdb stores the columns of its
 `gquests` table and the mobs, and ignores the keys it has no column for.
 
+## APIs
+
+| API | Returns |
+| :--- | :--- |
+| `plugins.aardwolf.gq:mobs.left.get` | a copy of the mobs left of the joined gquest |
+
+`mobs.left.get` returns a list of `{"name", "nocolorname", "location", "num"}` dicts, one for each
+mob still to kill, as the `gq_mobsleft` event carries. It returns `[]` when no gquest is joined,
+so the mobs of a gquest that ended are never offered. The result is a deep copy; changing it does
+not change the state.
+
 ## Web data providers
 
 The plugin registers one data provider with the core web plugin (`plugins.core.web:web.provider.add`), so

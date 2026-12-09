@@ -5,6 +5,7 @@ import logging
 import time
 from typing import Any
 
+from bastproxy.libs.api import AddAPI
 from bastproxy.libs.logger import log_to
 from bastproxy.libs.persistentdict import PersistentDict
 from bastproxy.libs.webview import ViewBuilder
@@ -40,6 +41,7 @@ from ..libs import (
     quest_between,
     quest_current,
     quest_state_name,
+    quest_target,
     quest_values,
     same_name,
     single_match,
@@ -174,6 +176,15 @@ class QuestPlugin(BasePlugin):
         """The character arrived in a room: look for the target while it is unresolved."""
         current = quest_current(self.quest, self._now())
         self._update_values(resolve=bool(current["active"]) and self._target is None)
+
+    @AddAPI("target.get", description="return the quest target: state, mob, area, room, room_uid")
+    def _api_target_get(self) -> dict[str, Any]:
+        """Return the quest target, or an empty dict when there is no active or finished quest.
+
+        ``room_uid`` is the uid of the target room, or None when it is not known.
+        """
+        current = quest_current(self.quest, self._now())
+        return quest_target(current, self._target, self.api("plugins.core.colors:colorcode.strip"))
 
     def _mapper_ready(self) -> bool:
         """Whether every core mapper API the quest plugin reads exists."""
