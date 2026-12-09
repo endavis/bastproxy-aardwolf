@@ -51,6 +51,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The quest Plugin](plugins/quest.md) - Turn the GMCP quest messages of Aardwolf into quest events and keep the current quest
 - [The repop Plugin](plugins/repop.md) - Send a message to a channel when an Aardwolf area repops
 - [The scanh Plugin](plugins/scanh.md) - Highlight the campaign, global quest and quest mobs in the Aardwolf scan output
+- [The setupchar Plugin](plugins/setupchar.md) - Track a skill with dtrack and create a private group when an Aardwolf character is first active
 - [The skills Plugin](plugins/skills.md) - Keep the skills, spells and recoveries of an Aardwolf character up to date from slist and raise their changes as events
 - [The statdb Plugin](plugins/statdb.md) - Record Aardwolf character stats, quests, campaigns, global quests, levels and mob kills in a database, and report on them
 - [The statmn Plugin](plugins/statmn.md) - Show a report of recent Aardwolf stats and a message when a quest, campaign, global quest or level ends
@@ -154,6 +155,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The quest Plugin](plugins/quest.md) - Turn the GMCP quest messages of Aardwolf into quest events and keep the current quest
 - [The repop Plugin](plugins/repop.md) - Send a message to a channel when an Aardwolf area repops
 - [The scanh Plugin](plugins/scanh.md) - Highlight the campaign, global quest and quest mobs in the Aardwolf scan output
+- [The setupchar Plugin](plugins/setupchar.md) - Track a skill with dtrack and create a private group when an Aardwolf character is first active
 - [The skills Plugin](plugins/skills.md) - Keep the skills, spells and recoveries of an Aardwolf character up to date from slist and raise their changes as events
 - [The statdb Plugin](plugins/statdb.md) - Record Aardwolf character stats, quests, campaigns, global quests, levels and mob kills in a database, and report on them
 - [The statmn Plugin](plugins/statmn.md) - Show a report of recent Aardwolf stats and a message when a quest, campaign, global quest or level ends
@@ -283,6 +285,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The quest Plugin](plugins/quest.md) - Turn the GMCP quest messages of Aardwolf into quest events and keep the current quest
 - [The repop Plugin](plugins/repop.md) - Send a message to a channel when an Aardwolf area repops
 - [The scanh Plugin](plugins/scanh.md) - Highlight the campaign, global quest and quest mobs in the Aardwolf scan output
+- [The setupchar Plugin](plugins/setupchar.md) - Track a skill with dtrack and create a private group when an Aardwolf character is first active
 - [The skills Plugin](plugins/skills.md) - Keep the skills, spells and recoveries of an Aardwolf character up to date from slist and raise their changes as events
 - [The statdb Plugin](plugins/statdb.md) - Record Aardwolf character stats, quests, campaigns, global quests, levels and mob kills in a database, and report on them
 - [The statmn Plugin](plugins/statmn.md) - Show a report of recent Aardwolf stats and a message when a quest, campaign, global quest or level ends
