@@ -392,8 +392,9 @@ with `noprompt` on or off.
 
 ### Limitations
 
-- Custom exit learning uses a timer only. The proxy has no prompt or end-of-output event, and
-  it is unverified whether Aardwolf sends GA or EOR with `noprompt`. Any send in the window
+- Custom exit learning uses a timer only. The core flags a MUD line as a prompt (`is_prompt`)
+  when an IAC GA or IAC EOR follows it, but with `noprompt` on Aardwolf's replies reach plugins
+  with no line flagged (measured in #328), so there is no end-of-output marker to use. Any send in the window
   cancels learning. A MUD-side alias is learned under the alias name, an abbreviation is stored as
   typed, and lines from client aliases, `loop` and `actions` count as your input.
 - The assumed exits depend on the width derived from the stored rooms, so an area with rooms on
