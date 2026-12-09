@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796822536618,
+  "lastUpdate": 1796824658645,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -5775,6 +5775,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000011732965005196616",
             "extra": "mean: 3.8772591065215054 usec\nrounds: 140037"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "52d908fd3bea57f64a55d9d7b9ae6741bf8b60ab",
+          "message": "feat: learn portal destinations by item name and keep portal exits in step with carried portals (merges PR #321, addresses #319)\n\nThe mapper records where each portal item leads, keyed by the item name,\nfrom eq's portal-used event, and keeps one eqportal:<serial> exit per\ncarried portal whose name is known. Exits sync on eq's\ncarried-portals-changed event and once at load, so a re-bought portal\nwith a new serial works at once and a lost one loses its exit. The\nrequirement check allows a portal exit only while eq carries the item;\nthe vault and keyring do not count. Existing eqportal exits migrate to\nname records once, when eq knows the item.\n\nBREAKING CHANGE: the mapper portal command no longer takes an item\nserial. Use #bp.aardwolf.eq.portal to use a portal item, which teaches\nthe map where it leads.\n\nAddresses #319\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-09T13:56:48Z",
+          "tree_id": "f63acd9f3258a657e206ea35f17c09ab51ba8ccb",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/52d908fd3bea57f64a55d9d7b9ae6741bf8b60ab"
+        },
+        "date": 1796824657785,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5119961.968185617,
+            "unit": "iter/sec",
+            "range": "stddev: 1.4216768872515678e-8",
+            "extra": "mean: 195.3139508093601 nsec\nrounds: 53303"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 261830.91712939093,
+            "unit": "iter/sec",
+            "range": "stddev: 4.914611057839717e-7",
+            "extra": "mean: 3.8192586687760124 usec\nrounds: 138716"
           }
         ]
       }
