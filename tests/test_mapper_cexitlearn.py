@@ -25,15 +25,20 @@ from aardwolf.mapper.libs import (
     SIGHT_CONFIRMED,
     SIGHT_CONFLICT,
     SIGHT_KNOWN,
+    SIGHT_MISMATCH,
     SIGHT_PENDING,
+    SIGHT_UNRELIABLE,
     CexitLearner,
     Sighting,
+    check_learned,
     first_word,
     is_learnable,
     normalize_command,
     pending_rows,
     record_sighting,
+    remember_learned,
     resolve_command,
+    unreliable_rows,
     word_list,
 )
 
@@ -640,3 +645,234 @@ def test_cexitpending_lists_and_clears(learn: Learn, monkeypatch: pytest.MonkeyP
         "Mapper: cleared 1 pending custom exits"
     ]
     assert learn.pending() == []
+
+
+# unlearning a learned exit that lands somewhere else
+
+
+def test_check_learned_rules() -> None:
+    """Only an exit with a matching record can mismatch; a stale record is dropped."""
+    learned: dict[str, Any] = {}
+    sight = Sighting("10", "pull lever", "12")
+    assert check_learned(learned, sight, "11") == SIGHT_KNOWN
+    remember_learned(learned, Sighting("10", "pull lever", "11"))
+    assert check_learned(learned, Sighting("10", "pull lever", "11"), "11") == SIGHT_KNOWN
+    assert check_learned(learned, sight, "11") == SIGHT_MISMATCH
+    assert learned
+    assert check_learned(learned, sight, "13") == SIGHT_KNOWN
+    assert learned == {}
+
+
+def test_record_sighting_unreliable_is_never_learned() -> None:
+    """A key in the unreliable container drops its candidate and returns unreliable."""
+    pending: dict[str, Any] = {}
+    sight = Sighting("10", "pull lever", "11")
+    unreliable: dict[str, Any] = {
+        sight.key: {"fromuid": "10", "command": "pull lever", "touid": "11", "landed": "12"}
+    }
+    record_sighting(pending, sight, False)
+    assert pending
+    assert record_sighting(pending, sight, False, unreliable) == SIGHT_UNRELIABLE
+    assert pending == {}
+    assert record_sighting(pending, sight, True, unreliable) == SIGHT_KNOWN
+    assert unreliable_rows(unreliable) == [("10", "pull lever", "11", "12")]
+
+
+def learned_exit(learn: Learn) -> None:
+    """Learn `pull lever` from room 1 to room 2 by two sightings."""
+    for _ in range(2):
+        learn.send("pull lever")
+        learn.move(2)
+        learn.move(1)
+
+
+def test_learned_exit_that_lands_elsewhere_is_removed(learn: Learn) -> None:
+    """A learned exit followed by a landing in another room is removed and never relearned."""
+    learned_exit(learn)
+    assert [e["touid"] for e in learn.env.fake.exits["1"]] == ["2"]
+    learn.send("pull lever")
+    learn.move(3)
+    assert learn.env.fake.exits["1"] == []
+    assert learn.env.fake.called(EXIT_REMOVE) == [("1", "pull lever")]
+    assert learn.plugin.cexit_learned == {}
+    assert learn.plugin.cexit_unreliable["1|pull lever"] == {
+        "fromuid": "1",
+        "command": "pull lever",
+        "touid": "2",
+        "landed": "3",
+    }
+    assert any("removed learned custom exit" in x for lines in learn.env.sent for x in lines)
+    learn.move(1)
+    for target in (2, 2, 3):
+        learn.send("pull lever")
+        learn.move(target)
+        learn.move(1)
+    assert len(learn.added()) == 1
+    assert learn.pending() == []
+
+
+def test_learned_exit_with_the_same_landing_is_kept(learn: Learn) -> None:
+    """The same landing leaves the exit and its record alone."""
+    learned_exit(learn)
+    learn.send("pull lever")
+    learn.move(2)
+    assert [e["touid"] for e in learn.env.fake.exits["1"]] == ["2"]
+    assert not learn.env.fake.called(EXIT_REMOVE)
+    assert "1|pull lever" in learn.plugin.cexit_learned
+    assert learn.plugin.cexit_unreliable == {}
+
+
+def test_hand_added_exit_is_not_removed_on_another_landing(learn: Learn) -> None:
+    """An exit with no learned record stays, whatever the landing."""
+    learn.env.fake.exits["1"] = [
+        {"fromuid": "1", "dir": "pull lever", "touid": "4", "cost": 1, "requirement": None}
+    ]
+    learn.send("pull lever")
+    learn.move(3)
+    assert [e["touid"] for e in learn.env.fake.exits["1"]] == ["4"]
+    assert not learn.env.fake.called(EXIT_REMOVE)
+    assert learn.plugin.cexit_unreliable == {}
+
+
+def test_hand_replaced_exit_is_not_removed(learn: Learn) -> None:
+    """An exit replaced by hand (another touid than the record) is left; the record is dropped."""
+    learned_exit(learn)
+    learn.env.fake.exits["1"] = [
+        {"fromuid": "1", "dir": "pull lever", "touid": "4", "cost": 1, "requirement": None}
+    ]
+    learn.send("pull lever")
+    learn.move(3)
+    assert [e["touid"] for e in learn.env.fake.exits["1"]] == ["4"]
+    assert learn.plugin.cexit_learned == {}
+    assert learn.plugin.cexit_unreliable == {}
+
+
+def test_cexitdel_and_hand_add_drop_the_learned_record(learn: Learn) -> None:
+    """Deleting or re-adding the exit by hand makes it no learned exit any more."""
+    learned_exit(learn)
+    for uid in ("1", "3"):
+        learn.env.fake.rooms[uid] = {"uid": uid, "name": "Room", "area": "made"}
+    learn.env.fake.current = "1"
+    learn.env.fake.args = {"command": ["pull", "lever"]}
+    assert learn.plugin._command_cexitdel().success
+    assert learn.plugin.cexit_learned == {}
+    learned_exit(learn)
+    assert learn.plugin.cexit_learned
+    learn.env.fake.args = {"command": ["pull", "lever"], "touid": "3", "fromuid": "1"}
+    assert learn.plugin._command_cexit().success
+    assert learn.plugin.cexit_learned == {}
+
+
+def test_portal_use_after_a_mismatch_restores_the_exit(learn: Learn) -> None:
+    """A portal use that explains the landing puts the removed exit back as it was."""
+    learned_exit(learn)
+    before = dict(learn.env.fake.exits["1"][0])
+    learn.send("pull lever")
+    learn.move(3)
+    assert learn.env.fake.exits["1"] == []
+    learn.use_portal("1", "3")
+    assert learn.env.fake.exits["1"] == [before]
+    assert "1|pull lever" in learn.plugin.cexit_learned
+    assert learn.plugin.cexit_unreliable == {}
+
+
+def test_portal_use_before_the_landing_never_mismatches(learn: Learn) -> None:
+    """A portal use reported first makes the room change no sighting at all."""
+    learned_exit(learn)
+    learn.send("pull lever")
+    learn.use_portal("1", "3")
+    learn.move(3)
+    assert [e["touid"] for e in learn.env.fake.exits["1"]] == ["2"]
+    assert learn.plugin.cexit_unreliable == {}
+
+
+@pytest.mark.parametrize("what", ["walking", "speedwalk", "grid", "pending", "held"])
+def test_moves_that_are_not_typed_commands_never_mismatch(learn: Learn, what: str) -> None:
+    """A walk, speedwalk, grid walk, recorded cexit or held walk never unlearns an exit."""
+    learned_exit(learn)
+    if what == "walking":
+        learn.env.fake.walk_state = {"state": "walking", "steps": [], "index": 0}
+    elif what == "speedwalk":
+        learn.plugin._speedwalk = object()  # type: ignore[assignment]
+    elif what == "grid":
+        learn.plugin._grid = object()  # type: ignore[assignment]
+    elif what == "pending":
+        learn.plugin._pending_cexit = ("1", "x", None, 1)
+    else:
+        learn.plugin._held_walk = ([], 1)
+    learn.send("pull lever")
+    learn.plugin._learn_arrived("3")
+    kept = [e["touid"] for e in learn.env.fake.exits["1"] if e["dir"] == "pull lever"]
+    assert kept == ["2"]
+    assert not learn.env.fake.called(EXIT_REMOVE)
+    assert learn.plugin.cexit_unreliable == {}
+
+
+def test_other_lines_and_a_late_landing_never_mismatch(learn: Learn) -> None:
+    """A proxy line, a masked line, or a landing after the window leaves the exit alone."""
+    learned_exit(learn)
+    learn.send("pull lever")
+    learn.send("look", client=False)
+    learn.move(3)
+    learn.move(1)
+    learn.send("pull lever")
+    learn.send("secret", mask_log=True)
+    learn.move(3)
+    learn.move(1)
+    learn.send("pull lever")
+    learn.move(3, after=30)
+    assert [e["touid"] for e in learn.env.fake.exits["1"]] == ["2"]
+    assert learn.plugin.cexit_unreliable == {}
+
+
+def test_learned_and_unreliable_are_persisted(
+    learn: Learn, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Both records are on disk and a new plugin loads them."""
+    learned_exit(learn)
+    stored = json.loads((tmp_path / "cexitlearned.txt").read_text())
+    assert list(stored.values()) == [{"fromuid": "1", "command": "pull lever", "touid": "2"}]
+    learn.send("pull lever")
+    learn.move(3)
+    stored = json.loads((tmp_path / "cexitunreliable.txt").read_text())
+    assert next(iter(stored.values()))["landed"] == "3"
+    assert json.loads((tmp_path / "cexitlearned.txt").read_text()) == {}
+    again = Learn(make(monkeypatch, tmp_path, {}), monkeypatch)
+    assert "1|pull lever" in again.plugin.cexit_unreliable
+
+
+def test_disconnect_clears_the_last_removed(learn: Learn) -> None:
+    """A disconnect forgets the exit the last mismatch removed."""
+    learned_exit(learn)
+    learn.send("pull lever")
+    learn.move(3)
+    assert learn.plugin._last_removed is not None
+    learn.plugin._eventcb_disconnect()
+    assert learn.plugin._last_removed is None
+
+
+def test_cexitpending_unreliable_lists_and_clears(
+    learn: Learn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """-u lists the commands given up on, says when none, and -u -c clears them."""
+    tables: list[tuple[str, list[Sequence[str]]]] = []
+
+    def table(
+        title: str, columns: object, rows: Iterable[Sequence[str]], room_column: int | None = None
+    ) -> list[str]:
+        tables.append((title, list(rows)))
+        return [title]
+
+    monkeypatch.setattr(learn.plugin, "_text_table", table)
+    learn.env.fake.args = {"unreliable": True, "clear": False}
+    assert learn.plugin._command_cexitpending().message == ["No unreliable custom exits"]
+    learned_exit(learn)
+    learn.send("pull lever")
+    learn.move(3)
+    assert learn.plugin._command_cexitpending().success
+    assert tables == [("Mapper unreliable custom exits: 1", [("1", "pull lever", "2", "3")])]
+    learn.env.fake.args = {"unreliable": True, "clear": True}
+    assert learn.plugin._command_cexitpending().message == [
+        "Mapper: cleared 1 unreliable custom exits"
+    ]
+    assert learn.plugin.cexit_unreliable == {}
