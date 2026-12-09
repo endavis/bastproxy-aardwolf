@@ -8,6 +8,7 @@ from aardwolf.eq.libs import (
     PORTAL_ITYPE,
     PortalSwap,
     TakenPortal,
+    carried_portals,
     choice_lines,
     find_portals,
     is_carried,
@@ -274,3 +275,39 @@ def test_is_our_alias() -> None:
     assert not is_our_alias({**ours, "expansion": "#bp.aardwolf.eq.refresh"})
     assert not is_our_alias({"group": "", "expansion": "recall"})
     assert not is_our_alias(None)
+
+
+# the carried portals (#318)
+
+
+def test_carried_portals_lists_worn_inventory_and_carried_bags_by_serial() -> None:
+    items = stock()
+    assert carried_portals(items) == [
+        {"serial": 1, "name": "a Candlelit Portal", "level": 10},
+        {"serial": 2, "name": "a swirling portal to the canyon", "level": 10},
+        {"serial": 6, "name": "a worn portal", "level": 10},
+    ]
+
+
+def test_carried_portals_leaves_out_other_items_vault_keyring_and_unknown_bags() -> None:
+    items = stock()
+    items[7] = {"serial": 7, "name": "a lost portal", "itype": 20, "level": 1, "container": "999"}
+    items[8] = {"serial": 8, "name": "a vault bag", "itype": 11, "container": "Vault"}
+    items[9] = {"serial": 9, "name": "a bagged portal", "itype": 20, "level": 1, "container": "8"}
+    assert [p["serial"] for p in carried_portals(items)] == [1, 2, 6]
+
+
+def test_carried_portals_survives_a_bag_loop() -> None:
+    items = stock()
+    items[100]["container"] = "101"
+    items[101] = {"serial": 101, "name": "a bag", "itype": 11, "container": "100"}
+    assert [p["serial"] for p in carried_portals(items)] == [1, 6]
+
+
+def test_carried_portals_returns_only_three_keys_as_copies() -> None:
+    items = stock()
+    items[1]["extra"] = "x"
+    found = carried_portals(items)
+    assert set(found[0]) == {"serial", "name", "level"}
+    found[0]["name"] = "changed"
+    assert items[1]["name"] == "a Candlelit Portal"

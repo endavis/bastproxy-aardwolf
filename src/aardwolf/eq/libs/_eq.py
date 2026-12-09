@@ -14,6 +14,8 @@ SUFFIX_INVENTORY_ADDED = "inventory_added"
 SUFFIX_INVENTORY_REMOVED = "inventory_removed"
 SUFFIX_PUT = "put"
 SUFFIX_TAKEN = "taken"
+SUFFIX_PORTALS_CARRIED_CHANGED = "portals_carried_changed"
+SUFFIX_PORTAL_USED = "portal_used"
 
 # the disconnect event, listened to by name
 EVENT_DISCONNECT = "ev_libs.net.mud_muddisconnect"
@@ -73,6 +75,27 @@ EVENTS: dict[str, dict[str, Any]] = {
     SUFFIX_TAKEN: {
         "description": ["raised when an item is taken out of a container, a vault or the keyring"],
         "arg_descriptions": {"serial": _SERIAL, "container": _CONTAINER, "item": _ITEM},
+    },
+    SUFFIX_PORTALS_CARRIED_CHANGED: {
+        "description": [
+            "raised when the list of portal items the character carries changes",
+            "carried means worn, in the inventory or in a carried bag; not the vault or keyring",
+        ],
+        "arg_descriptions": {
+            "portals": "the carried portals, sorted by serial, each {serial, name, level}"
+        },
+    },
+    SUFFIX_PORTAL_USED: {
+        "description": [
+            "raised when the room changes after a portal item was used",
+            "a refused portal followed by a move within the timeout is reported as the destination",
+        ],
+        "arg_descriptions": {
+            "serial": _SERIAL,
+            "name": "the name of the portal item",
+            "fromuid": "the room number the portal was used in, as text",
+            "touid": "the room number the character arrived in, as text",
+        },
     },
 }
 

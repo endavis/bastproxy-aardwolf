@@ -218,6 +218,22 @@ def find_portals(
     return found
 
 
+def carried_portals(items: Mapping[int, Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Return the carried portal items as ``{serial, name, level}``, sorted by serial.
+
+    The vault and the keyring are not carried. The entries are new dicts.
+    """
+    return [
+        {
+            "serial": int(items[serial].get("serial", serial)),
+            "name": str(items[serial].get("name") or ""),
+            "level": int(items[serial].get("level") or 0),
+        }
+        for serial in sorted(items)
+        if items[serial].get("itype") == PORTAL_ITYPE and is_carried(items, items[serial])
+    ]
+
+
 def choice_lines(portals: Sequence[Mapping[str, Any]], prefix: str) -> list[str]:
     """Return the lines that list several matching portals, each with a way to pick it."""
     lines = [f"{len(portals)} portals match; use one of these serials:"]

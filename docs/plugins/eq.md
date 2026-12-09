@@ -148,6 +148,16 @@ calls the same steps through the `portal.use` and `portal.restore` APIs.
   plugin loaded events are not raised during startup). An alias `port` that is not this one is the
   user's and is left alone. An unload removes the alias when it is still this one, and a reload
   keeps it. Aliases is not a dependency.
+- **Carried portals event.** `eq_portals_carried_changed` carries the full list of carried portals
+  (`{serial, name, level}`, sorted by serial). It is raised once per real change: a refresh, a
+  pickup, drop, bag read, or a vault or keyring move that adds or removes a carried portal. Moving a
+  portal between carried places raises nothing. A disconnect or a death gives `[]`.
+- **Portal used event.** `eq_portal_used` is raised when the room changes after `portal.use` (the
+  command and the mapper both use it). `fromuid` is the GMCP room number the portal was used in and
+  `touid` the room that arrived next, both as text. Nothing is raised when no room number was known,
+  when the same room is reported again, or when the new room comes later than 5 seconds. A
+  disconnect or an unload forgets the note. Known limit: if Aardwolf refuses the portal and the
+  player walks to another room within 5 seconds, that move is reported as the destination.
 
 ## MUD output
 
@@ -180,6 +190,8 @@ You die.                              # the death message
 | `ev_plugins.aardwolf.eq_inventory_removed` | `item` |
 | `ev_plugins.aardwolf.eq_put` | `serial`, `container`, `item` (`None` when not cached) |
 | `ev_plugins.aardwolf.eq_taken` | `serial`, `container`, `item` (`None` when not cached) |
+| `ev_plugins.aardwolf.eq_portals_carried_changed` | `portals`: the full list of carried portals, each `{serial, name, level}`, sorted by serial |
+| `ev_plugins.aardwolf.eq_portal_used` | `serial`, `name`, `fromuid`, `touid` (room numbers as text) |
 
 The item is a copy. A listener registers to the one event name and filters on `serial` and
 `container`; there is no event per serial.
@@ -193,6 +205,7 @@ All are `plugins.aardwolf.eq:<name>`.
 | `item.get(serial)` | a copy of the item, or `None`; the serial may be an int or text |
 | `portal.use(serial, send=None)` | `{"error": str or None, "taken": dict or None}`: wears the portal item and sends `enter`. `send` is a callable that takes the list of commands; without it the plugin sends them. `taken` is the handle for `portal.restore`, and is `None` when the portal was already in the `portal` or `hold` slot or worn, so nothing needs putting back |
 | `portal.restore(taken)` | `True` when the portal was put back and the displaced items were worn; `False` when eq had not seen which slot the portal took, so nothing was re-worn |
+| `portal.list.carried()` | the carried portal items, `[{"serial": int, "name": str, "level": int}]` sorted by serial; the vault and keyring are left out |
 | `item.find.by.name(name)` | copies of the items with `name` in their name, case sensitive |
 | `container.get(cid)` | `{cid, items}`, with `slots` for Worn and `counts` for Vault, or `None`; `items` are serials |
 | `container.refresh(cid)` | `True` when the read of one container was queued: `Worn`, `Inventory`, `Keyring`, `Vault` (names are not case sensitive) or a bag serial, as an int or text. `False` for an unknown container, or for the vault outside a bank |
