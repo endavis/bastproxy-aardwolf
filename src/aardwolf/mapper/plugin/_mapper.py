@@ -29,6 +29,7 @@ from aardwolf._libs.stateu import own_values, value_changes
 from aardwolf._libs.validate import int_validator
 
 from ..libs import (
+    AARD_COMMANDS,
     ALL_LINES_ID,
     ANYWHERE,
     API_EQ,
@@ -47,8 +48,13 @@ from ..libs import (
     AREAS_TYPE,
     AYLOR_RECALL_UID,
     CEXIT_COLUMNS,
+    CEXIT_LEARN_MAX_WINDOW,
+    CEXIT_LEARN_MIN_WINDOW,
+    CEXIT_LEARN_WINDOW,
     CEXIT_MAX_TIMEOUT,
     CEXIT_MIN_TIMEOUT,
+    CEXIT_PENDING_FILE,
+    CEXIT_PENDING_TEXT_COLUMNS,
     CEXIT_TEXT_COLUMNS,
     CEXIT_TIMEOUT,
     DOOR_CLOSED_REGEX,
@@ -66,6 +72,7 @@ from ..libs import (
     EVENT_MOVE_ROOM,
     EVENT_ROOM_CHANGED,
     EVENT_ROOM_MISMATCH,
+    EVENT_TO_MUD_READ,
     EVENT_WALK_DONE,
     EVENT_WALK_FAILED,
     EVENT_WALK_STEP,
@@ -88,6 +95,7 @@ from ..libs import (
     GROUP_GRID,
     IMPORT_BATCH,
     IMPORT_SLICE,
+    LEARN_KEEP,
     MAPPER,
     NOPORTAL_REGEX,
     NORECALL_REGEX,
@@ -103,7 +111,14 @@ from ..libs import (
     REFUSAL_CLOSED,
     SEARCHES,
     SETTING_AUTO_AREAS,
+    SETTING_CEXIT_LEARN,
+    SETTING_CEXIT_LEARN_IGNORE,
+    SETTING_CEXIT_LEARN_KEEP,
+    SETTING_CEXIT_LEARN_WINDOW,
     SETTING_CEXIT_TIMEOUT,
+    SIGHT_CONFIRMED,
+    SIGHT_KNOWN,
+    SIGHT_PENDING,
     SKILL_PASS_DOOR,
     SPEEDWALK_RECALL_TIMEOUT,
     SPEEDWALK_TEXT_COLUMNS,
@@ -126,10 +141,12 @@ from ..libs import (
     WEB_ROUTE_REMOVE,
     AreasReader,
     Cell,
+    CexitLearner,
     ContinentIndex,
     MushDbError,
     MushMap,
     PortalStep,
+    Sighting,
     Speedwalk,
     SpeedwalksReader,
     Step,
@@ -151,6 +168,7 @@ from ..libs import (
     first_positional,
     grid_cell,
     is_cexit,
+    is_learnable,
     is_recall_command,
     keep_door_flags,
     keep_level_details,
@@ -163,9 +181,11 @@ from ..libs import (
     nearest_cells,
     next_grid_move,
     noportals_arg,
+    normalize_command,
     open_command,
     opposite_cell,
     parse_command,
+    pending_rows,
     plain_exit_directions,
     portal_exit_changes,
     portal_marker,
@@ -173,6 +193,7 @@ from ..libs import (
     portal_serial,
     portal_sort_key,
     read_mush_db,
+    record_sighting,
     requirement_allowed,
     requirement_from_level,
     requirement_level,
@@ -191,6 +212,7 @@ from ..libs import (
     to_int,
     total_wait,
     with_door,
+    word_list,
 )
 
 
@@ -314,6 +336,15 @@ class MapperPlugin(BasePlugin):
         self._sw_auto_sent = False
         self._speedwalk: _SpeedwalkRun | None = None
         self._sw_token = 0
+        # the commands a client typed that moved it once, kept in the plugin data directory
+        self.cexit_pending = PersistentDict(
+            self.plugin_id, self.plugin_info.data_directory / CEXIT_PENDING_FILE, "c"
+        )
+        self._learner = CexitLearner()
+        # the last sighting, its result and when it was seen, for a portal use that follows it
+        self._last_sighting: tuple[Sighting, str, float] | None = None
+        # a portal use seen before its room change: (from room, to room, when)
+        self._portal_skip: tuple[str, str, float] | None = None
         self.attributes_to_save_on_reload = ["_areas_covered", "_areas_last_run"]
 
     @RegisterPluginHook("after_load")
@@ -336,6 +367,35 @@ class MapperPlugin(BasePlugin):
             True,
             bool,
             "read the area list once when an area without a name is entered",
+        )
+        self.api("plugins.core.settings:setting.add")(
+            self.plugin_id,
+            SETTING_CEXIT_LEARN,
+            True,
+            bool,
+            "learn custom exits from the commands you type, after two matching moves",
+        )
+        self.api("plugins.core.settings:setting.add")(
+            self.plugin_id,
+            SETTING_CEXIT_LEARN_WINDOW,
+            CEXIT_LEARN_WINDOW,
+            int,
+            "seconds a room change may follow a typed command and count as its result",
+            validator=int_validator(CEXIT_LEARN_MIN_WINDOW, CEXIT_LEARN_MAX_WINDOW),
+        )
+        self.api("plugins.core.settings:setting.add")(
+            self.plugin_id,
+            SETTING_CEXIT_LEARN_IGNORE,
+            list(AARD_COMMANDS),
+            word_list,
+            "commands that are never learned as custom exits; the first word is matched",
+        )
+        self.api("plugins.core.settings:setting.add")(
+            self.plugin_id,
+            SETTING_CEXIT_LEARN_KEEP,
+            list(LEARN_KEEP),
+            word_list,
+            "commands learned even when the ignore list has them",
         )
         self.api("plugins.core.mudcmds:type.add")(
             AREAS_TYPE,
@@ -465,6 +525,7 @@ class MapperPlugin(BasePlugin):
             return
         room = self._store_room(uid, info)
         self._finish_cexit(uid)
+        self._learn_arrived(uid)
         self._restore_portal()
         self._release_walk()
         if self._exits_seen and self._closed and self._line_belongs(uid, self._current):
@@ -554,6 +615,7 @@ class MapperPlugin(BasePlugin):
         self._sw_reading = self._sw_asked = self._sw_queued = self._sw_auto_sent = False
         self._sw_reader.start()
         self._cancel_walk()
+        self._learn_reset()
         self._forget_closed()
         self._exits_seen = False
         self._route = []
@@ -1117,6 +1179,7 @@ class MapperPlugin(BasePlugin):
         self._assumed_token += 1
         self._grid_cancel()
         self._speedwalk_cancel()
+        self._learner.clear()
 
     def _mud(self, commands: list[str]) -> None:
         """Send commands to the MUD."""
@@ -1916,6 +1979,7 @@ class MapperPlugin(BasePlugin):
         A later use that lands somewhere else corrects the record; a level set by hand stays.
         """
         record = self._record()
+        self._learn_portal_used(record)
         name = record.get("name")
         touid = record.get("touid")
         if not isinstance(name, str) or not name or not isinstance(touid, str | int):
@@ -2226,6 +2290,157 @@ class MapperPlugin(BasePlugin):
         self._cexit_token += 1
         self._mapper_api("exit.add")(fromuid, command, uid, 1, requirement)
         self._client([f"Mapper: custom exit {fromuid} ({command}) -> {uid}"])
+
+    # learning custom exits from typed commands
+
+    def _learning(self) -> bool:
+        """Return True when a typed command may be watched: on, and nothing else is moving."""
+        return (
+            bool(self._setting(SETTING_CEXIT_LEARN))
+            and not self._walking()
+            and self._speedwalk is None
+            and self._grid is None
+            and self._pending_cexit is None
+            and self._held_walk is None
+        )
+
+    def _learn_window(self) -> float:
+        """Return the seconds a room change may follow a typed command."""
+        return float(int(str(self._setting(SETTING_CEXIT_LEARN_WINDOW))))
+
+    def _learn_reset(self) -> None:
+        """Forget the watch and what the last sighting was."""
+        self._learner.clear()
+        self._last_sighting = None
+        self._portal_skip = None
+
+    @RegisterToEvent(event_name=EVENT_TO_MUD_READ)
+    def _eventcb_mud_sent(self) -> None:
+        """A line goes to the MUD: watch a learnable client command, clear on any other line."""
+        line = self._record().get("line")
+        if line is None or not getattr(line, "is_io", False):
+            return
+        text = line.line
+        if not isinstance(text, str):
+            return
+        if not getattr(line, "fromclient", False) or getattr(line, "mask_log", False):
+            self._learner.clear()
+            return
+        command = normalize_command(text)
+        if (
+            not self._learning()
+            or self._current is None
+            or not is_learnable(
+                command,
+                self._word_setting(SETTING_CEXIT_LEARN_IGNORE),
+                self._word_setting(SETTING_CEXIT_LEARN_KEEP),
+            )
+        ):
+            self._learner.clear()
+            return
+        self._learner.sent(command, self._current, self._now())
+
+    def _word_setting(self, name: str) -> list[str]:
+        """Return a word list setting, empty when the stored value is not one."""
+        try:
+            return word_list(self._setting(name))
+        except ValueError:
+            return []
+
+    def _learn_arrived(self, uid: str) -> None:
+        """A new room is current: pair it with the command being watched."""
+        now = self._now()
+        skip, self._portal_skip = self._portal_skip, None
+        if skip is not None and skip[1] == uid and now - skip[2] <= self._learn_window():
+            self._learner.clear()
+            return
+        if not self._learning():
+            self._learner.clear()
+            return
+        sighting = self._learner.arrived(uid, now, self._learn_window())
+        if sighting is None:
+            return
+        has_exit = any(
+            e["dir"] == sighting.command for e in self._mapper_api("exit.list")(sighting.fromuid)
+        )
+        result = record_sighting(self.cexit_pending, sighting, has_exit)
+        self.cexit_pending.sync()
+        self._last_sighting = (sighting, result, now)
+        log_to(
+            self.plugin_id,
+            logging.DEBUG,
+            "learn %s (%s) %s -> %s",
+            sighting.fromuid,
+            sighting.command,
+            result,
+            sighting.touid,
+        )
+        if result == SIGHT_CONFIRMED:
+            self._mapper_api("exit.add")(
+                sighting.fromuid, sighting.command, sighting.touid, 1, None
+            )
+            self._client(
+                [
+                    f"Mapper: learned custom exit {sighting.fromuid} "
+                    f"({self._escape(sighting.command)}) -> {sighting.touid}"
+                ]
+            )
+
+    def _learn_portal_used(self, record: dict[str, Any]) -> None:
+        """A portal item was used: its room change is no custom exit.
+
+        When the room change came first, undo what it made; when it comes later, skip it.
+        """
+        fromuid, touid = record.get("fromuid"), record.get("touid")
+        if not isinstance(fromuid, str | int) or not isinstance(touid, str | int):
+            return
+        fromuid, touid = str(fromuid), str(touid)
+        now = self._now()
+        last, self._last_sighting = self._last_sighting, None
+        if last is not None and now - last[2] <= self._learn_window():
+            sighting, result, _ = last
+            if sighting.fromuid == fromuid and sighting.touid == touid:
+                self._learn_undo(sighting, result)
+                return
+        self._learner.clear()
+        self._portal_skip = (fromuid, touid, now)
+
+    def _learn_undo(self, sighting: Sighting, result: str) -> None:
+        """Take back a sighting that a portal use made."""
+        if result == SIGHT_PENDING:
+            self.cexit_pending.pop(sighting.key, None)
+            self.cexit_pending.sync()
+        elif result == SIGHT_CONFIRMED:
+            self._mapper_api("exit.remove")(sighting.fromuid, sighting.command)
+        elif result == SIGHT_KNOWN:
+            return
+        log_to(
+            self.plugin_id,
+            logging.DEBUG,
+            "learn undo %s (%s) -> %s: a portal was used",
+            sighting.fromuid,
+            sighting.command,
+            sighting.touid,
+        )
+
+    @AddCommand()
+    @AddParser(description="list the typed commands that moved the character once, or clear them")
+    @AddArgument("-c", "--clear", help="forget them all", action="store_true")
+    def _command_cexitpending(self) -> CommandResult:
+        """List the commands seen once as custom exit candidates; with -c forget them."""
+        if self._args().get("clear"):
+            count = len(self.cexit_pending)
+            self.cexit_pending.clear()
+            self.cexit_pending.sync()
+            return CommandResult(True, [f"Mapper: cleared {count} pending custom exits"])
+        rows = [
+            (uid, self._escape(command), to)
+            for uid, command, to in pending_rows(self.cexit_pending)
+        ]
+        if not rows:
+            return CommandResult(True, ["No pending custom exits"])
+        title = f"Mapper pending custom exits: {len(rows)}"
+        return CommandResult(True, self._text_table(title, CEXIT_PENDING_TEXT_COLUMNS, rows, 0))
 
     async def _cexit_timeout(self, token: int, seconds: float) -> None:
         """Stop recording a custom exit when no new room arrives in time."""

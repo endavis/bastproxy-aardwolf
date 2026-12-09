@@ -368,8 +368,34 @@ when asked, and learns the missing step as a custom exit.
   constant. The plugin cannot tell a late arrival of a step that timed out from the next one, so
   after such a timeout later arrivals are only matched to moves, never learned.
 
+### Learning custom exits from your commands
+
+The mapper learns a custom exit from a command you type, without relying on prompts, so it works
+with `noprompt` on or off.
+
+- **Candidate.** A command you sent that is not a direction and is followed by a room change. It
+  counts only when the room change is the next thing: no other line went to the MUD in between
+  (`climb tree;n` teaches neither), and the room changes within `cexitlearnwindow` seconds.
+  A command that does not move you simply times out.
+- **Confirm twice.** The first sighting (from room, command, to room) is kept as pending. The same
+  result a second time adds the exit; a second sighting in a different room discards the
+  candidate. An exit with that command in the room already, such as one you added by hand, is
+  never changed. `cexitpending` lists the pending candidates and `cexitpending -c` clears them.
+- **What is learnable.** Aardwolf's own commands are ignored (the `cexitlearnignore` setting holds
+  the list) except the `cexitlearnkeep` words, which default to `enter sleep wake rest sit stand
+  say give buy put drop drink pour fill read listen ring pick fly land`. A word that is not an
+  Aardwolf command (`climb`, `pull`, `swim`, `jump`) is learnable. A typed abbreviation resolves to
+  the first command in the MUD's own order that starts with it (`ca` is `cast`, `ent` is `enter`).
+  Directions are never learned.
+- **Not learned.** The mapper's own walking and speedwalks, lines other plugins send, and `enter`
+  when the eq plugin reports a portal use for that move.
+
 ### Limitations
 
+- Custom exit learning uses a timer only. The proxy has no prompt or end-of-output event, and
+  it is unverified whether Aardwolf sends GA or EOR with `noprompt`. Any send in the window
+  cancels learning. A MUD-side alias is learned under the alias name, an abbreviation is stored as
+  typed, and lines from client aliases, `loop` and `actions` count as your input.
 - The assumed exits depend on the width derived from the stored rooms, so an area with rooms on
   one row only gets none. The impassable-cell rule is a heuristic, and the water and no-boat
   refusal lines are unknown (they end as a timeout).
@@ -428,6 +454,7 @@ deprecated.
 | `cexit <command> [-l LEVEL] [-T SECONDS] [-t TOUID] [-f FROMUID]` | Record a custom exit, or add it with `-t`. |
 | `cexits [here\|thisroom\|<area>]` | The custom exits of the current area, the current room or an area. |
 | `cexitdel [command]` | Delete a custom exit of the current room, or all of them. |
+| `cexitpending [-c]` | List the custom exits seen once and waiting for a second sighting; `-c` clears them (see [Learning custom exits from your commands](#learning-custom-exits-from-your-commands)). |
 | `cexitpurge [here\|all\|<area>] [-c]` | Count, or with `-c` delete, the custom exits of an area or of every area. |
 | `lockexit [exit] [-r ROOM] [-l LEVEL]` | List the exits of a room, show the lock of one, or set it. |
 | `doors [-r ROOM]` | List the exits of a room remembered as doors, and which are warded. |
@@ -551,8 +578,11 @@ and its rows are the rows of the matching text command, built by the same code.
 | Setting | Default | Meaning |
 | :--- | :--- | :--- |
 | `cexittimeout` | `5` | Seconds `cexit` waits for the new room when `-T` is not given. It must be 2 to 40, the range `-T` accepts; any other value is refused and the old one kept. |
-
 | `autoareas` | on | Read the area list automatically when an area without a name is entered (see [Automatic read](#automatic-read)). |
+| `cexitlearn` | on | Learn custom exits from the commands you type. |
+| `cexitlearnwindow` | `2` | Seconds a room change may follow the command, 1 to 10. |
+| `cexitlearnignore` | the Aardwolf command list | Words never learned. |
+| `cexitlearnkeep` | 20 words | Aardwolf commands that are learnable anyway. |
 
 The setting `cexittimeout` is read each time `cexit` runs, and `autoareas` each time a room is
 entered, so a change needs no reload.
@@ -571,6 +601,8 @@ entered, so a change needs no reload.
 | `ev_plugins.client.mapper_walk_done` | stop reading door lines |
 | `ev_plugins.client.mapper_room_changed` | update the assumed continent exit index |
 | `ev_plugins.client.mapper_map_changed` | drop the assumed continent exit index |
+| `ev_to_mud_data_read` | watch the commands you send for custom exit learning |
+| `ev_plugins.aardwolf.eq_portal_used` | skip or undo a learned exit that was a portal use |
 | `cmd_mapperareas_timeout` | drop an area list read that got no end |
 | `cmd_mapperspeedwalks_timeout` | drop a speedwalks read that got no end |
 | `ev_plugins.core.commands_args_modify` | read, never changed: see which walk command ran, and whether `-n` was given; cancel a speedwalk |
