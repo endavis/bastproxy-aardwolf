@@ -44,9 +44,13 @@ can be upgraded, the plugin logs the error and loads without a database. Its com
 - **Backups.** The `backupstart` setting is the time of day for the first backup and
   `backupinterval` the time between backups from then on. The backup is a zip in the `archive`
   directory next to the database, named `stats_<weekday>-<month>-<day>-<year>-<hour>-<minute>.sqlite.zip`.
-  bastproxy's timer fires a time-of-day timer once a day and ignores its interval, so the plugin
-  uses a one-time timer at `backupstart` whose callback backs up and then adds an interval timer.
-  A change to either setting schedules both again. The time of day is **UTC**, because bastproxy's
+  The plugin adds one timer, `<plugin_id>_backup`, anchored at `backupstart` with `backupinterval`
+  as its interval: it fires at `backupstart` and every interval after it until the next day's
+  `backupstart`. An interval of 24 hours or more, or one of 0 or that is not a number of seconds,
+  means one backup a day at `backupstart`. The timer asks the core for a catch-up, so a restart
+  after a missed slot makes one backup when the plugin loads; the first load only records the
+  time. A change to either setting adds the timer again, and the core replaces the old one. The
+  time of day is **UTC**, because bastproxy's
   timers are; the old proxy used local time.
 
 ## Database
@@ -244,7 +248,7 @@ and runs beside the page; the page is unchanged.
 | Setting | Default | Description |
 | :--- | :--- | :--- |
 | `backupstart` | `0000` | The time of day (HHMM, UTC) of the first backup each day. |
-| `backupinterval` | `4h` | The time between backups after the first. |
+| `backupinterval` | `4h` | The time between backups after the first. 24 hours or more, or 0, means one backup a day at `backupstart`. |
 | `mobkillcount` | `10` | The number of kills `mobkills` lists when `-c` is not given (1 to 1000). |
 | `chartdays` | `30` | The number of days the two day charts show (1 to 3650). |
 | `chartlevels` | `50` | The number of levels the level chart shows (1 to 1000). |
@@ -315,7 +319,7 @@ plugin adds no SQL triggers, because the file must stay as the old plugin wrote 
 | event `GMCP:char.status`, unregistered after the first active state | the whois plugin queues the whois on `ev_libs.api_character_active`; statdb does not |
 | `send.execute('whois')` | the [whois plugin](whois.md) queues it with `plugins.core.mudcmds:command.queue`; statdb does not |
 | event `trigger_dead` | a trigger on `^You die\.$` |
-| timer `stats_backup` at local time | UTC, with a one-time timer that adds the interval timer |
+| timer `stats_backup` at local time | UTC, an anchored timer with catch-up |
 | plugin version 2, which moved the files from the old `data/db` layout | dropped; copy the file as above |
 | `send.msg` logging of every save | dropped |
 | `PRAGMA journal_mode=WAL` | `journal_mode="wal"` passed to `database.add` |

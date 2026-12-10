@@ -1,5 +1,6 @@
 """Tests for the eqdb plugin, with a stubbed API and a real database."""
 
+import datetime
 import inspect
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -8,11 +9,14 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
+from backup_timer_support import NOW, add_with_core
 from eqdb_support import make_db, sample_item
 
 import aardwolf
 
 if TYPE_CHECKING:
+    from bastproxy.plugins.core.timers.plugin._timers import Timer
+
     from aardwolf.eqdb.plugin._eqdb import EqdbPlugin
 
 PLUGIN_ID = "plugins.aardwolf.eqdb"
@@ -69,6 +73,7 @@ class FakeApi:
     def _timer_add(
         self, name: str, func: Callable[..., Any], seconds: float, **kwargs: object
     ) -> None:
+        self.timers = [timer for timer in self.timers if timer[0] != name]
         self.timers.append((name, func, seconds, kwargs))
 
 
@@ -118,7 +123,7 @@ def test_plugin_is_discovered(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 
 
 def test_after_load(env: Env) -> None:
-    """Loading adds the settings, opens the database and adds the start timer."""
+    """Loading adds the settings, opens the database and adds the backup timer."""
     assert env.plugin.store is not None
     assert env.fake.settings_added == [
         (PLUGIN_ID, "backupstart", "0000", "miltime"),
@@ -126,9 +131,9 @@ def test_after_load(env: Env) -> None:
     ]
     assert env.fake.timers_removed == []
     name, func, seconds, kwargs = env.fake.timers[0]
-    assert (name, seconds) == (f"{PLUGIN_ID}_backup_start", 86400)
-    assert kwargs == {"time": "0300", "onetime": True}
-    assert func == env.plugin._timer_backup_start
+    assert (name, seconds) == (f"{PLUGIN_ID}_backup", 14400)
+    assert kwargs == {"time": "0300", "catchup": True}
+    assert func == env.plugin._timer_backup
     assert env.plugin.store.db.checktableexists("items")  # type: ignore[attr-defined]
     assert env.fake.database_add_kwargs["journal_mode"] == "wal"
     journal = env.plugin.store.db.select("PRAGMA journal_mode")
@@ -203,53 +208,112 @@ def test_database_failure_loads_without_a_store(
     built.fake.args = {"id": "1"}
     result = plugin._command_getitem()
     assert result.message == ["The eq database is not available"]
-    plugin._timer_backup_start()
+    plugin._timer_backup()
 
 
-def test_backup_start_timer_backs_up_and_adds_the_interval(env: Env) -> None:
-    """The start timer backs up, then adds the interval timer from the setting."""
-    env.plugin._timer_backup_start()
-    archives = list((env.fake.directory / "archive").glob("eqdb_*.sqlite.zip"))
-    assert len(archives) == 1
-    name, func, seconds, kwargs = env.fake.timers[-1]
-    assert (name, seconds, kwargs) == (f"{PLUGIN_ID}_backup", 14400, {})
-    assert func == env.plugin._timer_backup
-    for archive in archives:
-        archive.unlink()
-    env.plugin._timer_backup()
-    assert len(list((env.fake.directory / "archive").glob("eqdb_*.sqlite.zip"))) == 1
+def _archives(env: Env) -> list[Path]:
+    return list((env.fake.directory / "archive").glob("eqdb_*.sqlite.zip"))
 
 
-def test_backup_interval_that_is_not_usable_adds_no_timer(env: Env) -> None:
-    """An interval of zero backs up once and adds no repeating timer."""
-    env.fake.setting_values["backupinterval"] = 0
-    before = len(env.fake.timers)
-    env.plugin._timer_backup_start()
-    assert len(env.fake.timers) == before
-    for archive in (env.fake.directory / "archive").glob("eqdb_*.sqlite.zip"):
-        archive.unlink()
+def _core_add(
+    env: Env,
+    monkeypatch: pytest.MonkeyPatch,
+    now: datetime.datetime,
+    stored: datetime.datetime | None,
+) -> "Timer":
+    """Run the one recorded backup timer through the core's Timer at a made-up time."""
+    assert len(env.fake.timers) == 1
+    return add_with_core(monkeypatch, env.fake.timers[0], now=now, stored=stored)
 
 
-def test_setting_change_reschedules(env: Env) -> None:
-    """A backup setting change removes both timers and adds the start timer again."""
-    env.plugin._timer_backup_start()
-    env.fake.timers_removed.clear()
-    env.fake.setting_values["backupstart"] = "1200"
-    env.plugin._eventcb_backup_setting_modified()
-    assert env.fake.timers_removed == [f"{PLUGIN_ID}_backup_start", f"{PLUGIN_ID}_backup"]
-    assert env.fake.timers[-1][0] == f"{PLUGIN_ID}_backup_start"
-    assert env.fake.timers[-1][3] == {"time": "1200", "onetime": True}
-    for archive in (env.fake.directory / "archive").glob("eqdb_*.sqlite.zip"):
-        archive.unlink()
-
-
-def test_schedule_removes_no_timer_that_does_not_exist(env: Env) -> None:
-    """Scheduling with no backup timers yet removes nothing."""
-    env.fake.timers.clear()
-    env.fake.timers_removed.clear()
-    env.plugin._eventcb_backup_setting_modified()
+def test_backup_timer_is_one_anchored_catchup_timer(env: Env) -> None:
+    """Scheduling adds one `_backup` timer anchored at backupstart, with catch-up."""
     assert env.fake.timers_removed == []
-    assert [timer[0] for timer in env.fake.timers] == [f"{PLUGIN_ID}_backup_start"]
+    assert len(env.fake.timers) == 1
+    name, func, seconds, kwargs = env.fake.timers[0]
+    assert (name, seconds) == (f"{PLUGIN_ID}_backup", 14400)
+    assert kwargs == {"time": "0300", "catchup": True}
+    assert func == env.plugin._timer_backup
+
+
+def test_backup_timer_arguments_pass_the_core_validator(env: Env) -> None:
+    """The arguments given to timer.add are valid for the core."""
+    from bastproxy.plugins.core.timers.plugin._timers import _schedule_error
+
+    _name, _func, seconds, kwargs = env.fake.timers[0]
+    assert _schedule_error(seconds, kwargs) is None
+
+
+def test_restart_mid_day_schedules_the_next_slot(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A restart between slots waits for the next slot and makes no backup now."""
+    timer = _core_add(env, monkeypatch, NOW, None)
+    assert timer.next_fire_datetime == datetime.datetime(2030, 1, 15, 19, 0, tzinfo=datetime.UTC)
+    assert timer.next_fire_datetime > NOW
+
+
+def test_downtime_over_slots_gives_one_catchup_backup(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Slots missed while down give one backup, made by the timer's callback."""
+    stored = datetime.datetime(2030, 1, 15, 9, 0, tzinfo=datetime.UTC)
+    timer = _core_add(env, monkeypatch, NOW, stored)
+    assert timer.next_fire_datetime <= NOW
+    assert _archives(env) == []
+    timer.func()
+    assert len(_archives(env)) == 1
+
+
+def test_no_catchup_when_no_slot_was_missed(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A restart soon after the last slot's fire gives no catch-up."""
+    stored = datetime.datetime(2030, 1, 15, 15, 10, tzinfo=datetime.UTC)
+    timer = _core_add(env, monkeypatch, NOW, stored)
+    assert timer.next_fire_datetime == datetime.datetime(2030, 1, 15, 19, 0, tzinfo=datetime.UTC)
+    assert _archives(env) == []
+
+
+@pytest.mark.parametrize("interval", [0, -5, "4h", None, True])
+def test_unusable_interval_means_one_backup_a_day(env: Env, interval: object) -> None:
+    """An interval of 0, below 1 or not an int becomes 86400 seconds."""
+    env.fake.setting_values["backupinterval"] = interval
+    env.plugin._schedule_backup()
+    assert len(env.fake.timers) == 1
+    assert env.fake.timers[0][2] == 86400
+    assert env.fake.timers[0][3] == {"time": "0300", "catchup": True}
+
+
+def test_interval_of_a_day_or_more_fires_once_a_day(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With an interval over 24 hours the next slot is the next day's backupstart."""
+    env.fake.setting_values["backupinterval"] = 172800
+    env.plugin._schedule_backup()
+    timer = _core_add(env, monkeypatch, NOW, None)
+    assert timer.next_fire_datetime == datetime.datetime(2030, 1, 16, 3, 0, tzinfo=datetime.UTC)
+
+
+def test_setting_change_replaces_the_backup_timer(env: Env) -> None:
+    """A backup setting change leaves one `_backup` timer with the new time and seconds."""
+    env.fake.setting_values["backupstart"] = "1200"
+    env.fake.setting_values["backupinterval"] = 7200
+    env.plugin._eventcb_backup_setting_modified()
+    assert [timer[0] for timer in env.fake.timers] == [f"{PLUGIN_ID}_backup"]
+    assert env.fake.timers[0][2] == 7200
+    assert env.fake.timers[0][3] == {"time": "1200", "catchup": True}
+
+
+def test_backup_timer_callback_backs_up(env: Env) -> None:
+    """The timer's callback writes one archive."""
+    env.plugin._timer_backup()
+    assert len(_archives(env)) == 1
+
+
+def test_backup_timer_callback_without_a_database_is_quiet(env: Env) -> None:
+    """With no database the callback returns and writes nothing."""
+    assert env.plugin.store is not None
+    env.plugin.store.db.close()  # type: ignore[attr-defined]
+    env.plugin.store = None
+    env.plugin._timer_backup()
+    assert _archives(env) == []
 
 
 def _run(env: Env, **args: object) -> list[str]:
