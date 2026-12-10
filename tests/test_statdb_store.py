@@ -533,3 +533,52 @@ def test_mobkill_summary_percent_and_underscore_are_wildcards(store: "StatStore"
     assert [s["name"] for s in store.mobkill_summary("a _at")] == ["a bat", "a rat"]
     assert [s["name"] for s in store.mobkill_summary("rat's")] == ["the rat's"]
     assert store.mobkill_summary("a%at", exact=True) == []
+
+
+BLESSING: dict[str, Any] = {
+    "time": 1_796_000_000,
+    "level": 120,
+    "rows": [
+        {"kind": "expkills", "text": "Next 65 mobs killed", "count": 65, "left": 64800},
+        {"kind": "cptrivia", "text": "Next campaign", "count": None, "left": 64800},
+        "not a row",
+    ],
+    "rewards": [
+        {"kind": "gold", "text": "420,000 additional gold", "amount": 420000},
+        {"kind": "other", "text": "a token", "amount": None},
+        None,
+    ],
+}
+
+
+def test_save_blessing_stores_the_blessing_and_its_items(store: "StatStore", db: "Sqldb") -> None:
+    """A blessing is one row, with a timed item per row and a one-time item per reward."""
+    assert store.save_blessing(BLESSING) == 1
+    assert db.select("SELECT time, level FROM blessings") == [{"time": 1_796_000_000, "level": 120}]
+    items = db.select(
+        "SELECT blessing_id, kind, text, amount, seconds, onetime FROM blessingitems "
+        "ORDER BY item_id"
+    )
+    assert items == [
+        {"blessing_id": 1, "kind": "expkills", "text": "Next 65 mobs killed", "amount": 65,
+         "seconds": 64800, "onetime": 0},
+        {"blessing_id": 1, "kind": "cptrivia", "text": "Next campaign", "amount": None,
+         "seconds": 64800, "onetime": 0},
+        {"blessing_id": 1, "kind": "gold", "text": "420,000 additional gold", "amount": 420000,
+         "seconds": None, "onetime": 1},
+        {"blessing_id": 1, "kind": "other", "text": "a token", "amount": None,
+         "seconds": None, "onetime": 1},
+    ]  # fmt: skip
+    assert store.save_blessing({"time": 5}) == 2
+    assert len(db.select("SELECT * FROM blessingitems")) == 4
+
+
+def test_save_blessing_with_nothing_given(store: "StatStore", db: "Sqldb") -> None:
+    """An empty payload, or rows that are not lists, saves the blessing alone."""
+    assert store.save_blessing({}) == 1
+    assert store.save_blessing({"rows": "x", "rewards": 5}) == 2
+    assert db.select("SELECT time, level FROM blessings ORDER BY blessing_id") == [
+        {"time": 0, "level": -1},
+        {"time": 0, "level": -1},
+    ]
+    assert db.select("SELECT * FROM blessingitems") == []

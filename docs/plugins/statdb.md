@@ -57,7 +57,7 @@ can be upgraded, the plugin logs the error and loads without a database. Its com
 
 The database is `stats.sqlite` in the plugin's data directory,
 `<BASTPROXY_HOME>/data/plugins/plugins.aardwolf.statdb/`. It is opened through bastproxy's
-`plugins.core.sqldb:database.add` and its `user_version` is 17, the old plugin's final version.
+`plugins.core.sqldb:database.add` and its `user_version` is 18. The old plugin's final version was 17; version 18 adds the blessing tables.
 
 A `BASTPROXY_HOME` holds one character. The `stats` rows carry the character's `name`, but the
 other tables do not, so the plugin does not keep two characters apart. When a whois arrives for a
@@ -74,14 +74,24 @@ warning and sends the same message to the client, then saves the whois as before
 | `campaigns`, `cpmobs` | one row per campaign and its mobs | cp events |
 | `gquests`, `gqmobs` | one row per global quest and its mobs | gq events |
 | `mobkills` | one row per mob kill | mob kill event |
+| `blessings`, `blessingitems` | one row per daily blessing and its items | daily received event |
 
-The CREATE statements are the old version 17 text with the columns in the same order, because the
-plugin inserts by position and a database from the old plugin must keep working. A test compares
-them with a copy of the old text.
+The CREATE statements of the old tables are the old version 17 text with the columns in the same
+order, because the plugin inserts by position and a database from the old plugin must keep
+working. A test compares them with a copy of the old text. The two blessing tables are new:
 
-**Versions.** A file at version 17 opens with no change. A file at version 12 to 16 is rebuilt, one
-table at a time, into the final layout, with its rows and ids kept, after a backup named
-`stats_<version>` in the `archive` directory. The steps are ports of the old ones:
+- `blessings`: `blessing_id`, `time` (epoch seconds of the receive line) and `level` (the total
+  level from GMCP when it was saved).
+- `blessingitems`: `item_id`, `blessing_id`, `kind`, `text`, `amount`, `seconds` and `onetime`. A
+  timed blessing has `onetime` 0, its count in `amount` (None where it has none) and its time left
+  in `seconds`. A one-time reward has `onetime` 1, its amount (gold, trains, lottery tickets,
+  None where there is none) and `seconds` None. `text` is the row or reward text, or the skill
+  for an `instinct` reward. A new kind of blessing needs no schema change.
+
+**Versions.** A file at version 18 opens with no change. A file at version 17 gets the two blessing
+tables, after a backup. A file at version 12 to 16 is rebuilt, one table at a time, into the final
+layout, with its rows and ids kept, after a backup named `stats_<version>` in the `archive`
+directory. The steps are ports of the old ones:
 
 | Step | Table | Change |
 | :--- | :--- | :--- |
@@ -90,6 +100,7 @@ table at a time, into the final layout, with its rows and ids kept, after a back
 | 15 | `gquests` | adds `extended`, 1 for a completed global quest |
 | 16 | `quests` | adds `tierqp` (from the old `tier`), `opk` and `hardcore` |
 | 17 | `levels` | adds `battlelearntrains` |
+| 18 | `blessings`, `blessingitems` | creates each table when it is missing (new in this plugin) |
 
 A file older than version 12 is refused with an error naming its version: the old plugin could not
 upgrade it either. A rebuild leaves a table that is already in its final layout alone, so the
@@ -154,6 +165,8 @@ because it needs a query; `/aardwolf/statdb/` still lists it.
 | `cpmobs` | `cps -n` | cp_id, name, location |
 | `gqs` | `gqs` | id, lvl (`T R L`), qp, qm, tp, tn, pr, gold, mobs, mins, won |
 | `gqmobs` | `gqs -n` | gq_id, num, name, location |
+| `blessings` | | id, date (UTC), lvl, xk, qq, gk, lt, il, gold, tn, lot, other |
+| `blessingitems` | | blessing_id, kind, text, amount, seconds, onetime |
 | `mobs` | `mobs` | time (UTC), lvl, mob, txp, xp, rxp, oxp, tp, flags (B V A S D I), gold, room |
 | `comp?first=&second=` | `comp` | the comparison text; both names are required (400), an unknown one is 404 |
 | `chart/qp-per-day` | | quest points per day, the newest `chartdays` days (30) |
@@ -174,6 +187,8 @@ here has a label that is a whole word already.
 | `cpmobs` | CP: Campaign number |
 | `gqs` | ID: Global quest number; Lvl: Tier, remort and level; QP: Quest points; QM: Mob quest points; TP: Trivia points; TN: Trains; PR: Practices; Mins: Minutes taken |
 | `gqmobs` | GQ: Global quest number; Num: Mob count |
+| `blessings` | ID: Daily blessing number; Lvl: Level; XK: Double experience kills; QQ: Double quest point quests; GK: Bonus gold kills; LT: Bonus train levels or powerups; IL: Instant levels or powerups; TN: Bonus training sessions; LOT: Lottery tickets; Other: Other blessings and rewards |
+| `blessingitems` | Text: Description of the blessing or reward; Amount: Count or amount; Left: Seconds of time left; One: One-time reward (1) or timed blessing (0); Blessing: Daily blessing number |
 | `mobs` | Lvl: Level; TXP: Total experience; XP: Experience; RXP: Rare kill bonus experience; OXP: Bonus experience (D double, E daily blessing); TP: Trivia point mob |
 
 The text reports spell the same names out: the summaries use full words (`Database Stats`,
@@ -196,7 +211,10 @@ the text commands show a formatted length. Dates are UTC. `result` is `Done` or 
 **Links and detail views.** Some cells are links, each a path on this site:
 
 - `quests` and `levels` `id` link to `?f_id=<id>` on the same page.
-- `cps` `id` links to `cpmobs?f_cp_id=<id>` and `gqs` `id` to `gqmobs?f_gq_id=<id>`.
+- `cps` `id` links to `cpmobs?f_cp_id=<id>`, `gqs` `id` to `gqmobs?f_gq_id=<id>` and `blessings`
+  `id` to `blessingitems?f_blessing_id=<id>`. The `blessings` page sums the timed counts (xk to
+  il) and the one-time gold, trains and lottery tickets of each blessing, and `other` lists the
+  text of the kinds it has no column for (`unknown`, `other`, `instinct`, `trivia`, `cptrivia`).
 - `mobs` `room` links to the core mapper's `/client/mapper/room?uid=<room>`. The cell is plain
   and empty when no room is set (room 0 or -1).
 
@@ -273,6 +291,7 @@ payload it is given, and a column that is not in the payload takes its SQL defau
 | `level_gain` | `type` (`level` or `pup`), `level`, `totallevels`, `starttime`, `str`, `int`, `wis`, `dex`, `con`, `luc`, `hp`, `mp`, `mv`, `pracs`, `trains`, `bonustrains`, `blessingtrains`, `battlelearntrains` | `save_level` |
 | `level_hero`, `level_superhero`, `level_tier` | none; the total level comes from GMCP | `hero_milestone` and `add_milestone` |
 | `level_remort` | none; `char.base.remorts`, `char.base.tier` and the total level come from GMCP | `apply_remort`, then a milestone |
+| `daily_received` | `time`, `level` (added from GMCP), `rows` (a list of `kind`, `text`, `count`, `left`) and `rewards` (a list of `kind`, `text`, `amount`) | `save_blessing` |
 | `mobk_kill` | `name`, `xp`, `rarexp`, `bonusxp`, `blessingxp`, `totalxp`, `noexp`, `gold`, `tp`, `time`, `vorpal`, `banishment`, `assassinate`, `slit`, `disintegrate`, `deathblow`, `wielded_weapon`, `second_weapon`, `room_id`, `level` | `save_mobkill` |
 
 A global quest event counts a win in `gquestswon` only when `won` is 1. A level event with
