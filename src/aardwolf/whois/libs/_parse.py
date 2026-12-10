@@ -1,5 +1,6 @@
 """Regexes and pure helpers that turn whois output and GMCP values into the whois state."""
 
+import re
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
@@ -24,10 +25,19 @@ POWERUP_REGEX = (
     r"(?P<pval2>[\w\d\s]*)\s*\]\s*$"
 )
 END_REGEX = r"^-{74,74}$"
+# the last line of the reply, after the footer line
+WARINFO_REGEX = r"^To see warfare stats, use 'warinfo <player>'$"
+# the built-in trigger that sees every line
+ALL_LINES_ID = "t_plugins.core.triggers_all"
 # the most lines hidden after the opening line: a whois reply is about 30 lines including blanks,
 # so the cap only stops a window that never closes. mudcmds counts the opening line too, so the
 # command type gets HIDE_MAX_LINES + 1
 HIDE_MAX_LINES = 60
+
+
+def is_reply_end(text: str, is_prompt: bool) -> bool:
+    """Return True when the line ends the whois reply: the warinfo hint, or a prompt."""
+    return is_prompt or re.fullmatch(WARINFO_REGEX, text) is not None
 
 
 def _int(value: object, default: int = 0) -> int:

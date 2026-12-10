@@ -76,7 +76,8 @@ refreshed by a new `campaign check`.
   The window is the `hide_output` option of the core mudcmds command types `cpcheck` and
   `cpinfo`. It opens at the first line of the reply, which is any line a trigger of the
   group flagged `omit` matches (`hide_start` is built from those triggers), and closes at the first prompt after
-  the plugin calls `command.finish`. The state triggers still fire on hidden lines, so `cantake`,
+  the plugin calls `command.finish`. Lines that arrive between the reply and the prompt are hidden
+  too, because the reply's last line is not known (#336). The state triggers still fire on hidden lines, so `cantake`,
   need to level and `shtime` update. A `campaign check`, `cp check` or `campaign info` the player
   types is shown in full, because mudcmds hides only the output of a command it sent. No cp trigger omits a line: the mudcmds hide window (the queued command only, never a typed one) hides the output, and the `omit` flag of a trigger spec only marks the lines that open it. If the
   command never finishes, the window ends at the cap (mudcmds counts the opening line, so the types

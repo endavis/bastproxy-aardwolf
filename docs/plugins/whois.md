@@ -53,9 +53,11 @@ It depends on the events, triggers, watch and mudcmds core plugins.
 - **Hiding.** Every queued whois is hidden from the client, whether this plugin or another plugin
   queued it through `mudcmds`. The window is the `hide_output` option of the `whois` command type,
   with the 74-dash line as `hide_start`. mudcmds arms it when it sends the whois, opens it at the
-  first 74-dash line of the reply and hides every following line, blank lines and the prompt
-  included. The closing dashes call `command.finish`, and the window closes at the prompt (marked
-  by promptfix). It also closes at the cap (the type passes `HIDE_MAX_LINES` + 1 because mudcmds
+  first 74-dash line of the reply and hides every following line, blank lines included. The
+  type sets `hide_close_on_text`: the plugin calls `command.finish` on the last line of the reply,
+  `To see warfare stats, use 'warinfo <player>'`, and the first text line after it closes the
+  window and is shown (#336). If the hint is missing, the prompt finishes the command and the
+  window closes there. It also closes at the cap (the type passes `HIDE_MAX_LINES` + 1 because mudcmds
   counts the opening line) with a WARNING from mudcmds, at the command timeout, or on disconnect.
   A typed `whois` or `whoi` is shown in full, and parsing and the event are the same either way.
   One difference: mudcmds cannot tell a typed reply from the queued one, so a whois typed after a
@@ -63,10 +65,11 @@ It depends on the events, triggers, watch and mudcmds core plugins.
   finishes or times out.
 - **End.** The trigger `whoisend` matches the line of 74 dashes. It is not in the group: it is
   turned on at the header, so the dashed line above the header cannot end the whois. At the end
-  line the plugin sets `totallevels`, saves the state, turns the triggers off, raises the event and
-  calls `plugins.core.mudcmds:command.finish("whois")`. The call does nothing when the current
+  line the plugin sets `totallevels`, saves the state, turns the triggers off and raises the event.
+  It then watches every line for the warinfo hint or a prompt and calls
+  `plugins.core.mudcmds:command.finish("whois")` there. The call does nothing when the current
   command is not a queued whois, as for a typed whois.
-- **Disconnect.** A MUD disconnect turns the group and `whoisend` off, so a whois cut off by a disconnect does not leave
+- **Disconnect.** A MUD disconnect turns the group, `whoisend` and the every-line watch off, so a whois cut off by a disconnect does not leave
   the triggers on. mudcmds closes the hide window.
 - **Persistence.** The state is a `PersistentDict` in `whois.txt` in the plugin's data directory.
   It is synced at the end line and by the `save` hook, which runs on unload and reload.

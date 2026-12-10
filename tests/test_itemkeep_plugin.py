@@ -13,6 +13,7 @@ from mudcmds_support import CoreHide
 
 import aardwolf
 from aardwolf.itemkeep.libs import (
+    ALL_LINES_ID,
     EVENT_EQ_INVENTORY_ADDED,
     EVENT_EQ_INVENTORY_REMOVED,
     EVENT_EQ_REMOVED,
@@ -73,6 +74,7 @@ class FakeApi:
             "plugins.core.mudcmds:command.finish": self._command_finish,
             "plugins.core.triggers:trigger.add": self._trigger_add,
             "plugins.core.triggers:trigger.register": self._trigger_register,
+            "plugins.core.triggers:trigger.unregister": self._trigger_unregister,
             "plugins.core.triggers:group.toggle.enable": self._group_toggle,
         }
         return table[name]
@@ -95,6 +97,10 @@ class FakeApi:
 
     def _trigger_register(self, trigger_id: str, func: Callable[..., Any]) -> bool:
         self.callbacks[trigger_id] = func
+        return True
+
+    def _trigger_unregister(self, trigger_id: str, func: Callable[..., Any]) -> bool:
+        self.callbacks.pop(trigger_id, None)
         return True
 
     def _group_toggle(self, group: str, flag: bool) -> bool:
@@ -124,6 +130,9 @@ class FakeApi:
                 if match and name in self.callbacks:
                     self.record = {"matches": match.groupdict(), "line": line}
                     self.callbacks[name]()
+            if ALL_LINES_ID in self.callbacks:
+                self.record = {"matches": {}, "line": line}
+                self.callbacks[ALL_LINES_ID]()
             (self.shown if line.send else self.hidden).append(text)
 
     def enabled(self) -> set[str]:
@@ -263,7 +272,7 @@ def test_beforef_starts_the_command_and_turns_the_group_on(env: Env) -> None:
 
 def test_the_reply_finishes_the_command_and_turns_the_group_off(env: Env) -> None:
     env.queued_keep(1234)
-    env.fake.feed([REPLY])
+    env.fake.feed([REPLY, *REPLY_TAIL])
     assert env.fake.finished == [TYPE_KEEP]
     assert env.fake.group_toggles == [(GROUP, True), (GROUP, False)]
     assert env.fake.enabled() == set()
@@ -335,6 +344,63 @@ def test_inventory_removed_with_a_bad_item_changes_nothing(
     assert env.fake.queued == [(TYPE_KEEP, "1234")]
 
 
-def test_the_type_does_not_close_on_text(env: Env) -> None:
-    """The keep finishes on the first reply line; the NOTE lines rely on hiding to the prompt."""
-    assert "hide_close_on_text" not in env.fake.types[TYPE_KEEP]
+def test_the_type_closes_its_window_on_text(env: Env) -> None:
+    """The first text line after the finish closes the window and is shown (#336)."""
+    assert env.fake.types[TYPE_KEEP]["hide_close_on_text"] is True
+
+
+def test_a_line_after_the_kept_reply_is_shown(env: Env) -> None:
+    """The {invitem} line finishes a kept reply; the next text line is shown."""
+    env.queued_keep(1234)
+    env.fake.feed([REPLY, *REPLY_TAIL])
+    env.fake.feed(["A made-up line"])
+    env.fake.feed([PROMPT], prompt=True)
+    assert env.fake.hidden == [REPLY, *REPLY_TAIL]
+    assert env.fake.shown == ["A made-up line", PROMPT]
+    assert env.fake.finished == [TYPE_KEEP]
+    assert not env.fake.core.is_open()
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Your made-up blade is already kept. Use 'unkeep' to remove it.",
+        "You do not have that item.",
+    ],
+)
+def test_a_line_after_a_one_line_reply_is_shown(env: Env, reply: str) -> None:
+    """A one-line reply finishes at once; the next text line is shown."""
+    env.queued_keep(1234)
+    env.fake.feed([reply, "A made-up line"])
+    assert env.fake.hidden == [reply]
+    assert env.fake.shown == ["A made-up line"]
+    assert env.fake.finished == [TYPE_KEEP]
+    assert ALL_LINES_ID not in env.fake.callbacks
+
+
+def test_the_prompt_finishes_when_no_invitem_comes(env: Env) -> None:
+    """A kept reply with no {invitem} line finishes at the prompt."""
+    env.queued_keep(1234)
+    env.fake.feed([REPLY, REPLY_TAIL[0]])
+    assert env.fake.finished == []
+    env.fake.feed([PROMPT], prompt=True)
+    assert env.fake.finished == [TYPE_KEEP]
+    assert env.fake.hidden == [REPLY, REPLY_TAIL[0], PROMPT]
+    assert ALL_LINES_ID not in env.fake.callbacks
+
+
+def test_timeout_and_disconnect_stop_the_tail_watch(env: Env) -> None:
+    """The every-line watch is off after the timeout, a disconnect and a new keep."""
+    for stop in (
+        env.fake.registered[f"cmd_{TYPE_KEEP}_timeout"],
+        env.plugin._eventcb_disconnect,
+    ):
+        env.queued_keep(1234)
+        env.fake.feed([REPLY])
+        assert ALL_LINES_ID in env.fake.callbacks
+        stop()
+        assert ALL_LINES_ID not in env.fake.callbacks
+    env.queued_keep(1234)
+    env.fake.feed([REPLY])
+    env.queued_keep(1234)
+    assert ALL_LINES_ID not in env.fake.callbacks

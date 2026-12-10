@@ -1,6 +1,7 @@
 """Pure helpers for the itemkeep plugin."""
 
 from ._itemkeep import (
+    ALL_LINES_ID,
     EVENT_DISCONNECT,
     EVENT_EQ_INVENTORY_ADDED,
     EVENT_EQ_INVENTORY_REMOVED,
@@ -8,6 +9,8 @@ from ._itemkeep import (
     EVENT_EQ_TAKEN,
     GROUP_REPLY,
     HIDE_MAX,
+    INVITEM_REGEX,
+    KEEP_ADDED_REGEX,
     KEEP_CMD,
     KEEP_HIDE_START,
     KEEP_REGEX,
@@ -18,7 +21,9 @@ from ._itemkeep import (
     TRIGGERS,
     TYPE_KEEP,
     TriggerSpec,
+    has_tail,
     is_kept,
+    is_reply_end,
     keep_serial,
     setting_name,
     should_keep,
@@ -26,6 +31,7 @@ from ._itemkeep import (
 )
 
 __all__ = [
+    "ALL_LINES_ID",
     "EVENT_DISCONNECT",
     "EVENT_EQ_INVENTORY_ADDED",
     "EVENT_EQ_INVENTORY_REMOVED",
@@ -33,6 +39,8 @@ __all__ = [
     "EVENT_EQ_TAKEN",
     "GROUP_REPLY",
     "HIDE_MAX",
+    "INVITEM_REGEX",
+    "KEEP_ADDED_REGEX",
     "KEEP_CMD",
     "KEEP_HIDE_START",
     "KEEP_REGEX",
@@ -43,7 +51,9 @@ __all__ = [
     "TRIGGERS",
     "TYPE_KEEP",
     "TriggerSpec",
+    "has_tail",
     "is_kept",
+    "is_reply_end",
     "keep_serial",
     "setting_name",
     "should_keep",

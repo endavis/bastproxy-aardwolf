@@ -14,7 +14,7 @@ from mudcmds_support import CoreHide
 from statdb_support import make_db
 
 import aardwolf
-from aardwolf.whois.libs import END_REGEX, HIDE_MAX_LINES
+from aardwolf.whois.libs import ALL_LINES_ID, END_REGEX, HIDE_MAX_LINES
 
 if TYPE_CHECKING:
     from aardwolf.whois.plugin._whois import WhoisPlugin
@@ -51,6 +51,7 @@ REAL_REPLY = [
     "",
     PROMPT,
 ]
+WARINFO = REAL_REPLY[8]
 GMCP: dict[str, Any] = {
     "char.base.name": "Bast",
     "char.status.level": 50,
@@ -103,6 +104,7 @@ class FakeApi:
             "libs.api:character.is.active": lambda: self.active,
             "plugins.core.triggers:trigger.add": self._trigger_add,
             "plugins.core.triggers:trigger.register": self._trigger_register,
+            "plugins.core.triggers:trigger.unregister": self._trigger_unregister,
             "plugins.core.triggers:trigger.toggle.enable": self._trigger_toggle,
             "plugins.core.triggers:group.toggle.enable": self._group_toggle,
             "libs.net.protocols:gmcp.value.get": self.gmcp.get,
@@ -137,6 +139,10 @@ class FakeApi:
 
     def _trigger_register(self, trigger_id: str, func: Callable[..., Any]) -> bool:
         self.callbacks[trigger_id] = func
+        return True
+
+    def _trigger_unregister(self, trigger_id: str, func: Callable[..., Any]) -> bool:
+        self.callbacks.pop(trigger_id, None)
         return True
 
     def _trigger_toggle(self, name: str, flag: bool) -> bool:
@@ -176,6 +182,9 @@ class FakeApi:
                 if match and name in self.callbacks:
                     self.record = {"matches": match.groupdict(), "line": line}
                     self.callbacks[name]()
+            if ALL_LINES_ID in self.callbacks:
+                self.record = {"matches": {}, "line": line}
+                self.callbacks[ALL_LINES_ID]()
             (self.shown if line.send else self.hidden).append(text)
 
     def enabled(self) -> set[str]:
@@ -308,7 +317,7 @@ def test_single_class_typed_whois(env: Env) -> None:
         "whois3",
         "whoispowerup",
     }
-    env.fake.feed(SINGLE)
+    env.fake.feed([*SINGLE, WARINFO])
     assert len(env.fake.raised) == 1
     name, payload = env.fake.raised[0]
     assert name == "ev_plugins.aardwolf.whois_received"
@@ -326,9 +335,9 @@ def test_single_class_typed_whois(env: Env) -> None:
 
 
 def test_queued_whois_calls_finish(env: Env) -> None:
-    """A queued whois: beforef starts it, and the end line finishes the command."""
+    """A queued whois: beforef starts it, and the warinfo line finishes the command."""
     env.queued_whois()
-    env.fake.feed(SINGLE)
+    env.fake.feed([*SINGLE, WARINFO])
     assert len(env.fake.raised) == 1
     assert env.fake.finished == ["whois"]
 
@@ -610,6 +619,42 @@ def test_marked_prompt_from_promptfix_closes_the_window(
     assert not [r for r in caplog.records if "reached its cap" in r.getMessage()]
 
 
-def test_the_type_does_not_close_on_text(env: Env) -> None:
-    """The footer is not the last reply line; the lines after it rely on hiding to the prompt."""
-    assert "hide_close_on_text" not in env.fake.types["whois"]
+def test_the_type_closes_its_window_on_text(env: Env) -> None:
+    """The first text line after the finish closes the window and is shown (#336)."""
+    assert env.fake.types["whois"]["hide_close_on_text"] is True
+
+
+def test_a_line_after_the_reply_is_shown(env: Env) -> None:
+    """A queued whois: the warinfo line finishes it, then the next text line is shown."""
+    env.queued_whois()
+    env.fake.feed(REAL_REPLY[:10])
+    env.fake.feed(["A made-up line", "Another made-up line"])
+    env.fake.feed([PROMPT], prompt=True)
+    assert env.fake.hidden == REAL_REPLY[:10]
+    assert env.fake.shown == ["A made-up line", "Another made-up line", PROMPT]
+    assert env.fake.finished == ["whois"]
+    assert not env.fake.core.is_open()
+
+
+def test_the_prompt_finishes_when_the_hint_is_missing(env: Env) -> None:
+    """Without the warinfo hint the prompt ends the reply and finishes the command."""
+    env.queued_whois()
+    env.fake.feed([*REAL_REPLY[:8], "", PROMPT], is_prompt=lambda text: text == PROMPT)
+    assert env.fake.finished == ["whois"]
+    assert env.fake.hidden == [*REAL_REPLY[:8], "", PROMPT]
+    assert not env.fake.core.is_open()
+    assert ALL_LINES_ID not in env.fake.callbacks
+
+
+def test_disconnect_and_a_new_whois_stop_the_tail_watch(env: Env) -> None:
+    """The every-line watch is off after a disconnect and after a new whois starts."""
+    env.queued_whois()
+    env.fake.feed(REAL_REPLY[:8])
+    assert ALL_LINES_ID in env.fake.callbacks
+    env.disconnect()
+    assert ALL_LINES_ID not in env.fake.callbacks
+    env.queued_whois()
+    env.fake.feed(REAL_REPLY[:8])
+    assert ALL_LINES_ID in env.fake.callbacks
+    env.typed_whois()
+    assert ALL_LINES_ID not in env.fake.callbacks

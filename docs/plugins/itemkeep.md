@@ -46,11 +46,13 @@ so it does not load until asked.
   or the vault) stays unkept.
 - **The `keep` is a hidden queued command.** It goes through the mudcmds queue as the type
   `itemkeep_keep`, so the client does not see the command's reply. The hide window opens at the
-  reply line and closes at the prompt after the command finishes, so that prompt is hidden too,
-  as in eq and itemid. A `keep` you type yourself is never hidden or parsed.
-- **Finishing.** A trigger group is on only while the command is in flight. A reply line finishes
-  the command. When no reply matches, the mudcmds timeout frees the queue and the group is turned
-  off.
+  reply line. The type sets `hide_close_on_text`, so once the command finishes, the first text line
+  after it closes the window and is shown, and the blank lines and the prompt stay hidden (#336). A `keep` you type yourself is never hidden or parsed.
+- **Finishing.** A trigger group is on only while the command is in flight. An "already kept" or
+  "do not have" reply finishes the command at once. A kept reply is followed by note lines and an
+  `{invitem}` line, so the plugin then watches every line and finishes on the `{invitem}` line, or
+  at the prompt if it does not come. When no reply matches, the mudcmds timeout frees the queue
+  and the group and the watch are turned off.
 - Logging in does not keep anything: eq's first read of the inventory raises no events.
 
 ## Settings
@@ -78,9 +80,9 @@ Your white Piano Key is already kept. Use 'unkeep' to remove it.
 You do not have that item.
 ```
 
-These were recorded on a live character. The first line of each reply finishes the command; the
-note lines and the `{invitem}` line that follow a keep are hidden with the reply, up to and
-including the prompt. A reply that matches none is shown to the client and the timeout ends the
+These were recorded on a live character. A one-line reply finishes the command; for a kept
+reply the note lines and the `{invitem}` line are hidden with it, and the `{invitem}` line
+finishes the command. The first text line after that is shown. A reply that matches none is shown to the client and the timeout ends the
 command.
 
 ## Events
@@ -117,5 +119,6 @@ The old `AUTOLOAD = False` is now `PLUGIN_REQUIRED = False`.
   so its entry stays until disconnect.
 - An item whose serial eq has not cached when invmon 4 arrives is missed: eq raises only `eq_put`
   with no item and refreshes, and the refreshed read raises nothing.
+- A kept reply with no `{invitem}` line stays hidden up to the prompt.
 - A `keep` reply other than the three recorded ones is shown, and the command waits for the
   timeout.
