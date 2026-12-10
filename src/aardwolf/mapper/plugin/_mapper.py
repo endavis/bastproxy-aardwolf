@@ -215,6 +215,7 @@ from ..libs import (
     route_step,
     serial_arg,
     step_cell,
+    step_portal_serial,
     table_data,
     table_view,
     to_int,
@@ -305,6 +306,11 @@ class MapperPlugin(BasePlugin):
         )
         self._taken: dict[str, Any] | None = None
         self._held_walk: tuple[Sequence[tuple[float, list[str]] | PortalStep], int] | None = None
+        # the walk_id of the held walk and of the last movement call (#347)
+        self._held_id: int | None = None
+        self._movement_id: int | None = None
+        # (walk_id, opens kept back) after an item portal of a goto's path
+        self._after_portal: tuple[int, dict[tuple[str, str], list[str]]] | None = None
         self._closed: frozenset[str] = frozenset()
         self._closed_at = 0
         self._exit_set: frozenset[str] = frozenset()
@@ -861,6 +867,7 @@ class MapperPlugin(BasePlugin):
         """The walk stopped or failed: drop the commands still waiting, put the portal back."""
         self._send_token += 1
         self._held_walk = None
+        self._clear_walk_ids()
         self._assumed_token += 1
         self._restore_portal()
         self._doors(False)
@@ -1105,6 +1112,37 @@ class MapperPlugin(BasePlugin):
         """
         if not self._walking():
             self._record_route(step)
+        commands = self._door_commands(step)
+        walk_id = self._walk_of(step)
+        if self._walking() or walk_id is None:
+            return commands
+        if self._after_portal is not None and self._after_portal[0] != walk_id:
+            self._after_portal = None
+        if step_portal_serial(step) is not None:
+            self._after_portal = (walk_id, {})
+        elif commands and self._after_portal is not None:
+            # after an item portal the walk is held until landing: keep the open for its step
+            key = (str(step.get("fromuid")), str(step.get("dir")))
+            self._after_portal[1][key] = commands
+            return []
+        return commands
+
+    @staticmethod
+    def _walk_of(step: dict[str, Any]) -> int | None:
+        """Return the walk_id of a walk step, or None when it has none."""
+        walk_id = step.get("walk_id")
+        if isinstance(walk_id, int) and not isinstance(walk_id, bool):
+            return walk_id
+        return None
+
+    def _clear_walk_ids(self) -> None:
+        """Forget which goto the held walk and the kept-back opens belong to."""
+        self._held_id = None
+        self._after_portal = None
+        self._movement_id = None
+
+    def _door_commands(self, step: dict[str, Any]) -> list[str]:
+        """Return the open for a step's exit when it is a known door or shows closed."""
         direction = door_direction(step)
         if direction is None:
             return []
@@ -1152,8 +1190,20 @@ class MapperPlugin(BasePlugin):
 
     def _movement(self, steps: list[dict[str, Any]]) -> list[str]:
         """Turn walk steps into commands; the commands after a wait are sent later."""
-        plan = movement_plan(steps)
+        walk_id = self._walk_of(steps[0]) if steps else None
+        before = None
+        if walk_id is not None and self._after_portal and self._after_portal[0] == walk_id:
+            before = self._after_portal[1] or None
+        plan = movement_plan(steps, before)
+        held = self._held_walk
+        if walk_id is not None and walk_id == self._held_id and held is not None:
+            # the rest of the goto that is held behind a portal: it follows the held chunks
+            self._held_walk = ([*held[0], *plan], held[1])
+            return []
         self._send_token += 1
+        self._held_walk = None
+        self._held_id = None
+        self._movement_id = walk_id
         while plan:
             head = plan[0]
             if not isinstance(head, PortalStep):
@@ -1182,10 +1232,12 @@ class MapperPlugin(BasePlugin):
     ) -> None:
         """Keep the rest of a walk until the portal's room arrives and the gear is back."""
         self._held_walk = (chunks, token) if chunks else None
+        self._held_id = self._movement_id if chunks else None
 
     def _release_walk(self) -> None:
         """Send the held rest of the walk, unless a newer walk or a cancel came first."""
         held, self._held_walk = self._held_walk, None
+        self._clear_walk_ids()
         if held is not None and held[1] == self._send_token:
             self._send_rest(held[0], held[1])
 
@@ -1193,6 +1245,7 @@ class MapperPlugin(BasePlugin):
         """Drop the commands waiting to be sent, and any custom exit being recorded."""
         self._send_token += 1
         self._held_walk = None
+        self._clear_walk_ids()
         self._cexit_token += 1
         self._pending_cexit = None
         self._taken = None

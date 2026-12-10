@@ -2134,3 +2134,132 @@ def test_disconnect_forgets_the_previous_room(env: Env) -> None:
     assert env.plugin._previous == "1234"
     env.plugin._eventcb_disconnect()
     assert env.plugin._previous is None
+
+
+# an item portal followed by a door in one goto (#347)
+
+
+def goto(env: Env, walk_id: int, *steps: dict[str, Any]) -> list[str]:
+    """Run a goto's steps as the core mapper's `_goto_commands` does, with one walk_id."""
+    commands: list[str] = []
+    run: list[dict[str, Any]] = []
+    before: list[str] = []
+    movement = env.fake.callbacks["movement"]
+    for raw in steps:
+        step = {**raw, "walk_id": walk_id}
+        extras = env.fake.callbacks["step"](step)
+        if run and extras:
+            commands.extend([*before, *movement(run)])
+            run, before = [], []
+        if not run:
+            before = extras
+        run.append(step)
+    if run:
+        commands.extend([*before, *movement(run)])
+    return commands
+
+
+DOOR_N: dict[str, Any] = {"fromuid": "1236", "dir": "n", "requirement": {"door": True}}
+DOOR_W: dict[str, Any] = {"fromuid": "1237", "dir": "w", "requirement": {"door": True}}
+
+
+def test_goto_door_after_a_portal_is_sent_in_order_after_landing(env: Env) -> None:
+    """A door after the portal keeps the whole tail held: move, open, then the rest in order."""
+    stock_eq(env)
+    steps = [PORTAL_STEP, {"fromuid": "1235", "dir": "e"}, DOOR_N, {"fromuid": "1238", "dir": "s"}]
+    assert goto(env, 1, *steps) == []
+    assert env.fake.mud == [ENTER]
+    env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER, ["e"], ["open n"], ["run ns"]]
+    assert env.plugin._held_walk is None
+
+
+def test_goto_two_doors_after_a_portal(env: Env) -> None:
+    """Each door after a portal gets its open in front of its own step."""
+    stock_eq(env)
+    steps = [PORTAL_STEP, DOOR_N, {"fromuid": "1238", "dir": "s"}, DOOR_W]
+    assert goto(env, 1, *steps) == []
+    env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER, ["open n"], ["run ns"], ["open w"], ["w"]]
+
+
+def test_goto_new_walk_id_cancels_the_held_walk(env: Env) -> None:
+    """A goto with another walk_id drops the held walk of the first one."""
+    stock_eq(env)
+    goto(env, 1, PORTAL_STEP, DOOR_N)
+    assert bool(env.plugin._held_walk)
+    assert goto(env, 2, {"fromuid": "5", "dir": "n"}) == ["n"]
+    assert env.plugin._held_walk is None
+    env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER]
+
+
+def test_goto_without_a_portal_is_unchanged(env: Env) -> None:
+    """A path with a door and no portal splits the run at the door as before."""
+    steps = [{"fromuid": "1", "dir": "n"}, DOOR_N, {"fromuid": "1238", "dir": "s"}]
+    assert goto(env, 1, *steps) == ["n", "open n", "run ns"]
+    assert env.plugin._after_portal is None
+    assert env.fake.callbacks["step"]({**DOOR_N, "walk_id": 3}) == ["open n"]
+
+
+def test_goto_door_before_the_portal_opens_at_once(env: Env) -> None:
+    """A door ahead of the portal is opened as before; the portal's tail stays held."""
+    stock_eq(env)
+    steps = [DOOR_N, PORTAL_STEP, {"fromuid": "1235", "dir": "e"}]
+    assert goto(env, 1, *steps) == ["open n", "n"]
+    assert env.fake.mud == []
+    env.run_tasks()
+    assert env.fake.mud == [ENTER]
+    env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER, ["e"]]
+
+
+def test_movement_with_the_held_walk_id_is_appended(env: Env) -> None:
+    """A movement call of the held walk joins the held chunks and does not bump the token."""
+    stock_eq(env)
+    movement = env.fake.callbacks["movement"]
+    first = [{**PORTAL_STEP, "walk_id": 4}, {"fromuid": "1235", "dir": "e", "walk_id": 4}]
+    assert movement(first) == []
+    token = env.plugin._send_token
+    assert movement([{"fromuid": "1236", "dir": "n", "walk_id": 4}]) == []
+    assert env.plugin._send_token == token
+    env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER, ["e"], ["n"]]
+
+
+def test_walk_step_by_step_defers_nothing(env: Env) -> None:
+    """While the core mapper walks step by step, an open after a portal is returned at once."""
+    stock_eq(env)
+    env.fake.callbacks["step"]({**PORTAL_STEP, "walk_id": 1})
+    assert env.plugin._after_portal == (1, {})
+    walking(env, DOOR_N)
+    assert env.fake.callbacks["step"]({**DOOR_N, "walk_id": 1}) == ["open n"]
+    assert env.plugin._after_portal == (1, {})
+
+
+def test_walk_failed_clears_the_walk_state(env: Env) -> None:
+    """A failed walk forgets the held walk, its id and the kept-back opens."""
+    stock_eq(env)
+    goto(env, 1, PORTAL_STEP, DOOR_N)
+    assert bool(env.plugin._after_portal)
+    held_id = env.plugin._held_id
+    assert held_id == 1
+    env.plugin._eventcb_walk_failed()
+    assert env.plugin._held_walk is None
+    assert env.plugin._held_id is None
+    assert env.plugin._after_portal is None
+    assert env.plugin._movement_id is None
+
+
+def test_step_without_a_walk_id_is_not_deferred(env: Env) -> None:
+    """A step with no int walk_id (or a bool) keeps the old behavior."""
+    stock_eq(env)
+    env.fake.callbacks["step"](PORTAL_STEP)
+    assert env.fake.callbacks["step"](DOOR_N) == ["open n"]
+    env.fake.callbacks["step"]({**PORTAL_STEP, "walk_id": True})
+    assert env.fake.callbacks["step"]({**DOOR_N, "walk_id": True}) == ["open n"]

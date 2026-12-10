@@ -567,16 +567,31 @@ class PortalStep:
     serial: int
 
 
-def movement_plan(steps: list[dict[str, Any]]) -> list[tuple[float, list[str]] | PortalStep]:
+def step_portal_serial(step: Mapping[str, Any]) -> int | None:
+    """Return the serial of the item portal a walk step uses, or None for any other step."""
+    return portal_serial(step.get("dir")) if step.get("fromuid") in ANYWHERE else None
+
+
+def movement_plan(
+    steps: list[dict[str, Any]],
+    before: Mapping[tuple[str, str], list[str]] | None = None,
+) -> list[tuple[float, list[str]] | PortalStep]:
     """Turn walk steps into (delay seconds, commands) chunks and the portal item steps.
 
     The steps between two item portals are turned into chunks as `movement_chunks` does.
+    `before` maps (str(fromuid), str(dir)) to commands sent in a chunk of their own just
+    before that step; with None the plan is the same as without it.
     """
     plan: list[tuple[float, list[str]] | PortalStep] = []
     segment: list[dict[str, Any]] = []
     for step in steps:
-        serial = portal_serial(step.get("dir")) if step.get("fromuid") in ANYWHERE else None
+        serial = step_portal_serial(step)
         if serial is None:
+            extra = before.get((str(step.get("fromuid")), str(step.get("dir")))) if before else None
+            if extra:
+                plan.extend(movement_chunks(segment))
+                segment = []
+                plan.append((0.0, list(extra)))
             segment.append(step)
             continue
         plan.extend(movement_chunks(segment))

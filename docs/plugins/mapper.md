@@ -132,7 +132,9 @@ core `plugins.client.mapper`, so loading it loads them too.
   - *Walking.* A walk through the exit takes the item, holds it and sends `enter` at that step,
     through eq's `portal.use`, then puts it back and wears the previous item on the next room
     change, or when the walk fails or stops. If eq no longer knows the item the walk reports it
-    and sends nothing.
+    and sends nothing. The whole rest of a goto stays held until the portal's room arrives, doors
+    included: an `open` the path needs after the portal is sent in order before its step, not at
+    once. A new goto, a cancel or a failed walk drops what is held.
   - *Path search.* The requirement callback allows an item exit only while eq lists the item as
     carried. The vault and the keyring do not count, and with no eq the exit is blocked, besides
     the level and tier check.
