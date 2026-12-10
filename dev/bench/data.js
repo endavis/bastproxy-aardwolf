@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796852968872,
+  "lastUpdate": 1796897784483,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6041,6 +6041,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.29064575656113e-7",
             "extra": "mean: 3.8729847462777367 usec\nrounds: 137704"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "045a2c2eeb80bcf581f00b66e65dcf60acb768be",
+          "message": "chore: add a port-plugin skill and a porting-parity rule (merges PR #338, addresses #334)\n\nPorts of original plugins drifted from the originals and the drift was\nonly found at a live check (bastproxy-bastaard#13, #16). Add the\nport-plugin skill (read the original, parity table, ask-first\ndifferences, one test per branch, independent parity review) and a short\nporting-parity rule, mirrored across the Claude, Copilot and\nCodex/Antigravity surfaces, with a test and doc updates.\n\nThe skill is hand-mirrored to .claude/skills rather than added to\nSHARED_SKILLS, whose count is pinned by existing tests.\n\nAddresses #334\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T10:15:51Z",
+          "tree_id": "73d3c4bd0de40a366ab29be2889f5841963f5420",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/045a2c2eeb80bcf581f00b66e65dcf60acb768be"
+        },
+        "date": 1796897783998,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5823836.19036665,
+            "unit": "iter/sec",
+            "range": "stddev: 1.4118141415282474e-8",
+            "extra": "mean: 171.70812627836693 nsec\nrounds: 59155"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 272595.14301781193,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000002211889159885694",
+            "extra": "mean: 3.6684439382496916 usec\nrounds: 149701"
           }
         ]
       }
