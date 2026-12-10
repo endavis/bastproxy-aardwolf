@@ -270,6 +270,9 @@ ignore_names = [
     # annotations (e.g. `console: "ConsoleType"`), which vulture does not
     # parse. Deleting these imports would break type checking.
     "ConsoleType",
+    # A keyword of the `_ViewBuilder` protocol in the minimap plugin; a protocol
+    # signature never reads its parameters.
+    "header_rows",
     "test_*",         # Pytest test functions
     "fixture_*",      # Pytest fixtures
     "*_fixture",      # Pytest fixtures

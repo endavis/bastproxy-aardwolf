@@ -479,15 +479,21 @@ def test_view_has_the_room_name_first_with_colours(env: Env) -> None:
 
 
 @pytest.mark.parametrize("name", [None, "", "   ", 12, ["x"]])
-def test_view_without_a_usable_room_name_has_no_header(env: Env, name: object) -> None:
-    """A missing, empty or non-text name leaves the view as it was, with no error."""
+def test_view_without_a_usable_room_name_has_an_empty_two_row_header(
+    env: Env, name: object
+) -> None:
+    """A missing, empty or non-text name gives an empty header of two rows, with no error."""
+    from bastproxy.libs.webview import validate_view
+
     env.plugin._phook_initialize()
     if name is not None:
         env.fake.gmcp["room.info.name"] = name
     env.block("@g[#]", "ab")
     view = env.plugin._provider_map()
     assert view is not None
-    assert "header" not in view
+    validate_view(view)
+    assert view["header"] == []
+    assert view["header_rows"] == 2
 
 
 def test_no_map_is_none_even_with_a_room_name(env: Env) -> None:
