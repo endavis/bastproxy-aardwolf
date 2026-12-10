@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796928965392,
+  "lastUpdate": 1796929376491,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6345,6 +6345,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000001077065584947047",
             "extra": "mean: 4.516495655905278 usec\nrounds: 122235"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "df04b50004f631f9fefe784360d6912b3b894bad",
+          "message": "fix: restore portal gear even when eq has not yet seen the swap (merges PR #351, addresses #348)\n\nfix: restore portal gear when eq has not yet seen the swap\n\nWhen the restore ran before eq recorded the slot the portal took,\nPortalSwap.restore sent a bare put and wore nothing back. It now takes\nthe portal as held: it sends remove, then put, then wears the noted\nhold, second and shield items back. The normal path is unchanged.\n\nAddresses #348\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T19:02:23Z",
+          "tree_id": "f2fbf758577a06c77f3b5bfd0f11c6998474b2b9",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/df04b50004f631f9fefe784360d6912b3b894bad"
+        },
+        "date": 1796929375622,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5255892.137584163,
+            "unit": "iter/sec",
+            "range": "stddev: 2.8256337815401815e-8",
+            "extra": "mean: 190.26265642879872 nsec\nrounds: 54178"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 274657.597195316,
+            "unit": "iter/sec",
+            "range": "stddev: 7.027586349754613e-7",
+            "extra": "mean: 3.640896921154067 usec\nrounds: 143885"
           }
         ]
       }
