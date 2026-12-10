@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796899352869,
+  "lastUpdate": 1796903978032,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6117,6 +6117,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000013448428382970125",
             "extra": "mean: 4.777010400903577 usec\nrounds: 110327"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0574138abb7452b0806f1858ac6fa888d6882f7f",
+          "message": "fix: run statdb and eqdb backups on an anchored schedule that survives restarts (merges PR #341, addresses #340)\n\nfix: run statdb and eqdb backups on schedule after a restart\n\nReplace each plugin's two-timer chain (a one-time backup_start timer that\nadded the interval timer when it fired) with one anchored timer:\ntimer.add(name, backup, backupinterval, time=backupstart, catchup=True).\nA restart now schedules the next slot of the day, and downtime over a slot\ngives one catch-up backup. An interval of 0 or 24h or more backs up once a\nday at backupstart. Refresh the bastproxy lock to e0a7a803 for the core\nanchored-schedule support.\n\nAddresses #340\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T11:58:57Z",
+          "tree_id": "24a6513f6c1d4295a1c84dec6388afcc4de77f76",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/0574138abb7452b0806f1858ac6fa888d6882f7f"
+        },
+        "date": 1796903977631,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3934284.9399621333,
+            "unit": "iter/sec",
+            "range": "stddev: 3.316388613891859e-8",
+            "extra": "mean: 254.1757943972469 nsec\nrounds: 192013"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 206622.5456078535,
+            "unit": "iter/sec",
+            "range": "stddev: 7.68075662928746e-7",
+            "extra": "mean: 4.839742909265517 usec\nrounds: 110461"
           }
         ]
       }
