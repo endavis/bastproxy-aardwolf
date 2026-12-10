@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796897784483,
+  "lastUpdate": 1796899352869,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6079,6 +6079,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000002211889159885694",
             "extra": "mean: 3.6684439382496916 usec\nrounds: 149701"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b05e21875a4c0a0d07bab308e624d835bfd362ca",
+          "message": "fix: stop hiding unrelated lines after aflags, itemid and mapper replies (merges PR #339, addresses #336)\n\n* chore: refresh the bastproxy core lock for hide_close_on_text\n\nMove the locked core from bfbc103d to 886fc1fa so the venv's mudcmds\nhas the opt-in type.add hide_close_on_text option.\n\nAddresses #336\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: close the hide window at the first text line for plugins that finish on their reply's last line\n\nOpt aflags, itemid (invdetails and identify) and the mapper areas and\nspeedwalks reads into the core hide_close_on_text option, so a line that\narrives after the reply is shown instead of hidden to the prompt. cp,\nwhois and itemkeep finish before the reply's last line and are left as\nthey were, with a comment saying why. Reply parsing is unchanged.\n\nAddresses #336\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T10:41:54Z",
+          "tree_id": "d01f07db79f860c4c1b27fbf6991d71181a46e6f",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/b05e21875a4c0a0d07bab308e624d835bfd362ca"
+        },
+        "date": 1796899351777,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3950810.883034867,
+            "unit": "iter/sec",
+            "range": "stddev: 3.63018189147408e-8",
+            "extra": "mean: 253.1125962758908 nsec\nrounds: 191278"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 209335.94781599156,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000013448428382970125",
+            "extra": "mean: 4.777010400903577 usec\nrounds: 110327"
           }
         ]
       }
