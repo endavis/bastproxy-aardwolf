@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796906626342,
+  "lastUpdate": 1796909621664,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6193,6 +6193,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.250484392763998e-7",
             "extra": "mean: 4.868998074407994 usec\nrounds: 110096"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f91b727ac4c3dfa8599b0903d3bc2bdb8ac5b6e0",
+          "message": "feat: add a statdb API that summarizes a mob's kills with levels and XP (merges PR #344, addresses #335)\n\n* feat: add a statdb API that summarizes a mob's kills with levels and XP\n\nAdd mobkills.summary.get(name, exact=False), a read-only API beside\nmobkills.rooms.get. It returns one entry per matched mob with every kill\n(including kills with no room), the distinct level % 201 values, the\ncount and total XP of kills with non-zero xp, and the real rooms by kills.\n\nAddresses #335\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: sum the xp column for the mob summary total_xp\n\nThe original MUSHclient moblookup adds the xp of each kill whose xp is\nnot 0 and averages it over those kills, so mobkills.summary.get now sums\nxp, not totalxp. The tests use data where the two columns differ.\n\nAddresses #335\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T13:33:08Z",
+          "tree_id": "394575ee7ba45b70bf32309ea04ed59486ad361b",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/f91b727ac4c3dfa8599b0903d3bc2bdb8ac5b6e0"
+        },
+        "date": 1796909620972,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5600071.777621458,
+            "unit": "iter/sec",
+            "range": "stddev: 1.938703767119536e-8",
+            "extra": "mean: 178.5691397735502 nsec\nrounds: 56799"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 279491.16466421605,
+            "unit": "iter/sec",
+            "range": "stddev: 5.671638042740784e-7",
+            "extra": "mean: 3.5779306340556833 usec\nrounds: 145965"
           }
         ]
       }
