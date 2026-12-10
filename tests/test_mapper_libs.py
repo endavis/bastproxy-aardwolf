@@ -57,6 +57,7 @@ from aardwolf.mapper.libs import (
     route_step,
     serial_arg,
     split_command,
+    step_portal_serial,
     steps_to_commands,
     table_data,
     table_view,
@@ -979,3 +980,31 @@ def test_portal_exit_changes_same_name_twice_and_rebought() -> None:
     add, remove = portal_exit_changes(PORTAL_RECORDS, carried[1:], [_stored(7, "10", 50)])
     assert [e["dir"] for e in add] == [portal_marker(9)]
     assert remove == [("*", portal_marker(7))]
+
+
+def test_movement_plan_before_opens_ahead_of_a_step() -> None:
+    """`before` puts commands in a chunk of their own just before a non-portal step."""
+    marker = portal_marker(9)
+    steps = [
+        {"fromuid": "*", "dir": marker},
+        {"fromuid": "2", "dir": "e"},
+        {"fromuid": "3", "dir": "n"},
+        {"fromuid": "4", "dir": "w"},
+    ]
+    before = {("3", "n"): ["open n"]}
+    assert movement_plan(steps, before) == [
+        PortalStep(9),
+        (0.0, ["e"]),
+        (0.0, ["open n"]),
+        (0.0, ["run nw"]),
+    ]
+    assert movement_plan(steps, None) == movement_plan(steps)
+    assert movement_plan(steps, {}) == movement_plan(steps)
+
+
+def test_step_portal_serial() -> None:
+    """Only a portal marker from * names a serial."""
+    marker = portal_marker(9)
+    assert step_portal_serial({"fromuid": "*", "dir": marker}) == 9
+    assert step_portal_serial({"fromuid": "1", "dir": marker}) is None
+    assert step_portal_serial({"fromuid": "*", "dir": "n"}) is None
