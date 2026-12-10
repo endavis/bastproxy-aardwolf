@@ -47,16 +47,17 @@ ACTION_EVENTS: dict[str, str] = {
     "reset": "reset",
 }
 
-# the core web plugin APIs, used by name because a plugin never imports another plugin
-WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
-WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
-PROVIDER_CURRENT = "current"
-# display hints for socket clients; the fields and the countdown are part of the view
-CURRENT_HINTS: dict[str, Any] = {
-    "title": "Quest",
-    "open_on_change": True,
-    "empty": "No quest",
-}
+# the suffix of the event raised when the quest view changed
+SUFFIX_VIEW_CHANGED = "view_changed"
+# the default colours of the "You can quest again!" line
+DEFAULT_AVAILABLE_COLOUR = "@x000@z001"
+
+# the quest statuses ``quest_status`` returns
+STATUS_NONE = "none"
+STATUS_AVAILABLE = "available"
+STATUS_WAITING = "waiting"
+STATUS_ACTIVE = "active"
+STATUS_KILLED = "killed"
 
 # the saved keys of the time between quests; never part of an event payload
 BETWEEN_KEYS = ("between", "nextquest")
@@ -148,6 +149,12 @@ EVENTS: dict[str, dict[str, Any]] = {
     },
     "reset": {
         "description": ["raised when the MUD resets the quest timer"],
+        "arg_descriptions": {},
+    },
+    SUFFIX_VIEW_CHANGED: {
+        "description": [
+            "raised when what the quest view shows changed, for a window that shows it"
+        ],
         "arg_descriptions": {},
     },
 }
@@ -373,6 +380,10 @@ def build_current_view(builder: _ViewBuilder, current: Mapping[str, Any]) -> dic
         text = str(value).replace("@", "@@")
         return {"spans": builder.spans(f"@Y{name}: @w{text}")}
 
+    if current.get("killed"):
+        return builder.view(
+            {"type": "text", "lines": [{"spans": builder.spans("@GQuest Complete - Hand it in")}]}
+        )
     lines = [
         label("Target", current.get("target") or "-"),
         label("Area", current.get("area") or "-"),
@@ -385,19 +396,22 @@ def build_current_view(builder: _ViewBuilder, current: Mapping[str, Any]) -> dic
     else:
         time_left.append(builder.countdown(endtime, "@Gtime is up"))
     lines.append({"spans": time_left})
-    if current.get("killed"):
-        lines.append({"spans": builder.spans("@GTarget killed")})
     return builder.view({"type": "text", "lines": lines})
 
 
-def build_between_view(builder: _ViewBuilder, between: Mapping[str, Any]) -> dict[str, Any]:
+def build_between_view(
+    builder: _ViewBuilder,
+    between: Mapping[str, Any],
+    available_colour: str = DEFAULT_AVAILABLE_COLOUR,
+) -> dict[str, Any]:
     """Return the window between quests as a view, from a ``quest_between`` result.
 
     Waiting shows the next quest as a countdown (``any moment`` once it is due, a dash when the
-    end is unknown); available shows ``You can quest again!`` in black on red.
+    end is unknown); available shows ``You can quest again!`` in ``available_colour`` (black on
+    red by default).
     """
     if between.get("between") == BETWEEN_AVAILABLE:
-        line = builder.spans("@x000@z001You can quest again!")
+        line = builder.spans(f"{available_colour}You can quest again!")
     else:
         line = builder.spans("@YNext quest: @w")
         endtime = between.get("endtime")
@@ -406,6 +420,27 @@ def build_between_view(builder: _ViewBuilder, between: Mapping[str, Any]) -> dic
         else:
             line.append(builder.countdown(endtime, "@Gany moment"))
     return builder.view({"type": "text", "lines": [{"spans": line}]})
+
+
+def quest_status(state: Mapping[str, Any], now: float) -> dict[str, Any]:
+    """Return the quest status for a window: ``status`` and ``nextquest``.
+
+    ``status`` is ``killed`` or ``active`` while a quest runs, else ``available`` or ``waiting``
+    from the time between quests, else ``none``. ``nextquest`` is the epoch second the next
+    quest can be taken while ``waiting``, None when it is not known or not waiting.
+    """
+    current = quest_current(state, now)
+    if current["active"]:
+        return {
+            "status": STATUS_KILLED if current["killed"] else STATUS_ACTIVE,
+            "nextquest": None,
+        }
+    between = quest_between(state, now)
+    if between is None:
+        return {"status": STATUS_NONE, "nextquest": None}
+    if between["between"] == BETWEEN_AVAILABLE:
+        return {"status": STATUS_AVAILABLE, "nextquest": None}
+    return {"status": STATUS_WAITING, "nextquest": between["endtime"]}
 
 
 def quest_state_name(current: Mapping[str, Any]) -> str:

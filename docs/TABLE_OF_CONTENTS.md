@@ -35,6 +35,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The daily Plugin](plugins/daily.md) - Raise events when the Aardwolf daily blessing is available and received, and track what it gave
 - [The eq Plugin](plugins/eq.md) - Keep track of the items an Aardwolf character wears, carries, keeps on the keyring and stores in the vault, and raise the changes as events
 - [The eqdb Plugin](plugins/eqdb.md) - Keep the character's identified items in a database, and give other plugins an API to save and get an item
+- [The events Plugin](plugins/events.md) - Show the Aardwolf quest, campaign and global quest as the tabs of one web client window
 - [The gq Plugin](plugins/gq.md) - Follow the global quests of an Aardwolf character and raise their declaration, mobs left and end as events
 - [The hunger Plugin](plugins/hunger.md) - Drink from a container when the Aardwolf character is hungry or thirsty
 - [The iceage Plugin](plugins/iceage.md) - Raise events when an Aardwolf Ice Age approaches or the MUD is about to reboot
@@ -139,6 +140,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The daily Plugin](plugins/daily.md) - Raise events when the Aardwolf daily blessing is available and received, and track what it gave
 - [The eq Plugin](plugins/eq.md) - Keep track of the items an Aardwolf character wears, carries, keeps on the keyring and stores in the vault, and raise the changes as events
 - [The eqdb Plugin](plugins/eqdb.md) - Keep the character's identified items in a database, and give other plugins an API to save and get an item
+- [The events Plugin](plugins/events.md) - Show the Aardwolf quest, campaign and global quest as the tabs of one web client window
 - [The gq Plugin](plugins/gq.md) - Follow the global quests of an Aardwolf character and raise their declaration, mobs left and end as events
 - [The hunger Plugin](plugins/hunger.md) - Drink from a container when the Aardwolf character is hungry or thirsty
 - [The iceage Plugin](plugins/iceage.md) - Raise events when an Aardwolf Ice Age approaches or the MUD is about to reboot
@@ -269,6 +271,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The daily Plugin](plugins/daily.md) - Raise events when the Aardwolf daily blessing is available and received, and track what it gave
 - [The eq Plugin](plugins/eq.md) - Keep track of the items an Aardwolf character wears, carries, keeps on the keyring and stores in the vault, and raise the changes as events
 - [The eqdb Plugin](plugins/eqdb.md) - Keep the character's identified items in a database, and give other plugins an API to save and get an item
+- [The events Plugin](plugins/events.md) - Show the Aardwolf quest, campaign and global quest as the tabs of one web client window
 - [The gq Plugin](plugins/gq.md) - Follow the global quests of an Aardwolf character and raise their declaration, mobs left and end as events
 - [The hunger Plugin](plugins/hunger.md) - Drink from a container when the Aardwolf character is hungry or thirsty
 - [The iceage Plugin](plugins/iceage.md) - Raise events when an Aardwolf Ice Age approaches or the MUD is about to reboot

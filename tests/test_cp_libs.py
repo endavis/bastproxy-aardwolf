@@ -12,7 +12,6 @@ from aardwolf.cp.libs import (
     MOBS_LEFT_COLUMNS,
     NEVER_REGEX,
     SUFFIX_COMP,
-    SUMMARY_HINTS,
     TRIGGERS,
     WATCH_CHECK_REGEX,
     WATCH_INFO_REGEX,
@@ -298,7 +297,7 @@ def test_tail_step() -> None:
 
 def test_event_descriptions_format() -> None:
     """The descriptions go through str.format, so they hold no raw braces."""
-    assert len(EVENTS) == 4
+    assert len(EVENTS) == 5
     for info in EVENTS.values():
         for text in info["description"]:
             text.format()
@@ -542,12 +541,23 @@ def _summary(
     level: int | None = 50,
     noexp: bool | None = None,
     auto_noexp: bool | None = None,
+    numbermobs: bool = False,
+    dead_colour: str = "@D",
+    notlevel_colour: str = "@C",
 ) -> dict[str, object] | None:
     """Build the summary view of a state with a core ViewBuilder."""
     from bastproxy.libs.webview import ViewBuilder, validate_view
 
     view = build_summary_view(
-        ViewBuilder(_to_spans), state, 1000.0, level, noexp=noexp, auto_noexp=auto_noexp
+        ViewBuilder(_to_spans),
+        state,
+        1000.0,
+        level,
+        noexp=noexp,
+        auto_noexp=auto_noexp,
+        numbermobs=numbermobs,
+        dead_colour=dead_colour,
+        notlevel_colour=notlevel_colour,
     )
     if view is not None:
         validate_view(view)
@@ -566,9 +576,10 @@ def _texts(spans: list[dict[str, object]]) -> list[str]:
     return [str(span["text"]) for span in spans]
 
 
-def test_summary_hints() -> None:
-    """The window is titled, opens on a change and has an empty hint."""
-    assert SUMMARY_HINTS == {"title": "Campaign", "open_on_change": True, "empty": "No campaign"}
+def test_view_changed_event_is_described() -> None:
+    """The view-changed event has a description and no arguments."""
+    assert EVENTS["view_changed"]["description"]
+    assert EVENTS["view_changed"]["arg_descriptions"] == {}
 
 
 def test_summary_on_a_campaign() -> None:
@@ -585,6 +596,43 @@ def test_summary_on_a_campaign() -> None:
     countdown = next(span for span in spans if "countdown" in span)
     assert countdown["countdown"] == 500.0 + CP_DURATION
     assert countdown["format"] == "auto"
+
+
+def test_summary_without_numbers_is_unchanged() -> None:
+    """By default the table has the mob and location columns only."""
+    view = _summary(_on_cp())
+    assert view is not None
+    assert [column["id"] for column in view["body"][0]["columns"]] == ["mob", "location"]  # type: ignore[index]
+
+
+def test_summary_numbers_the_mobs() -> None:
+    """With numbermobs the table has a leading # column with 1), 2), ..."""
+    view = _summary(_on_cp(), numbermobs=True)
+    assert view is not None
+    table = view["body"][0]  # type: ignore[index]
+    assert [column["id"] for column in table["columns"]] == ["number", "mob", "location"]
+    assert [[_texts(cell)[0] for cell in row["cells"]] for row in table["rows"]] == [
+        ["@w1)", "@wA rat", "@wSewers"],
+        ["@D2)", "@DA bat", "@DCave"],
+    ]
+
+
+def test_summary_dead_colour_is_the_given_one() -> None:
+    """A dead mob uses the dead colour; a live one stays white."""
+    view = _summary(_on_cp(), dead_colour="@R")
+    assert view is not None
+    rows = view["body"][0]["rows"]  # type: ignore[index]
+    assert [[_texts(cell)[0] for cell in row["cells"]] for row in rows] == [
+        ["@wA rat", "@wSewers"],
+        ["@RA bat", "@RCave"],
+    ]
+
+
+def test_summary_notlevel_colour_is_the_given_one() -> None:
+    """A level that is not the current one uses the not-level colour."""
+    view = _summary(_on_cp(), level=60, notlevel_colour="@M")
+    assert view is not None
+    assert _texts(view["footer"][0]["spans"])[-1] == "@Y - Level: @M50"  # type: ignore[index]
 
 
 def test_summary_level_colours() -> None:

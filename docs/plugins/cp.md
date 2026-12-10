@@ -123,6 +123,7 @@ refreshed by a new `campaign check`.
 | `ev_plugins.aardwolf.cp_mobsleft` | the mobs left are known or changed | `mobsleft` |
 | `ev_plugins.aardwolf.cp_comp` | a campaign is complete and its rewards are known | `oncp`, `cantake` (None when no cantake or need-to-level line was seen this campaign), `shtime`, `mobs`, `mobsleft`, `trains`, `pracs`, `gold`, `tp`, `qp`, `bonusqp`, `failed`, `starttime`, `finishtime`, `level`, `completeby` |
 | `ev_plugins.aardwolf.cp_failed` | a campaign is cleared | the same keys as `cp_comp` |
+| `ev_plugins.aardwolf.cp_view_changed` | what the campaign view shows changed | none |
 
 Each payload is a deep copy; changing it does not change the state. statdb stores the columns of its
 `campaigns` table and the mobs, and ignores the keys it has no column for.
@@ -133,20 +134,20 @@ Each payload is a deep copy; changing it does not change the state. statdb store
 | :--- | :--- |
 | `plugins.aardwolf.cp:oncp` | True when the character is on a campaign |
 | `plugins.aardwolf.cp:mobs.left.get` | a copy of the mobs left |
+| `plugins.aardwolf.cp:view.get` | the campaign view, or `None`; see [View API](#view-api) |
 
-## Web data providers
+## View API
 
-The plugin registers one data provider with the core web plugin (`plugins.core.web:web.provider.add`), so
-the web client can show it. The web plugin removes it when this plugin unloads, and
-`#bp.core.web.status` lists it. Every change raises `web.provider.changed.raise` for the
-provider, so a page updates without polling.
+The plugin registers no web data provider. The [events](events.md) plugin shows the campaign as the
+CP tab of its window and reads it through `plugins.aardwolf.cp:view.get`, which returns the campaign
+view, or `None` when nothing is known yet. Its optional arguments are `numbermobs` (default false;
+adds a leading `#` column, `1)`, `2)`, ...), `dead_colour` (default `@D`, the colour code of a dead
+mob) and `notlevel_colour` (default `@C`, the colour of a campaign level that is not the current
+one). The events plugin passes its own settings for them.
 
-| Topic | Page path | Kind |
-| :--- | :--- | :--- |
-| `aardwolf.cp.summary` | `/data/aardwolf/cp/summary` | view |
-
-`summary` is the campaign window, a structured view titled Campaign that opens on its own when it
-changes. The empty text is "No campaign", shown only while nothing is known yet.
+Every change raises the event `ev_plugins.aardwolf.cp_view_changed`, with no payload, which the
+events plugin follows to refresh its window. Where the plugin used to raise a provider change it now
+raises this event, including a level gain on a campaign and a change of the noexp state.
 
 - On a campaign: the header "Campaign mobs left: N", a table of mobs (Mob, Location) with dead mobs
   dimmed, and a footer with "Time to go:" as a live countdown to the end of the campaign (start plus
@@ -158,12 +159,13 @@ changes. The empty text is "No campaign", shown only while nothing is known yet.
   `cantake` true when the new level is above the level the campaign was taken at (Aardwolf allows
   one campaign per level); a later cantake or need-to-level line from the MUD still overrides it. A
   level at or below the campaign level, such as after a remort, leaves `cantake` unchanged.
-- Off a campaign the window stays visible with one line: "You can take a campaign at this level"
-  when `cantake` is true, else "You can take a campaign in: <time>" when a wait time is known, else
-  "You may not take a campaign yet". `cantake` wins over a stale wait time.
+- Off a campaign the view is one line: "You can take a campaign at this level" when `cantake` is
+  true, else "You can take a campaign in: <time>" when a wait time is known, else "You may not take a
+  campaign yet". `cantake` wins over a stale wait time. The events window shows a CP tab only while
+  on a campaign (`oncp`), so it does not show this line; it still carries the noexp menu and badge.
 
 - Noexp menu and badge. When the [noexp](noexp.md) plugin is loaded (both its APIs `state.get` and
-  `auto.get` exist; checked with `libs.api:api.exists`), the window menu gains two items, on a
+  `auto.get` exist; checked with `libs.api:api.exists`), the view's menu gains two items, on a
   campaign and off it: `Auto noexp`, checked while the auto setting is on, which runs
   `#bp.aardwolf.noexp.set auto false` or `true` to switch it, and a display-only `Noexp is on` or
   `Noexp is off` (checked while noexp is on) that runs nothing. The title bar shows the badge
@@ -173,7 +175,7 @@ changes. The empty text is "No campaign", shown only while nothing is known yet.
   never imports the noexp plugin.
 
 Mob names, locations and wait times are escaped, so MUD text cannot inject colour codes. The limit
-lines (`cantake`, need to level, wait time) and a level gain on a campaign raise the summary change, so
+lines (`cantake`, need to level, wait time) and a level gain on a campaign raise `cp_view_changed`, so
 the window follows them.
 
 ## Commands

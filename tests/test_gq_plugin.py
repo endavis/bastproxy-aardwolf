@@ -16,7 +16,6 @@ import aardwolf
 from aardwolf._libs.aardu import actual_level
 from aardwolf.gq.libs import (
     CMDTYPE,
-    SUMMARY_HINTS,
     TRIGGERS,
 )
 from aardwolf.gq.libs import EVENTS as SUFFIX_EVENTS
@@ -36,6 +35,7 @@ EVENT_DONE = f"ev_{PLUGIN_ID}_done"
 EVENT_AVAILABLE = f"ev_{PLUGIN_ID}_available"
 EVENT_NOTAVAILABLE = f"ev_{PLUGIN_ID}_notavailable"
 EVENTS = {f"ev_{PLUGIN_ID}_{suffix}": info for suffix, info in SUFFIX_EVENTS.items()}
+VIEW_CHANGED = f"ev_{PLUGIN_ID}_view_changed"
 NOW = 1000.0
 GMCP: dict[str, Any] = {
     "char.status.level": 50,
@@ -100,13 +100,12 @@ class FakeApi:
         self.enabled: dict[str, bool] = {}
         self.toggles: list[tuple[str, bool]] = []
         self.add_ok = True
-        self.provider_ok = True
-        self.provider_titles: dict[str, str | None] = {}
-        self.hints: dict[str, dict[str, Any] | None] = {}
         self.providers: dict[
             str, tuple[Callable[[], Any], list[dict[str, str]] | None, str, Any]
         ] = {}
         self.provider_changes: list[tuple[str, str]] = []
+        # the view_changed events, kept apart so exact ``raised`` assertions stay
+        self.view_changes: list[str] = []
         self.record: dict[str, Any] = {}
         self.active = False
         self.types: dict[str, dict[str, Any]] = {}
@@ -158,12 +157,8 @@ class FakeApi:
         title: str | None = None,
         hints: dict[str, Any] | None = None,
     ) -> str | None:
-        """Record a web.provider.add call; return the topic, or None when refused."""
-        if not self.provider_ok:
-            return None
-        self.hints[name] = hints
+        """Record a web.provider.add call; return the topic."""
         self.providers[name] = (snapshot, columns, kind, event)
-        self.provider_titles[name] = title
         return f"{owner}.{name}"
 
     def _provider_changed(self, owner: str, name: str) -> bool:
@@ -178,6 +173,9 @@ class FakeApi:
         self.event_cbs.setdefault(name, []).append(func)
 
     def _event_raise(self, name: str, event_args: dict[str, Any] | None = None) -> None:
+        if name == VIEW_CHANGED:
+            self.view_changes.append(name)
+            return
         self.raised.append((name, event_args))
 
     def _watch_add(self, name: str, regex: str) -> bool:
@@ -923,12 +921,12 @@ def test_raised_keys_are_all_described(env: Env) -> None:
     assert_raised_described(env.fake.raised, EVENTS)
 
 
-def provider_changes(env: Env) -> list[tuple[str, str]]:
-    """Return the provider changes raised so far."""
-    return list(env.fake.provider_changes)
+def provider_changes(env: Env) -> list[str]:
+    """Return the view changes raised so far."""
+    return list(env.fake.view_changes)
 
 
-SUMMARY_CHANGE = [(PLUGIN_ID, "summary")]
+SUMMARY_CHANGE = [VIEW_CHANGED]
 
 
 def view_text(view: dict[str, Any]) -> str:
@@ -950,18 +948,15 @@ def view_rows(view: dict[str, Any]) -> list[list[str]]:
     ]
 
 
-def test_web_providers_are_registered(env: Env) -> None:
-    """Only the summary is registered, as a view with no event."""
-    providers = env.fake.providers
-    assert set(providers) == {"summary"}
-    _, columns, kind, event = providers["summary"]
-    assert (columns, kind, event) == (None, "view", None)
-    assert env.fake.hints["summary"] == SUMMARY_HINTS
+def test_no_web_provider_is_registered(env: Env) -> None:
+    """The plugin offers no provider and tells the web plugin nothing; the view is an API."""
+    assert env.fake.providers == {}
+    assert not env.fake.provider_changes
 
 
 def test_web_snapshots_when_not_joined(env: Env) -> None:
     """Not joined, the summary says so."""
-    assert env.fake.providers["summary"][0]() is None
+    assert env.plugin._api_view_get() is None
 
 
 def test_web_snapshots_when_joined(env: Env) -> None:
@@ -969,7 +964,7 @@ def test_web_snapshots_when_joined(env: Env) -> None:
     env.join(RAT, BAT)
     from bastproxy.libs.webview import validate_view
 
-    view = env.fake.providers["summary"][0]()
+    view = env.plugin._api_view_get()
     validate_view(view)
     assert "GQuest mobs left: 3" in view_text(view)
     assert "(extended time)" not in view_text(view)
@@ -983,7 +978,7 @@ def test_joining_and_the_check_raise_changes(env: Env) -> None:
     env.fake.feed(DECLARED, JOINED)
     assert provider_changes(env)
     assert set(provider_changes(env)) == set(SUMMARY_CHANGE)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.fake.feed(STARTED, RAT, WINS)
     assert set(provider_changes(env)) == set(SUMMARY_CHANGE)
 
@@ -991,17 +986,17 @@ def test_joining_and_the_check_raise_changes(env: Env) -> None:
 def test_a_kill_raises_the_summary_change(env: Env) -> None:
     """A counted-down kill raises the summary change."""
     env.join(RAT)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.fake.feed(DEAD)
     env.kill("A rat")
     assert provider_changes(env) == SUMMARY_CHANGE
-    assert view_rows(env.fake.providers["summary"][0]()) == [["1", "A rat", "Sewers"]]
+    assert view_rows(env.plugin._api_view_get()) == [["1", "A rat", "Sewers"]]
 
 
 def test_a_kill_without_a_dead_line_raises_nothing(env: Env) -> None:
     """A kill with no mob-dead line is not a gquest kill."""
     env.join(RAT)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.kill("A rat")
     assert provider_changes(env) == []
 
@@ -1009,55 +1004,44 @@ def test_a_kill_without_a_dead_line_raises_nothing(env: Env) -> None:
 def test_extended_time_raises_the_summary(env: Env) -> None:
     """The extended line changes only the summary, and only for the joined gquest."""
     env.join(RAT)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.fake.feed(EXTENDED.replace("# 12", "# 13"))
     assert provider_changes(env) == []
     env.fake.feed(EXTENDED)
-    assert provider_changes(env) == [(PLUGIN_ID, "summary")]
-    assert "(extended time)" in view_text(env.fake.providers["summary"][0]())
+    assert provider_changes(env) == [VIEW_CHANGED]
+    assert "(extended time)" in view_text(env.plugin._api_view_get())
 
 
 def test_leaving_and_not_started_raise_changes(env: Env) -> None:
     """Quitting, winning and a gquest that is not on all raise the summary change."""
     env.join(RAT)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.fake.feed(QUIT)
     assert set(provider_changes(env)) == set(SUMMARY_CHANGE)
-    assert env.fake.providers["summary"][0]() is None
+    assert env.plugin._api_view_get() is None
     env.join(RAT)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.win()
     assert set(provider_changes(env)) == set(SUMMARY_CHANGE)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.plugin._trigger_notstarted()
     assert set(provider_changes(env)) == set(SUMMARY_CHANGE)
 
 
-def test_a_refused_provider_raises_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """When the web plugin refuses the provider no change is raised."""
-    from aardwolf.gq.plugin import _gq
-
-    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
-    monkeypatch.setattr(_gq.GqPlugin, "_now", staticmethod(lambda: NOW))
-    fake = FakeApi()
-    fake.provider_ok = False
-    plugin = build(tmp_path, fake)
-    assert fake.providers == {}
-    fake.feed(DECLARED, JOINED, STARTED, RAT, WINS)
-    assert plugin._joined() == 12
-    assert fake.provider_changes == []
-
-
-def test_web_providers_register_with_titles(env: Env) -> None:
-    """The provider is offered with its title, so clients can label it."""
-    assert env.fake.provider_titles == {"summary": "Global Quest"}
+def test_joining_never_calls_the_web_plugin(env: Env) -> None:
+    """The gquest events raise view changes and register or change no web provider."""
+    env.fake.feed(DECLARED, JOINED, STARTED, RAT, WINS)
+    assert env.plugin._joined() == 12
+    assert env.fake.view_changes
+    assert env.fake.providers == {}
+    assert not env.fake.provider_changes
 
 
 def test_summary_view_follows_the_gquest_states(env: Env) -> None:
     """Declared, joined, started and gone give the available, waiting and mobs views, then None."""
     from bastproxy.libs.webview import validate_view
 
-    snapshot = env.fake.providers["summary"][0]
+    snapshot = env.plugin._api_view_get
     assert snapshot() is None
     env.fake.feed(DECLARED)
     available = snapshot()
@@ -1080,12 +1064,12 @@ def test_summary_view_follows_the_gquest_states(env: Env) -> None:
 def test_summary_view_changes_when_declared_and_cancelled(env: Env) -> None:
     """A declaration and a cancellation of a gquest not joined raise the summary only."""
     env.fake.feed(DECLARED)
-    assert (PLUGIN_ID, "summary") in provider_changes(env)
-    env.fake.provider_changes.clear()
+    assert VIEW_CHANGED in provider_changes(env)
+    env.fake.view_changes.clear()
     env.fake.feed(CANCELLED)
     assert provider_changes(env)
-    assert set(provider_changes(env)) == {(PLUGIN_ID, "summary")}
-    assert env.fake.providers["summary"][0]() is None
+    assert set(provider_changes(env)) == {VIEW_CHANGED}
+    assert env.plugin._api_view_get() is None
 
 
 def test_summary_view_follows_a_kill(env: Env) -> None:
@@ -1093,13 +1077,13 @@ def test_summary_view_follows_a_kill(env: Env) -> None:
     env.join(RAT, BAT)
     env.fake.feed(DEAD)
     env.kill("A rat")
-    view = env.fake.providers["summary"][0]()
+    view = env.plugin._api_view_get()
     assert "GQuest mobs left: 2" in view_text(view)
     assert view_rows(view) == [["1", "A rat", "Sewers"], ["1", "A bat", "Cave"]]
     for name in ("A rat", "A bat"):
         env.fake.feed(DEAD)
         env.kill(name)
-    view = env.fake.providers["summary"][0]()
+    view = env.plugin._api_view_get()
     assert "GQuest mobs left: 0" in view_text(view)
     assert len(view["body"]) == 1
 
@@ -1107,7 +1091,7 @@ def test_summary_view_follows_a_kill(env: Env) -> None:
 def test_summary_view_escapes_mud_text(env: Env) -> None:
     """An @ in a mob name or location survives the colour converter as a plain @."""
     env.join("You still have to kill 1 * A @rat (Sew@ers)")
-    assert view_rows(env.fake.providers["summary"][0]()) == [["1", "A @rat", "Sew@ers"]]
+    assert view_rows(env.plugin._api_view_get()) == [["1", "A @rat", "Sew@ers"]]
 
 
 def test_several_kills_before_a_prompt_remove_each_mob(env: Env) -> None:
@@ -1165,3 +1149,51 @@ def test_api_mobs_left_ignores_stale_mobs_while_not_joined(env: Env) -> None:
     env.fake.settings["joined"] = -1
     assert env.plugin.track["mobsleft"] != []
     assert env.plugin._api_mobs_left_get() == []
+
+
+def keep_colours(env: Env) -> None:
+    """Make the fake converter keep the colour codes, so a test can read them."""
+    env.fake.table["plugins.core.colors:colorcode.to.spans"] = lambda text: [
+        {"text": text, "fg": None, "bg": None, "bold": False}
+    ]
+
+
+def test_view_get_defaults_equal_the_old_view(env: Env) -> None:
+    """With no argument the table has no number column and the available line is green."""
+    keep_colours(env)
+    env.fake.feed(DECLARED)
+    assert "@GGQuest Available" in view_text(env.plugin._api_view_get())
+    env.fake.feed(JOINED, STARTED, RAT, BAT, WINS)
+    view = env.plugin._api_view_get()
+    assert [column["id"] for column in view["body"][1]["columns"]] == ["count", "mob", "location"]
+    assert view == env.plugin._api_view_get(numbermobs=False, available_colour="@G")
+
+
+def test_view_get_available_colour_is_honoured(env: Env) -> None:
+    """The available_colour argument colours the GQuest Available line."""
+    keep_colours(env)
+    env.fake.feed(DECLARED)
+    text = view_text(env.plugin._api_view_get(available_colour="@Y"))
+    assert "@YGQuest Available" in text
+    assert "@GGQuest Available" not in text
+
+
+def test_view_get_numbermobs_adds_a_number_column(env: Env) -> None:
+    """With numbermobs the table has a leading # column with 1), 2), ..."""
+    from bastproxy.libs.webview import validate_view
+
+    env.join(RAT, BAT)
+    view = env.plugin._api_view_get(numbermobs=True)
+    validate_view(view)
+    table = view["body"][1]
+    assert [column["id"] for column in table["columns"]] == ["number", "count", "mob", "location"]
+    assert view_rows(view) == [["1)", "2", "A rat", "Sewers"], ["2)", "1", "A bat", "Cave"]]
+
+
+def test_view_changed_event_is_added_and_described(env: Env) -> None:
+    """The event is added with a description and no arguments, and is not a payload event."""
+    assert VIEW_CHANGED in env.fake.events_added
+    assert EVENTS[VIEW_CHANGED]["arg_descriptions"] == {}
+    env.fake.feed(DECLARED)
+    assert env.fake.view_changes == [VIEW_CHANGED]
+    assert VIEW_CHANGED not in [name for name, _ in env.fake.raised]

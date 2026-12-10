@@ -11,6 +11,7 @@ SUFFIX_MOBSORIG = "mobsorig"
 SUFFIX_MOBSLEFT = "mobsleft"
 SUFFIX_COMP = "comp"
 SUFFIX_FAILED = "failed"
+SUFFIX_VIEW_CHANGED = "view_changed"
 
 EVENT_MOBK_KILL = "ev_plugins.aardwolf.mobk_kill"
 EVENT_CHAR_ACTIVE = "ev_libs.api_character_active"
@@ -55,18 +56,9 @@ GROUP_REW = "cprew"
 GROUP_DONE = "cpdone"
 GROUP_INFO = "cpinfo"
 
-# the core web plugin APIs, used by name because a plugin never imports another plugin
-WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
-WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
-PROVIDER_SUMMARY = "summary"
-PROVIDER_SUMMARY_TITLE = "Campaign"
-
-# display hints for socket clients; the fields and the countdown are part of the view
-SUMMARY_HINTS: dict[str, Any] = {
-    "title": "Campaign",
-    "open_on_change": True,
-    "empty": "No campaign",
-}
+# the default colours of the campaign view: a dead mob and a level other than the current one
+DEFAULT_DEAD_COLOUR = "@D"
+DEFAULT_NOTLEVEL_COLOUR = "@C"
 
 # a campaign lasts 7 days from the moment it is taken
 CP_DURATION = 7 * 24 * 3600
@@ -113,6 +105,12 @@ EVENTS: dict[str, dict[str, Any]] = {
     SUFFIX_FAILED: {
         "description": ["raised when a campaign is cleared, with a copy of the state"],
         "arg_descriptions": dict(_STATE_KEYS),
+    },
+    SUFFIX_VIEW_CHANGED: {
+        "description": [
+            "raised when what the campaign view shows changed, for a window that shows it"
+        ],
+        "arg_descriptions": {},
     },
 }
 
@@ -625,6 +623,9 @@ def build_summary_view(
     *,
     noexp: bool | None = None,
     auto_noexp: bool | None = None,
+    numbermobs: bool = False,
+    dead_colour: str = DEFAULT_DEAD_COLOUR,
+    notlevel_colour: str = DEFAULT_NOTLEVEL_COLOUR,
 ) -> dict[str, Any] | None:
     """Return the campaign window as a view, or None when nothing is known yet.
 
@@ -634,7 +635,9 @@ def build_summary_view(
     campaign can be taken once ``cantake`` is known. Off a campaign it is one line, with no footer:
     ``cantake`` is checked before ``shtime``, because ``shtime`` is never cleared once set. MUD
     text is escaped. With ``auto_noexp`` not None, ``noexp_view_options`` adds the noexp menu items
-    and, while noexp is on, the title bar badge; with None the view is as it was.
+    and, while noexp is on, the title bar badge; with None the view is as it was. With
+    ``numbermobs`` the table gets a leading ``#`` column (``1)``, ``2)``, ...). ``dead_colour``
+    colours a dead mob and ``notlevel_colour`` a campaign level that is not the current one.
     """
     if "oncp" not in state:
         return None
@@ -650,17 +653,19 @@ def build_summary_view(
     mobs = list(state.get("mobsleft", []))
     header = {"spans": builder.spans(f"@YCampaign mobs left: @w{len(mobs)}")}
     rows = []
-    for mob in mobs:
-        color = "@D" if mob.get("mobdead") else "@w"
-        rows.append(
-            builder.row(
-                f"{color}{_escape(mob.get('name', ''))}",
-                f"{color}{_escape(mob.get('location', ''))}",
-            )
-        )
-    table = builder.table(
-        [builder.column("mob", "@YMob"), builder.column("location", "@YLocation")], rows
-    )
+    for number, mob in enumerate(mobs, start=1):
+        color = dead_colour if mob.get("mobdead") else "@w"
+        cells = [
+            f"{color}{_escape(mob.get('name', ''))}",
+            f"{color}{_escape(mob.get('location', ''))}",
+        ]
+        if numbermobs:
+            cells.insert(0, f"{color}{number})")
+        rows.append(builder.row(*cells))
+    columns = [builder.column("mob", "@YMob"), builder.column("location", "@YLocation")]
+    if numbermobs:
+        columns.insert(0, builder.column("number", "@Y#"))
+    table = builder.table(columns, rows)
     footer = builder.spans("@YTime to go: @w")
     starttime = state.get("starttime")
     if starttime:
@@ -671,7 +676,7 @@ def build_summary_view(
     if level is None:
         footer += builder.spans("@Y - Level: @w-")
     else:
-        color = "@w" if level == current_level else "@C"
+        color = "@w" if level == current_level else notlevel_colour
         footer += builder.spans(f"@Y - Level: {color}{level}")
     footer_lines: list[Mapping[str, Any]] = [{"spans": footer}]
     cantake = state.get("cantake")

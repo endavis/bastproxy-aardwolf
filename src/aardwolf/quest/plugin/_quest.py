@@ -18,7 +18,7 @@ from aardwolf._libs.stateu import own_values, value_changes
 
 from ..libs import (
     ACTION_EVENTS,
-    CURRENT_HINTS,
+    DEFAULT_AVAILABLE_COLOUR,
     EVENT_GMCP_QUEST,
     EVENT_ROOM_ARRIVED,
     EVENTS,
@@ -28,12 +28,10 @@ from ..libs import (
     MAPPER_ROOM_CURRENT_GET,
     MAPPER_ROOM_GET,
     MAPPER_ROOM_LIST,
-    PROVIDER_CURRENT,
     STATE_NONE,
     STATE_VALUE_REMOVE,
     STATE_VALUE_SET,
-    WEB_PROVIDER_ADD,
-    WEB_PROVIDER_CHANGED,
+    SUFFIX_VIEW_CHANGED,
     between_state,
     build_between_view,
     build_current_view,
@@ -41,6 +39,7 @@ from ..libs import (
     quest_between,
     quest_current,
     quest_state_name,
+    quest_status,
     quest_target,
     quest_values,
     same_name,
@@ -60,8 +59,6 @@ class QuestPlugin(BasePlugin):
         self.quest = PersistentDict(
             self.plugin_id, self.plugin_info.data_directory / "quest.txt", "c"
         )
-        # the web providers the web plugin accepted
-        self._web_providers: set[str] = set()
         # the values last published, by full name, and the room uid of the quest target
         self._published: dict[str, Any] = {}
         self._target: str | None = None
@@ -77,23 +74,19 @@ class QuestPlugin(BasePlugin):
                 description=info["description"],
                 arg_descriptions=info["arg_descriptions"],
             )
-        self._add_web_providers()
         self._update_values(resolve=True)
 
-    def _add_web_providers(self) -> None:
-        """Offer the current quest as a web data provider."""
-        self._web_providers = set()
-        if self.api(WEB_PROVIDER_ADD)(
-            self.plugin_id,
-            PROVIDER_CURRENT,
-            self._provider_current,
-            kind="view",
-            hints=CURRENT_HINTS,
-        ):
-            self._web_providers.add(PROVIDER_CURRENT)
+    @AddAPI(
+        "view.get",
+        description="return the quest view, or None when nothing is known about the quest",
+    )
+    def _api_view_get(
+        self, available_colour: str = DEFAULT_AVAILABLE_COLOUR
+    ) -> dict[str, Any] | None:
+        """The quest view, the wait or available view between quests, else None.
 
-    def _provider_current(self) -> dict[str, Any] | None:
-        """The quest view, the wait or available view between quests, else None (empty text)."""
+        ``available_colour`` is the colour code of the "You can quest again!" line.
+        """
         now = self._now()
         builder = ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans"))
         current = quest_current(self.quest, now)
@@ -101,13 +94,21 @@ class QuestPlugin(BasePlugin):
             return build_current_view(builder, current)
         between = quest_between(self.quest, now)
         if between is not None:
-            return build_between_view(builder, between)
+            return build_between_view(builder, between, available_colour)
         return None
 
-    def _provider_changed(self, name: str) -> None:
-        """Tell the web plugin a provider changed, when it was accepted."""
-        if name in self._web_providers:
-            self.api(WEB_PROVIDER_CHANGED)(self.plugin_id, name)
+    @AddAPI(
+        "status.get",
+        description="return the quest status (none, available, waiting, active, killed) "
+        "and nextquest",
+    )
+    def _api_status_get(self) -> dict[str, Any]:
+        """Return ``status`` and ``nextquest`` (epoch seconds, or None)."""
+        return quest_status(self.quest, self._now())
+
+    def _view_changed(self) -> None:
+        """Raise the event that tells a window the quest view changed."""
+        self.api("plugins.core.events:event.raise")(own_event(self.plugin_id, SUFFIX_VIEW_CHANGED))
 
     @staticmethod
     def _now() -> float:
@@ -168,7 +169,7 @@ class QuestPlugin(BasePlugin):
             own_event(self.plugin_id, suffix), event_args=payload
         )
         self.quest.sync()
-        self._provider_changed(PROVIDER_CURRENT)
+        self._view_changed()
         self._update_values(resolve=True)
 
     @RegisterToEvent(event_name=EVENT_ROOM_ARRIVED)

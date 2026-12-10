@@ -223,7 +223,7 @@ def test_reward_key() -> None:
 
 
 def test_events_are_described() -> None:
-    """The ten events carry a suffix, a description and the payload keys."""
+    """The eleven events carry a suffix, a description and the payload keys."""
     assert set(EVENTS) == {
         "declared",
         "joined",
@@ -235,6 +235,7 @@ def test_events_are_described() -> None:
         "done",
         "available",
         "notavailable",
+        "view_changed",
     }
     assert all(info["description"] for info in EVENTS.values())
     assert set(EVENTS["declared"]["arg_descriptions"]) == {"gqnum", "lowlev", "highlev"}

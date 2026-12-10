@@ -33,17 +33,10 @@ GROUP_CHECK = "gqcheck"
 GROUP_IN = "gqin"
 GROUP_REW = "gqrew"
 
-# the core web plugin APIs, used by name because a plugin never imports another plugin
-WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
-WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
-PROVIDER_SUMMARY = "summary"
-PROVIDER_SUMMARY_TITLE = "Global Quest"
-# display hints for socket clients; the window opens when a gquest is declared and hides after
-SUMMARY_HINTS: dict[str, Any] = {
-    "title": PROVIDER_SUMMARY_TITLE,
-    "open_on_change": True,
-    "empty": "No global quest",
-}
+# the suffix of the event raised when the gquest view changed
+SUFFIX_VIEW_CHANGED = "view_changed"
+# the default colour of the "GQuest Available" line
+DEFAULT_AVAILABLE_COLOUR = "@G"
 
 _STATE_KEYS = {
     "mobs": "the mobs of the gquest when it was first checked, each with name, location and num",
@@ -113,6 +106,12 @@ EVENTS: dict[str, dict[str, Any]] = {
     },
     SUFFIX_NOTAVAILABLE: {
         "description": ["raised when no global quest is declared any more"],
+        "arg_descriptions": {},
+    },
+    SUFFIX_VIEW_CHANGED: {
+        "description": [
+            "raised when what the global quest view shows changed, for a window that shows it"
+        ],
         "arg_descriptions": {},
     },
 }
@@ -392,6 +391,8 @@ def build_gq_view(
     started: bool,
     extended: bool,
     mobsleft: Iterable[Mapping[str, Any]],
+    numbermobs: bool = False,
+    available_colour: str = DEFAULT_AVAILABLE_COLOUR,
 ) -> dict[str, Any] | None:
     """Return the global quest window as a view, or None when nothing is declared or joined.
 
@@ -399,6 +400,8 @@ def build_gq_view(
     maps each declared gquest number to its level range, or None when unknown; ``joined`` is -1
     when no gquest is joined. Joined and started shows the mobs-left header, an extended-time
     marker and a table of the mobs left (count, mob, location), the data of ``mobs_left_rows``.
+    With ``numbermobs`` the table gets a leading ``#`` column (``1)``, ``2)``, ...).
+    ``available_colour`` is the colour code of the ``GQuest Available`` line.
     The MUD's text is escaped so it cannot add colour codes.
     """
     if joined >= 0 and started:
@@ -414,16 +417,20 @@ def build_gq_view(
                 builder.column("mob", "Mob"),
                 builder.column("location", "Location"),
             ]
-            rows = [
-                builder.row(str(num), _escape(name), _escape(location))
-                for name, location, num in mobs_left_rows(mobs, True)
-            ]
+            rows = []
+            for number, (name, location, num) in enumerate(mobs_left_rows(mobs, True), start=1):
+                cells = [str(num), _escape(name), _escape(location)]
+                if numbermobs:
+                    cells.insert(0, f"{number})")
+                rows.append(builder.row(*cells))
+            if numbermobs:
+                columns.insert(0, builder.column("number", "#", "right"))
             body.append(builder.table(columns, rows))
         return builder.view(*body)
     if joined >= 0:
         return builder.view(builder.text(f"@YJoined GQuest {joined}, waiting for it to start"))
     if declared:
-        lines = ["@GGQuest Available"]
+        lines = [f"{available_colour}GQuest Available"]
         lines += [f"@wGQuest {num}{_levels(levels)}" for num, levels in sorted(declared.items())]
         return builder.view(builder.text(*lines))
     return None
