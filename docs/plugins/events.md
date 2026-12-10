@@ -26,15 +26,22 @@ The plugin id is `plugins.aardwolf.events`:
 
 It loads with `aardwolf` too. It depends on the events, settings, timers and web core plugins and on the
 quest, cp and gq plugins. It never imports them: it reads their views through their APIs, by name, and
-a plugin that is not loaded gives no tab.
+a plugin that is not loaded gives no tab and `not known` on its Status line. It reads the campaign
+and global quest state through `plugins.aardwolf.cp:status.get` and `plugins.aardwolf.gq:status.get`.
 
 ## Behaviour
 
-- **Tabs.** There is a Quest, a CP and a GQ tab. The Quest tab shows while
-  `plugins.aardwolf.quest:view.get` has a view, the CP tab while the character is on a campaign
-  (`plugins.aardwolf.cp:oncp`) and the GQ tab while `plugins.aardwolf.gq:view.get` has a view. With no
-  tab the window has the empty text "No events". The tabs are in order: Quest is always first, CP and
-  GQ follow in the order they appeared. With one tab there is no tab line, only that tab's body.
+- **Tabs.** The first tab is always Status. The Quest, CP and GQ tabs are there only while that
+  activity is on: Quest while the quest status (`plugins.aardwolf.quest:status.get`) is `active` or
+  `killed`, CP while the character is on a campaign (`plugins.aardwolf.cp:status.get`, `oncp`) and GQ
+  while a global quest is joined (`plugins.aardwolf.gq:status.get`, `joined` 0 or more). The tabs are in order:
+  Status, then Quest, then CP and GQ in the order they appeared. The tabs node is always sent, even
+  with the Status tab alone, so the window's tab bar does not come and go.
+- **Status tab.** Three lines: `Quest:` (`available now`, `next in <time>`, `waiting, time not known`,
+  `on a quest`, `target killed, hand it in` or `not known`), `Campaign:` (`on a campaign`, `you can take one
+  at this level`, `you can take one in <shtime>`, `you may not take one yet` or `not known`) and
+  `GQ:` (`joined GQuest <n>` and `, waiting for it to start`, `declared, can join: GQuest <n>,
+  levels <a> to <b>; ...`, `none declared` or `not known`). A plugin that is not loaded gives `not known`.
 - **Tab body.** The body of a tab is what the plugin's own view shows: the header lines, the nodes, then the
   footer lines (see the View API of [quest](quest.md#view-api), [cp](cp.md#view-api) and
   [gq](gq.md#view-api)).
@@ -51,10 +58,14 @@ a plugin that is not loaded gives no tab.
   [noexp](noexp.md) plugin is loaded the badge of the campaign view, `NOEXP`, follows it, and the
   campaign view's noexp menu (`Auto noexp` and the noexp state) is the window menu.
 - **Selection.** The plugin sends the tab a client should show, and a client applies it only when it
-  changes. A quest that turns active selects Quest; a killed target does not change the tab. Any global quest change
-  selects GQ. A campaign taken, seen from `cp_mobsorig`, selects CP. A completed quest, from
-  `quest_comp`, selects GQ when there is a GQ tab, else CP, else leaves the selection. A tab that goes
-  away gives the first tab. A failed quest changes nothing.
+  changes. A tab that was not in the previous build selects itself: a quest taken (or first seen as
+  killed), a campaign taken, a global quest joined. With two new at once the first of Quest, CP, GQ
+  wins. Nothing counts as new on the plugin's first build, so it selects Status. When the selected
+  tab goes away the first open activity tab is selected, else Status. Otherwise the value does not
+  change, so a tab the player picked stands, and a quest going from active to killed does not move
+  the focus. Known limitation: the plugin cannot see clicks, so when the player picked a tab other than the
+  plugin's selected one and that tab goes away, the plugin's value is unchanged and the window falls back to
+  the first tab, Status.
 - **Refresh.** The plugin builds the view again on `quest_view_changed`, `cp_view_changed` and
   `gq_view_changed`, on a change of its settings, and every 30 seconds (the timer `events_refresh`),
   as the time in the label and badge changes by the minute. It asks the web plugin to push the window
@@ -88,7 +99,10 @@ the global quest. These differences were approved on [#353](https://github.com/e
   window title, like the NOEXP chip of the campaign window, with the same text.
 - **No `mev` command.**
 - **Campaign tab on taking a campaign.** The old plugin showed the campaign window once, on the
-  Questor's "campaign info" tell. The CP tab is now selected when a campaign is taken.
+  Questor's "campaign info" tell. The CP tab now appears and is selected when a campaign is taken.
+- **Status tab and open-while-active tabs** ([#355](https://github.com/endavis/bastproxy-aardwolf/issues/355)).
+  The window has a first tab, Status, and the Quest, CP and GQ tabs exist only while that activity is
+  on (see [Tabs](#behaviour)). The tabs node is always sent. The old miniwindow had no Status tab.
 - **No `maxtabs` setting**, as there are at most three tabs, and **no `time_colour` setting**, as the
   web palette handles the colour of times.
 - **A1, tab text.** The bodies keep the wording and layout of the quest, cp and gq views: the quest
@@ -104,12 +118,13 @@ the global quest. These differences were approved on [#353](https://github.com/e
   every 30 seconds, whatever tab the player had picked.
 - **A5, reopening.** The window opens on its own when it changes. While waiting for the next quest the
   label and the badge change by the minute, so a closed window opens again.
-- **A6, no campaign line.** Off a campaign there is no CP tab, so the line "You can take a campaign at
-  this level" is not shown.
+- **A6, campaign line.** Off a campaign there is no CP tab; the Status tab's Campaign line says whether
+  a campaign can be taken.
 - **A7, derived state.** The highlight is on while a global quest is declared or joined, so it is
-  cleared when the GQ tab goes, even when a quest can be taken. The GQ tab goes as soon as the global
+  cleared when the global quest view goes, even when a quest can be taken, and it stays on for a gquest
+  that is declared but not joined, which has no GQ tab. The GQ tab goes as soon as the global
   quest is reset, and a campaign seen in `campaign info` that the plugin was not tracking also
-  selects CP. A level gain on a campaign refreshes the CP tab. An unknown time to the next quest shows
+  gets the CP tab, selected. A level gain on a campaign refreshes the CP tab. An unknown time to the next quest shows
   the label `Quest` and the badge `Events Q:-`. The dead mob colour default is `@R`, as in the old
   plugin, where the campaign view used a dim `@D`.
 - **A8 to A10, internal.** quest, cp and gq no longer register web providers; they raise

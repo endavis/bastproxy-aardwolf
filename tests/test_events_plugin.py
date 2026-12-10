@@ -12,16 +12,15 @@ import pytest
 import aardwolf
 from aardwolf.events.libs import (
     API_CP_MOBS,
-    API_CP_ONCP,
+    API_CP_STATUS,
     API_CP_VIEW,
     API_GQ_MOBS,
+    API_GQ_STATUS,
     API_GQ_VIEW,
     API_QUEST_STATUS,
     API_QUEST_VIEW,
-    EVENT_CP_MOBSORIG,
     EVENT_CP_VIEW_CHANGED,
     EVENT_GQ_VIEW_CHANGED,
-    EVENT_QUEST_COMP,
     EVENT_QUEST_VIEW_CHANGED,
     EVENTS_HINTS,
     TIMER_NAME,
@@ -80,10 +79,15 @@ class FakeApi:
         self.quest_view: dict[str, Any] | None = None
         self.quest_status: dict[str, Any] = {"status": "none", "nextquest": None}
         self.cp_view: dict[str, Any] | None = None
-        self.oncp = False
+        self.oncp: bool | None = False
+        self.cantake: bool | None = None
+        self.shtime: str | None = None
         self.cp_mobs: list[dict[str, Any]] = []
         self.gq_view: dict[str, Any] | None = None
         self.gq_mobs: list[dict[str, Any]] = []
+        self.gq_joined = -1
+        self.gq_started = False
+        self.gq_declared: list[dict[str, Any]] = []
         self.calls: dict[str, list[dict[str, Any]]] = {}
 
     def _recorded(
@@ -110,10 +114,19 @@ class FakeApi:
             API_QUEST_VIEW: self._recorded(API_QUEST_VIEW, lambda: self.quest_view),
             API_QUEST_STATUS: lambda: dict(self.quest_status),
             API_CP_VIEW: self._recorded(API_CP_VIEW, lambda: self.cp_view),
-            API_CP_ONCP: lambda: self.oncp,
+            API_CP_STATUS: lambda: {
+                "oncp": self.oncp,
+                "cantake": self.cantake,
+                "shtime": self.shtime,
+            },
             API_CP_MOBS: lambda: list(self.cp_mobs),
             API_GQ_VIEW: self._recorded(API_GQ_VIEW, lambda: self.gq_view),
             API_GQ_MOBS: lambda: list(self.gq_mobs),
+            API_GQ_STATUS: lambda: {
+                "joined": self.gq_joined,
+                "started": self.gq_started,
+                "declared": list(self.gq_declared),
+            },
         }
         return table[name]
 
@@ -140,18 +153,19 @@ class Env:
         return view
 
     def tabs(self) -> list[str]:
-        """The ids of the tabs of the last view, none for no view or a single tab."""
+        """The ids of the tabs of the last view, Status first; none for no view."""
         view = self.view()
-        if view is None or not view["body"] or view["body"][0]["type"] != "tabs":
+        if view is None:
             return []
+        assert view["body"][0]["type"] == "tabs"
         return [tab["id"] for tab in view["body"][0]["tabs"]]
 
     def selected(self) -> str | None:
         """The selected tab of the last view."""
         view = self.view()
         assert view is not None
-        node = view["body"][0]
-        return node.get("selected") if node["type"] == "tabs" else None
+        selected: str | None = view["body"][0].get("selected")
+        return selected
 
     def labels(self) -> dict[str, str]:
         """The visible label of each tab of the last view."""
@@ -200,10 +214,34 @@ class Env:
         self.fake.oncp = text is not None and mobs >= 0
         self.fake.cp_mobs = [{"name": f"mob {i}"} for i in range(mobs)]
 
-    def set_gq(self, text: str | None, kills: tuple[int, ...] = ()) -> None:
-        """Set what gq shows."""
+    def set_gq(self, text: str | None, kills: tuple[int, ...] = (), joined: int = 12) -> None:
+        """Set what gq shows; a text with ``joined`` -1 is a gquest declared and not joined."""
         self.fake.gq_view = None if text is None else plain_view(text)
         self.fake.gq_mobs = [{"num": num} for num in kills]
+        self.fake.gq_joined = -1 if text is None else joined
+        self.fake.gq_declared = (
+            [{"gqnum": 12, "lowlev": "10", "highlev": "60"}]
+            if text is not None and joined < 0
+            else []
+        )
+
+    def baseline(self) -> None:
+        """Build once, so the tabs of the next build are compared with this one."""
+        self.plugin._refresh()
+
+    def lines(self, tab: str = "status") -> list[str]:
+        """The lines of a tab of the last view."""
+        view = self.view()
+        assert view is not None
+        for item in view["body"][0]["tabs"]:
+            if item["id"] == tab:
+                return [
+                    visible(line["spans"])
+                    for node in item["body"]
+                    if node["type"] == "text"
+                    for line in node["lines"]
+                ]
+        raise AssertionError(tab)
 
     def quest_changed(self) -> None:
         """Run the quest view changed callback."""
@@ -215,7 +253,7 @@ class Env:
 
     def gq_changed(self) -> None:
         """Run the gq view changed callback."""
-        self.plugin._eventcb_gq_view_changed()
+        self.plugin._eventcb_view_changed()
 
 
 DEFAULT_SETTINGS: dict[str, object] = {
@@ -291,134 +329,155 @@ def test_the_hints_pass_the_core_check(env: Env) -> None:
 
 
 def test_the_plugin_listens_to_the_views_and_its_settings(env: Env) -> None:
-    """The callbacks are registered to the three view events, comp, mobsorig and the settings."""
+    """One callback listens to the three view events and the settings; no other callback is."""
     plugin = env.plugin
     assert registered(plugin._eventcb_view_changed) == {
         EVENT_QUEST_VIEW_CHANGED,
         EVENT_CP_VIEW_CHANGED,
+        EVENT_GQ_VIEW_CHANGED,
         *(f"ev_{{plugin_id}}_var_{name}_modified" for name in DEFAULT_SETTINGS),
     }
-    assert registered(plugin._eventcb_gq_view_changed) == {EVENT_GQ_VIEW_CHANGED}
-    assert registered(plugin._eventcb_cp_mobsorig) == {EVENT_CP_MOBSORIG}
-    assert registered(plugin._eventcb_quest_comp) == {EVENT_QUEST_COMP}
+    for name in ("_eventcb_gq_view_changed", "_eventcb_cp_mobsorig", "_eventcb_quest_comp"):
+        assert not hasattr(plugin, name)
 
 
-def test_no_view_when_nothing_is_known(env: Env) -> None:
-    """With no tab the provider gives None and nothing is pushed."""
-    env.quest_changed()
-    assert env.plugin._provider_events() is None
-    assert env.fake.changes == []
+def test_the_status_tab_is_there_when_nothing_is_known(env: Env) -> None:
+    """With no activity the window is the Status tab alone, with three lines, and is pushed."""
+    env.baseline()
+    assert env.tabs() == ["status"]
+    assert env.selected() == "status"
+    assert env.labels() == {"status": "Status"}
+    assert env.lines() == [
+        "Quest: not known",
+        "Campaign: you may not take one yet",
+        "GQ: none declared",
+    ]
+    assert env.plugin._provider_events() == env.view()
+    assert len(env.fake.changes) == 1
 
 
-def test_no_quest_tab_when_nothing_is_known(env: Env) -> None:
-    """A quest view of None is no Quest tab."""
-    env.set_cp("campaign", mobs=2)
-    env.set_gq("gq")
-    env.quest_changed()
-    assert env.tabs() == ["cp", "gq"]
+def test_the_status_lines_say_not_known_without_the_status_apis(env: Env) -> None:
+    """A plugin that is not loaded gives not known on its Status line."""
+    env.fake.missing = {API_QUEST_STATUS, API_CP_STATUS, API_GQ_STATUS}
+    env.baseline()
+    assert env.lines() == ["Quest: not known", "Campaign: not known", "GQ: not known"]
+    env.fake.oncp = None
+    env.fake.missing = set()
+    env.baseline()
+    assert env.lines()[1] == "Campaign: not known"
+
+
+def test_the_status_lines_follow_the_activities(env: Env) -> None:
+    """The Status tab shows the quest time, the campaign and the declared gquest."""
+    env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
+    env.fake.cantake = False
+    env.fake.shtime = "3m 4s"
+    env.set_gq("GQuest Available", joined=-1)
+    env.baseline()
+    assert env.lines() == [
+        "Quest: next in 5 m",
+        "Campaign: you can take one in 3m 4s",
+        "GQ: declared, can join: GQuest 12, levels 10 to 60",
+    ]
+
+
+def test_the_quest_tab_is_only_there_while_on_a_quest(env: Env) -> None:
+    """Available and waiting quests show on the Status tab only; active and killed have a tab."""
+    for status in ("none", "available", "waiting"):
+        env.set_quest("Quest view", status, NOW + 300)
+        env.baseline()
+        assert env.tabs() == ["status"]
+    env.set_quest("Target: a rat", "active")
+    env.baseline()
+    assert env.tabs() == ["status", "quest"]
+    env.set_quest("Quest Complete - Hand it in", "killed")
+    env.baseline()
+    assert env.tabs() == ["status", "quest"]
 
 
 def test_a_new_quest_selects_the_quest_tab(env: Env) -> None:
-    """A quest that starts, with no Quest tab before, selects it."""
+    """A quest taken, with no Quest tab before, selects it."""
     env.set_cp("campaign", mobs=2)
-    env.set_gq("gq")
-    env.gq_changed()
-    assert env.selected() == "gq"
+    env.baseline()
+    assert env.selected() == "status"
     env.set_quest("Target: a rat", "active")
     env.quest_changed()
-    assert env.tabs() == ["quest", "cp", "gq"]
+    assert env.tabs() == ["status", "quest", "cp"]
     assert env.selected() == "quest"
 
 
-def test_a_status_started_quest_selects_the_quest_tab(env: Env) -> None:
-    """A quest tab that was waiting and turns active selects the Quest tab."""
-    env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
-    env.set_cp("campaign", mobs=2)
-    env.cp_changed()
-    env.plugin._eventcb_cp_mobsorig()
-    assert env.selected() == "cp"
-    env.set_quest("Target: a rat", "active")
-    env.quest_changed()
-    assert env.selected() == "quest"
-
-
-def test_a_killed_quest_does_not_select_the_quest_tab(env: Env) -> None:
-    """The target killed leaves the selected tab alone; only a quest turning active selects."""
-    env.set_quest("Target: a rat", "active")
-    env.set_gq("gq")
-    env.quest_changed()
-    env.gq_changed()
-    assert env.selected() == "gq"
+def test_a_killed_quest_first_seen_selects_the_quest_tab(env: Env) -> None:
+    """A quest first seen as killed makes the tab appear, so it is selected."""
+    env.baseline()
     env.set_quest("Quest Complete - Hand it in", "killed")
     env.quest_changed()
-    assert env.selected() == "gq"
+    assert env.tabs() == ["status", "quest"]
+    assert env.selected() == "quest"
 
 
-def test_a_killed_quest_first_seen_does_not_select_the_quest_tab(env: Env) -> None:
-    """A killed quest that first shows up in a status does not select the Quest tab either."""
+def test_a_killed_target_does_not_move_the_focus(env: Env) -> None:
+    """Active to killed is no new tab: the selected tab stays."""
+    env.baseline()
+    env.set_quest("Target: a rat", "active")
+    env.set_gq("gq")
+    env.quest_changed()
+    assert env.selected() == "quest"
     env.set_cp("campaign", mobs=1)
     env.cp_changed()
-    env.plugin._eventcb_cp_mobsorig()
+    assert env.selected() == "cp"
     env.set_quest("Quest Complete - Hand it in", "killed")
     env.quest_changed()
-    assert env.tabs() == ["quest", "cp"]
     assert env.selected() == "cp"
+
+
+def test_the_first_build_selects_nothing_new(env: Env) -> None:
+    """Nothing counts as new on the first build: the Status tab is selected."""
+    env.set_quest("Target: a rat", "active")
+    env.set_cp("campaign", mobs=2)
+    env.set_gq("gq")
+    env.baseline()
+    assert env.tabs() == ["status", "quest", "cp", "gq"]
+    assert env.selected() == "status"
 
 
 def test_the_quest_tab_is_first_then_tabs_in_arrival_order(env: Env) -> None:
-    """Quest is first even when it comes last; CP and GQ keep the order they came in."""
+    """After Status, Quest is first even when it comes last; CP and GQ keep their arrival order."""
+    env.baseline()
     env.set_gq("gq")
     env.gq_changed()
     env.set_cp("campaign", mobs=1)
     env.cp_changed()
-    assert env.tabs() == ["gq", "cp"]
-    env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
-    env.quest_changed()
-    assert env.tabs() == ["quest", "gq", "cp"]
-
-
-def test_comp_selects_gq_when_present(env: Env) -> None:
-    """A completed quest selects the GQ tab when there is one."""
-    env.set_quest("Next quest: 30 m", "waiting", NOW + 1800)
-    env.set_cp("campaign", mobs=2)
-    env.set_gq("gq")
-    env.plugin._eventcb_quest_comp()
-    assert env.selected() == "gq"
-
-
-def test_comp_selects_cp_without_gq(env: Env) -> None:
-    """A completed quest selects the CP tab when there is no GQ tab."""
-    env.set_quest("Next quest: 30 m", "waiting", NOW + 1800)
-    env.set_cp("campaign", mobs=2)
-    env.quest_changed()
-    assert env.selected() == "quest"
-    env.plugin._eventcb_quest_comp()
-    assert env.selected() == "cp"
-
-
-def test_comp_without_cp_or_gq_keeps_the_selection(env: Env) -> None:
-    """With neither tab a completed quest changes nothing."""
-    env.set_quest("Next quest: 30 m", "waiting", NOW + 1800)
-    env.set_cp("campaign", mobs=1)
-    env.quest_changed()
-    env.set_cp(None)
-    env.plugin._eventcb_quest_comp()
-    view = env.view()
-    assert view is not None
-    assert view["body"][0]["type"] == "text"
-
-
-def test_quest_failure_keeps_the_selected_tab(env: Env) -> None:
-    """A failed quest leaves the selected tab where it was."""
+    assert env.tabs() == ["status", "gq", "cp"]
     env.set_quest("Target: a rat", "active")
-    env.set_gq("gq")
     env.quest_changed()
-    env.gq_changed()
-    assert env.selected() == "gq"
-    env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
+    assert env.tabs() == ["status", "quest", "gq", "cp"]
+
+
+def test_a_finished_quest_takes_its_tab_away(env: Env) -> None:
+    """When the quest is handed in the tab goes and Status shows the next quest time."""
+    env.set_quest("Quest Complete - Hand it in", "killed")
+    env.baseline()
     env.quest_changed()
-    assert env.selected() == "gq"
-    assert env.tabs() == ["quest", "gq"]
+    env.set_quest("Next quest: 30 m", "waiting", NOW + 1800)
+    env.quest_changed()
+    assert env.tabs() == ["status"]
+    assert env.selected() == "status"
+    assert env.lines()[0] == "Quest: next in 30 m"
+
+
+def test_a_user_pick_stands_until_a_tab_appears_or_goes(env: Env) -> None:
+    """An update that adds and removes no tab leaves the selected value as it was."""
+    env.baseline()
+    env.set_quest("Target: a rat", "active")
+    env.quest_changed()
+    env.set_cp("campaign", mobs=3)
+    env.cp_changed()
+    assert env.selected() == "cp"
+    env.set_cp("campaign", mobs=2)
+    env.cp_changed()
+    env.quest_changed()
+    env.plugin._timer_refresh()
+    assert env.selected() == "cp"
 
 
 def test_timer_pushes_only_when_the_view_changed(env: Env) -> None:
@@ -448,19 +507,21 @@ def test_cp_tab_present_on_a_campaign(env: Env) -> None:
     env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
     env.set_cp("campaign", mobs=3)
     env.cp_changed()
-    assert env.tabs() == ["quest", "cp"]
+    assert env.tabs() == ["status", "cp"]
     assert env.labels()["cp"] == "CP: 3"
     assert env.body_text("cp") == "campaign"
+    assert env.lines()[1] == "Campaign: on a campaign"
 
 
 def test_no_cp_tab_off_a_campaign(env: Env) -> None:
-    """Off a campaign cp's can-take view makes no tab."""
+    """Off a campaign cp's can-take view makes no tab, and the Status line says so."""
     env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
     env.fake.cp_view = plain_view("You can take a campaign")
     env.fake.oncp = False
+    env.fake.cantake = True
     env.cp_changed()
-    assert env.tabs() == []
-    assert env.view() is not None
+    assert env.tabs() == ["status"]
+    assert env.lines()[1] == "Campaign: you can take one at this level"
 
 
 def test_cp_label_follows_a_kill(env: Env) -> None:
@@ -489,53 +550,69 @@ def test_cp_view_changed_pushes_a_change(env: Env) -> None:
 
 
 def test_taking_a_campaign_selects_the_cp_tab(env: Env) -> None:
-    """The mobs of a campaign becoming known selects the CP tab."""
-    env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
+    """A campaign taken makes its tab appear, and selects it."""
+    env.baseline()
+    env.set_quest("Target: a rat", "active")
     env.quest_changed()
     env.set_cp("campaign", mobs=3)
-    env.cp_changed()
     assert env.selected() == "quest"
-    env.plugin._eventcb_cp_mobsorig()
+    env.cp_changed()
     assert env.selected() == "cp"
 
 
 def test_campaign_end_removes_the_cp_tab(env: Env) -> None:
-    """A campaign that ends takes its tab away."""
-    env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
+    """A campaign that ends takes its tab away, and the focus goes to Status."""
+    env.baseline()
     env.set_cp("campaign", mobs=3)
     env.cp_changed()
-    assert env.tabs() == ["quest", "cp"]
+    assert env.tabs() == ["status", "cp"]
+    assert env.selected() == "cp"
     env.set_cp(None)
     env.cp_changed()
-    assert env.tabs() == []
+    assert env.tabs() == ["status"]
+    assert env.selected() == "status"
 
 
-def test_removing_the_selected_tab_selects_the_first(env: Env) -> None:
-    """When the selected tab goes the first tab is selected."""
-    env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
-    env.set_cp("campaign", mobs=3)
+def test_removing_the_selected_tab_selects_the_first_activity_tab(env: Env) -> None:
+    """When the selected tab goes the first open activity tab is selected, else Status."""
+    env.baseline()
+    env.set_quest("Target: a rat", "active")
     env.set_gq("gq")
+    env.quest_changed()
+    env.set_cp("campaign", mobs=3)
     env.cp_changed()
-    env.plugin._eventcb_cp_mobsorig()
     assert env.selected() == "cp"
     env.set_cp(None)
     env.cp_changed()
     assert env.selected() == "quest"
-    assert env.tabs() == ["quest", "gq"]
+    assert env.tabs() == ["status", "quest", "gq"]
 
 
-def test_gq_available_adds_and_selects_the_gq_tab(env: Env) -> None:
-    """A declared global quest adds the GQ tab, selects it and highlights the badge."""
+def test_gq_joined_adds_and_selects_the_gq_tab(env: Env) -> None:
+    """Joining a global quest adds the GQ tab, selects it and highlights the badge."""
     env.set_quest("Target: a rat", "active")
-    env.quest_changed()
-    env.set_gq("GQuest Available")
+    env.baseline()
+    env.set_gq("Joined GQuest 12")
     env.gq_changed()
-    assert env.tabs() == ["quest", "gq"]
+    assert env.tabs() == ["status", "quest", "gq"]
     assert env.selected() == "gq"
-    assert env.body_text("gq") == "GQuest Available"
+    assert env.body_text("gq") == "Joined GQuest 12"
     assert env.badge() == "Quest: On"
     badge = env.view()["badge"]  # type: ignore[index]
     assert badge[0]["bg"] == 1
+    assert env.lines()[2] == "GQ: joined GQuest 12, waiting for it to start"
+
+
+def test_a_declared_gq_has_no_tab_but_the_highlight(env: Env) -> None:
+    """A gquest declared and not joined shows on the Status tab and the badge, not as a tab."""
+    env.set_quest("Target: a rat", "active")
+    env.baseline()
+    env.set_gq("GQuest Available", joined=-1)
+    env.gq_changed()
+    assert env.tabs() == ["status", "quest"]
+    assert env.selected() == "status"
+    assert env.lines()[2] == "GQ: declared, can join: GQuest 12, levels 10 to 60"
+    assert env.view()["badge"][0]["bg"] == 1  # type: ignore[index]
 
 
 def test_gq_available_while_joined_keeps_the_joined_body(env: Env) -> None:
@@ -548,59 +625,48 @@ def test_gq_available_while_joined_keeps_the_joined_body(env: Env) -> None:
     assert env.body_text("gq") == before == "Joined GQuest 12"
 
 
-def test_gq_joined_selects_the_gq_tab(env: Env) -> None:
-    """Joining a global quest selects the GQ tab."""
-    env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
-    env.set_cp("campaign", mobs=2)
-    env.plugin._eventcb_cp_mobsorig()
-    assert env.selected() == "cp"
-    env.set_gq("Joined GQuest 12")
-    env.gq_changed()
-    assert env.selected() == "gq"
-
-
-def test_gq_mobs_change_selects_the_gq_tab(env: Env) -> None:
-    """Each global quest update selects the GQ tab, and the label sums the kills."""
-    env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
+def test_gq_mobs_change_keeps_the_selection(env: Env) -> None:
+    """A gquest update does not select the GQ tab again; the label sums the kills."""
+    env.baseline()
     env.set_gq("Joined GQuest 12", kills=(2, 3))
     env.gq_changed()
     assert env.labels()["gq"] == "GQ: 5"
     env.set_cp("campaign", mobs=2)
-    env.plugin._eventcb_cp_mobsorig()
+    env.cp_changed()
     assert env.selected() == "cp"
     env.set_gq("Joined GQuest 12", kills=(1, 3))
     env.gq_changed()
-    assert env.selected() == "gq"
+    assert env.selected() == "cp"
     assert env.labels()["gq"] == "GQ: 4"
 
 
 def test_gq_end_with_none_declared_removes_the_tab(env: Env) -> None:
     """When the global quest ends with none declared its tab goes."""
-    env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
+    env.baseline()
     env.set_gq("Joined GQuest 12")
     env.gq_changed()
-    assert env.tabs() == ["quest", "gq"]
+    assert env.tabs() == ["status", "gq"]
     env.set_gq(None)
     env.gq_changed()
-    assert env.tabs() == []
-    assert env.selected() is None
+    assert env.tabs() == ["status"]
+    assert env.selected() == "status"
 
 
-def test_gq_end_with_another_declared_shows_available(env: Env) -> None:
-    """A global quest that ends while another is declared shows the available body."""
-    env.set_quest("Next quest: 5 m", "waiting", NOW + 300)
+def test_gq_end_with_another_declared_removes_the_tab(env: Env) -> None:
+    """A global quest that ends while another is declared leaves the Status line only."""
+    env.baseline()
     env.set_gq("Joined GQuest 12")
     env.gq_changed()
-    env.set_gq("GQuest Available")
+    env.set_gq("GQuest Available", joined=-1)
     env.gq_changed()
-    assert env.tabs() == ["quest", "gq"]
-    assert env.body_text("gq") == "GQuest Available"
+    assert env.tabs() == ["status"]
+    assert env.lines()[2].startswith("GQ: declared, can join")
 
 
 def test_no_gq_clears_the_highlight(env: Env) -> None:
-    """With no GQ tab the badge has no highlight."""
+    """With no gq view the badge has no highlight."""
     env.set_quest("Target: a rat", "active")
-    env.set_gq("GQuest Available")
+    env.set_gq("GQuest Available", joined=-1)
     env.gq_changed()
     assert env.view()["badge"][0]["bg"] == 1  # type: ignore[index]
     env.set_gq(None)
@@ -703,21 +769,20 @@ def test_a_missing_foreign_api_means_no_tab(env: Env) -> None:
     env.set_gq("gq")
     env.fake.missing = {API_QUEST_VIEW, API_QUEST_STATUS, API_CP_VIEW, API_GQ_VIEW}
     env.plugin._eventcb_view_changed()
-    assert env.plugin._pushed is None
-    env.fake.missing = {API_QUEST_STATUS, API_CP_ONCP, API_CP_MOBS, API_GQ_MOBS}
+    assert env.tabs() == ["status"]
+    env.fake.missing = {API_CP_MOBS, API_GQ_MOBS}
     env.plugin._eventcb_view_changed()
-    assert env.tabs() == ["quest", "gq"]
-    assert env.labels() == {"quest": "Quest", "gq": "GQ"}
+    assert env.tabs() == ["status", "quest", "cp", "gq"]
+    assert env.labels() == {"status": "Status", "quest": "Quest", "cp": "CP", "gq": "GQ"}
 
 
-def test_one_tab_has_no_tabs_node(env: Env) -> None:
-    """With one tab the view is that tab's body, with no tab line."""
-    env.set_quest("Target: a rat", "active")
-    env.quest_changed()
+def test_one_tab_still_has_a_tabs_node(env: Env) -> None:
+    """With the Status tab alone the view still has a tabs node, so the tab bar stays."""
+    env.baseline()
     view = env.view()
     assert view is not None
-    assert [node["type"] for node in view["body"]] == ["text"]
-    assert view["badge"]
+    assert [node["type"] for node in view["body"]] == ["tabs"]
+    assert view["body"][0]["selected"] == "status"
 
 
 def test_the_highlight_follows_the_background_setting(env: Env) -> None:

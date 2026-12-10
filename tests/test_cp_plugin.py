@@ -775,6 +775,17 @@ def test_apis(env: Env) -> None:
     assert len(env.plugin.cp["mobsleft"]) == 1
 
 
+def test_status_get_api(env: Env) -> None:
+    """status.get has oncp (None when unknown), cantake and shtime."""
+    assert env.plugin._api_status_get() == {"oncp": None, "cantake": None, "shtime": None}
+    env.plugin.cp["oncp"] = False
+    env.plugin.cp["cantake"] = False
+    env.plugin.cp["shtime"] = "3m 4s"
+    assert env.plugin._api_status_get() == {"oncp": False, "cantake": False, "shtime": "3m 4s"}
+    env.take_cp(RAT)
+    assert env.plugin._api_status_get()["oncp"] is True
+
+
 def test_show_command(env: Env) -> None:
     """show lists the mobs left, or says there is no campaign."""
     assert env.plugin._command_show().message == ["You are not on a cp"]

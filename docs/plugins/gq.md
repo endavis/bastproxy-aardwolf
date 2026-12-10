@@ -94,6 +94,7 @@ Each payload is a deep copy; changing it does not change the state. statdb store
 
 | API | Returns |
 | :--- | :--- |
+| `plugins.aardwolf.gq:status.get` | `{"joined", "started", "declared"}`: `joined` is the gq number or -1, `declared` is a list of `{"gqnum", "lowlev", "highlev"}` sorted by `gqnum` (levels None when not known) |
 | `plugins.aardwolf.gq:mobs.left.get` | a copy of the mobs left of the joined gquest |
 | `plugins.aardwolf.gq:view.get` | the global quest view, or `None`; see [View API](#view-api) |
 
@@ -106,7 +107,8 @@ not change the state.
 
 The plugin registers no web data provider. The [events](events.md) plugin shows the global quest as
 the GQ tab of its window and reads it through `plugins.aardwolf.gq:view.get`, which returns the
-global quest view, or `None` when none is declared or joined, so there is no tab. Its optional
+global quest view, or `None` when none is declared or joined. The events window opens the GQ tab only
+while a gquest is joined (`status.get`); a declared one shows on its Status tab and the title badge. Its optional
 arguments are `numbermobs` (default false; adds a leading `#` column to the table) and
 `available_colour` (default `@G`, the colour code of the `GQuest Available` line). The events plugin
 passes its own settings for them.

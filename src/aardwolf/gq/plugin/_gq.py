@@ -112,9 +112,7 @@ class GqPlugin(BasePlugin):
         colour code of the ``GQuest Available`` line.
         """
         joined = self._joined()
-        started = joined != _NOT_JOINED and (
-            joined in self._started or bool(self.gqinfo.get("starttime"))
-        )
+        started = self._joined_started(joined)
         return build_gq_view(
             ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans")),
             declared={num: self._levels.get(num) for num in self._declared},
@@ -125,6 +123,28 @@ class GqPlugin(BasePlugin):
             numbermobs=numbermobs,
             available_colour=available_colour,
         )
+
+    def _joined_started(self, joined: int) -> bool:
+        """Return True when the gquest ``joined`` is on and has started."""
+        return joined != _NOT_JOINED and (
+            joined in self._started or bool(self.gqinfo.get("starttime"))
+        )
+
+    @AddAPI(
+        "status.get",
+        description="return the gquest joined, whether it started, and the declared gquests",
+    )
+    def _api_status_get(self) -> dict[str, Any]:
+        """Return ``joined`` (-1 for none), ``started`` and ``declared`` sorted by gqnum.
+
+        Each declared gquest has ``gqnum``, ``lowlev`` and ``highlev`` (None when not known).
+        """
+        joined = self._joined()
+        declared: list[dict[str, Any]] = []
+        for num in sorted(self._declared):
+            low, high = self._levels.get(num, (None, None))
+            declared.append({"gqnum": num, "lowlev": low, "highlev": high})
+        return {"joined": joined, "started": self._joined_started(joined), "declared": declared}
 
     def _view_changed(self) -> None:
         """Raise the event that tells a window the global quest view changed."""

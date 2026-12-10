@@ -1112,6 +1112,36 @@ def test_several_kills_before_a_prompt_remove_each_mob(env: Env) -> None:
     assert left() == []
 
 
+def test_api_status_get_nothing(env: Env) -> None:
+    """With nothing declared or joined, status.get is empty."""
+    assert env.plugin._api_status_get() == {"joined": -1, "started": False, "declared": []}
+
+
+def test_api_status_get_declared_then_joined(env: Env) -> None:
+    """A declared gquest is listed with its levels; joining sets joined, the start sets started."""
+    env.fake.feed(DECLARED)
+    assert env.plugin._api_status_get() == {
+        "joined": -1,
+        "started": False,
+        "declared": [{"gqnum": 12, "lowlev": "10", "highlev": "60"}],
+    }
+    env.fake.feed(JOINED)
+    status = env.plugin._api_status_get()
+    assert (status["joined"], status["started"]) == (12, False)
+    env.fake.feed(STARTED)
+    assert env.plugin._api_status_get()["started"] is True
+
+
+def test_api_status_get_declared_without_levels_is_sorted(env: Env) -> None:
+    """A declared gquest with unknown levels has None levels; the list is sorted by number."""
+    env.plugin._declared.update({7, 3})
+    env.plugin._levels[7] = ("1", "2")
+    assert env.plugin._api_status_get()["declared"] == [
+        {"gqnum": 3, "lowlev": None, "highlev": None},
+        {"gqnum": 7, "lowlev": "1", "highlev": "2"},
+    ]
+
+
 def test_api_mobs_left_is_empty_before_joining(env: Env) -> None:
     """With no gquest joined, the API returns an empty list."""
     assert env.plugin._api_mobs_left_get() == []

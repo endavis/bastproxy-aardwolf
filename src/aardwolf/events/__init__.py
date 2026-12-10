@@ -1,4 +1,7 @@
-"""Show the quest, campaign and global quest in one tabbed web client window."""
+"""Show the quest, campaign and global quest in one tabbed web client window.
+
+A Status tab is always first; the Quest, CP and GQ tabs open only while that activity is on.
+"""
 
 # these are required
 PLUGIN_NAME = "Aardwolf Events window"
