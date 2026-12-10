@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796925834216,
+  "lastUpdate": 1796928965392,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6307,6 +6307,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.214143124090244e-7",
             "extra": "mean: 3.3255493918850654 usec\nrounds: 154823"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "66d629c22d59f5775662cd251a965580b2c634f7",
+          "message": "fix: keep the whole walk after an item portal when the path also has a door (merges PR #350, addresses #347)\n\nA goto whose path took an item portal and later a door lost the leg\nbetween them. The door split the path into runs, and the second run's\nmovement call dropped the held walk and sent at once.\n\nAfter an item portal, the pre-step callback now defers later door\ncommands of the same walk_id and returns [], so the run is not split and\nthe movement callback holds the whole tail, doors included, until the\nlanding room arrives. A movement call with the held walk's walk_id is\nappended in order instead of bumping the send token. A different walk_id\nis a new walk and cancels what is held. Uses core's walk_id (bastproxy\n#1040); uv.lock refreshed to core 28658324.\n\nAddresses #347\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T18:55:28Z",
+          "tree_id": "219b0d6d9c63f73dd858c218feab5ae757adab98",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/66d629c22d59f5775662cd251a965580b2c634f7"
+        },
+        "date": 1796928964744,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4398734.300401481,
+            "unit": "iter/sec",
+            "range": "stddev: 2.1006530266514907e-8",
+            "extra": "mean: 227.33812312981217 nsec\nrounds: 46439"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 221410.59710585774,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000001077065584947047",
+            "extra": "mean: 4.516495655905278 usec\nrounds: 122235"
           }
         ]
       }
