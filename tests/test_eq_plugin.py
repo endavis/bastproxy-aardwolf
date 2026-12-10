@@ -1151,9 +1151,27 @@ def test_portal_apis_use_and_restore(env: Env) -> None:
     assert result["taken"]["serial"] == 6003
     assert result["taken"]["container"] == "2002"
     assert env.sent == ["get 6003 2002", "wear 6003", ENTER]
-    # eq has not seen the portal move, and nothing changed: nothing is re-worn
+    # eq has not seen the portal move, so the portal is assumed held and sent back
     assert env.plugin._api_portal_restore(result["taken"]) is False
-    assert env.sent == ["get 6003 2002", "wear 6003", ENTER]
+    assert env.sent == ["get 6003 2002", "wear 6003", ENTER, "remove 6003", "put 6003 2002"]
+
+
+def test_portal_restore_unseen_swap_wears_the_noted_items_back(env: Env) -> None:
+    stock_portals(env)
+    result = env.plugin._api_portal_use(6003)
+    taken = dict(result["taken"])
+    taken["previous"] = {"portal": None, "hold": 6001, "second": 6002, "shield": None}
+    env.sent.clear()
+    assert env.plugin._api_portal_restore(taken) is False
+    assert env.sent == ["remove 6003", "put 6003 2002", "wear 6001 hold", "wear 6002 second"]
+
+
+def test_portal_restore_unseen_swap_from_the_inventory_only_removes(env: Env) -> None:
+    stock_portals(env)
+    result = env.plugin._api_portal_use(6001)
+    env.sent.clear()
+    assert env.plugin._api_portal_restore(result["taken"]) is False
+    assert env.sent == ["remove 6001"]
 
 
 def test_portal_restore_api_puts_the_portal_back_after_it_was_worn(env: Env) -> None:

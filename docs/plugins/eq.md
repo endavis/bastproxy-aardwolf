@@ -131,8 +131,10 @@ calls the same steps through the `portal.use` and `portal.restore` APIs.
 - **Putting back.** The portal goes back where it came from. Then the item that was in the slot the
   portal took is worn there again (the slot eq lists the portal in, or else each noted slot whose
   item changed). A held portal brings back the held item first, then the second weapon or the
-  shield, once the hand is free. When eq has not seen which slot the portal took, the portal is put
-  back, nothing is re-worn and the plugin logs a warning.
+  shield, once the hand is free. When eq has not yet seen which slot the portal took,
+  the portal is assumed held: the plugin sends `remove` and `put` for it at once, then `wear` for
+  the noted held, second and shield items (a wear of an item that never left its slot fails
+  harmlessly), and logs a warning.
 - **The handle.** `portal.use` returns a handle (`taken`) and the caller keeps it, so the command
   and a mapper walk never share state. `portal.restore` takes it back.
 - **The command's room check.** The portal command restores when GMCP `room.info` names a room
@@ -207,7 +209,7 @@ All are `plugins.aardwolf.eq:<name>`.
 | :--- | :--- |
 | `item.get(serial)` | a copy of the item, or `None`; the serial may be an int or text |
 | `portal.use(serial, send=None)` | `{"error": str or None, "taken": dict or None}`: wears the portal item and sends `enter`. `send` is a callable that takes the list of commands; without it the plugin sends them. `taken` is the handle for `portal.restore`, and is `None` when the portal was already in the `portal` or `hold` slot or worn, so nothing needs putting back |
-| `portal.restore(taken)` | `True` when the portal was put back and the displaced items were worn; `False` when eq had not seen which slot the portal took, so nothing was re-worn |
+| `portal.restore(taken)` | `True` when the portal was put back and the displaced items were worn; `False` when eq had not seen which slot the portal took, so the portal was assumed held: `remove`, `put` and a `wear` of the noted held, second and shield items were sent |
 | `portal.list.carried()` | the carried portal items, `[{"serial": int, "name": str, "level": int}]` sorted by serial; the vault and keyring are left out |
 | `item.find.by.name(name)` | copies of the items with `name` in their name, case sensitive |
 | `container.get(cid)` | `{cid, items}`, with `slots` for Worn and `counts` for Vault, or `None`; `items` are serials |

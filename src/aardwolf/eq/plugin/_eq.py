@@ -499,7 +499,24 @@ class EqPlugin(BasePlugin):
             self.state.worn_at,
             self._api_item_put,
             self._api_item_equip,
+            remove=self._portal_remove,
+            wear=self._portal_wear,
+            raw_put=self._portal_put,
         )
+
+    def _portal_put(self, serial: int, container: str) -> None:
+        """Send a raw put into a container, whatever eq has seen."""
+        command = put_command(container, serial)
+        if command:
+            self._send(command)
+
+    def _portal_remove(self, serial: int) -> None:
+        """Send a raw remove, whatever eq has seen."""
+        self._send(f"remove {serial}")
+
+    def _portal_wear(self, serial: int, location: str) -> None:
+        """Send a raw wear at a location, whatever eq has seen."""
+        self._send(f"wear {serial} {location}")
 
     def _portal_forget(self) -> None:
         """Forget a portal that waits for a new room, without putting it back."""
@@ -516,7 +533,7 @@ class EqPlugin(BasePlugin):
             log_to(
                 [self.plugin_id],
                 logging.WARNING,
-                "portal %s was put back but eq has not seen which slot it took; nothing re-worn",
+                "portal %s was restored before eq saw its slot; held, second and shield re-worn",
                 taken.get("serial"),
             )
 
