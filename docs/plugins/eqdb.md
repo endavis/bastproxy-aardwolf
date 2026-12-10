@@ -66,9 +66,12 @@ is not available".
 - **Backups.** The `backupstart` setting is the time of day for the first backup and
   `backupinterval` the time between backups from then on. The backup is a zip in the `archive`
   directory next to the database, named
-  `eqdb_<weekday>-<month>-<day>-<year>-<hour>-<minute>.sqlite.zip`. The plugin uses a one-time
-  timer at `backupstart` whose callback backs up and then adds an interval timer, as the
-  [statdb plugin](statdb.md) does. A change to either of eqdb's own settings schedules both again.
+  `eqdb_<weekday>-<month>-<day>-<year>-<hour>-<minute>.sqlite.zip`. The plugin adds one anchored
+  timer, `<plugin_id>_backup`, with catch-up, as the [statdb plugin](statdb.md) does: it fires at
+  `backupstart` and every interval after it until the next day's `backupstart`, and a restart after
+  a missed slot makes one backup when the plugin loads. An interval of 24 hours or more, or one of
+  0 or that is not a number of seconds, means one backup a day at `backupstart`. A change to either
+  of eqdb's own settings adds the timer again, and the core replaces the old one.
   The time of day is **UTC**, because bastproxy's timers are.
 
 ## Database
@@ -121,7 +124,7 @@ The `db*` commands that bastproxy's sqldb plugin adds work on this database too.
 | Setting | Default | Description |
 | :--- | :--- | :--- |
 | `backupstart` | `0000` | The time of day (HHMM, UTC) of the first backup each day. |
-| `backupinterval` | `4h` | The time between backups after the first. |
+| `backupinterval` | `4h` | The time between backups after the first. 24 hours or more, or 0, means one backup a day at `backupstart`. |
 
 The plugin listens to the two setting events `ev_plugins.aardwolf.eqdb_var_backupstart_modified`
 and `ev_plugins.aardwolf.eqdb_var_backupinterval_modified`, and to no other event.

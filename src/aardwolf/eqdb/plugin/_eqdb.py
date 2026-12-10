@@ -28,13 +28,8 @@ class EqdbPlugin(BasePlugin):
         self.store: ItemStore | None = None
 
     @property
-    def _backup_start_timer(self) -> str:
-        """The name of the timer that makes the first backup."""
-        return f"{self.plugin_id}_backup_start"
-
-    @property
     def _backup_timer(self) -> str:
-        """The name of the timer that repeats the backup."""
+        """The name of the anchored timer that backs the database up."""
         return f"{self.plugin_id}_backup"
 
     @RegisterPluginHook("after_load")
@@ -53,7 +48,7 @@ class EqdbPlugin(BasePlugin):
             "backupinterval",
             "4h",
             "timelength",
-            "the interval to backup the db, default every 4 hours",
+            "the interval to backup the db, default 4h; 24h or more, or 0, is once a day",
         )
 
         try:
@@ -80,30 +75,26 @@ class EqdbPlugin(BasePlugin):
         return self.api("plugins.core.settings:setting.get")(self.plugin_id, name)
 
     def _schedule_backup(self) -> None:
-        """Replace the backup timers: one at the start time, which then adds the interval."""
-        for name in (self._backup_start_timer, self._backup_timer):
-            # timer.remove logs an error for a timer that does not exist, as on first load.
-            if self.api("plugins.core.timers:timer.exists")(name):
-                self.api("plugins.core.timers:timer.remove")(name)
+        """Add the backup timer, anchored at ``backupstart`` and repeating every interval.
+
+        The timer fires at ``backupstart`` and every ``backupinterval`` after it until the next
+        day's ``backupstart``, so an interval of 24 hours or more, 0 or one that is not a number
+        of seconds means one backup a day. ``catchup`` gives one backup when a restart missed a
+        slot. The core replaces a timer of the same name, so a setting change needs no remove.
+        """
+        interval = self._setting("backupinterval")
+        if isinstance(interval, bool) or not isinstance(interval, int) or interval < 1:
+            interval = 86400
         self.api("plugins.core.timers:timer.add")(
-            self._backup_start_timer,
-            self._timer_backup_start,
-            86400,
+            self._backup_timer,
+            self._timer_backup,
+            interval,
             time=self._setting("backupstart"),
-            onetime=True,
+            catchup=True,
         )
 
-    def _timer_backup_start(self) -> None:
-        """Back up at the start time, then back up every interval."""
-        self._backup()
-        interval = self._setting("backupinterval")
-        if isinstance(interval, int) and interval >= 1:
-            self.api("plugins.core.timers:timer.add")(
-                self._backup_timer, self._timer_backup, interval
-            )
-
     def _timer_backup(self) -> None:
-        """Back up from the interval timer."""
+        """Back up from the backup timer."""
         self._backup()
 
     def _backup(self) -> bool:
