@@ -1,10 +1,9 @@
 """Tests for the pure helpers of the events window plugin."""
 
 import dataclasses
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from bastproxy.libs.webview import ViewBuilder, validate_view
 
 from aardwolf.events.libs import (
     DEFAULT_AVAIL_BG_COLOUR,
@@ -24,6 +23,9 @@ from aardwolf.events.libs import (
     update_order,
 )
 
+if TYPE_CHECKING:
+    from bastproxy.libs.webview import ViewBuilder
+
 AVAIL = f"{DEFAULT_AVAIL_COLOUR}{DEFAULT_AVAIL_BG_COLOUR}"
 NOW = 1_000_000.0
 BG = DEFAULT_AVAIL_BG_COLOUR
@@ -37,8 +39,10 @@ def to_spans(text: str) -> list[dict[str, Any]]:
     return [dataclasses.asdict(span) for span in line_spans(tokenize(text))]
 
 
-def make_builder() -> ViewBuilder:
+def make_builder() -> "ViewBuilder":
     """A core ViewBuilder with the real colour conversion."""
+    from bastproxy.libs.webview import ViewBuilder
+
     return ViewBuilder(to_spans)
 
 
@@ -47,7 +51,7 @@ def visible(spans: list[dict[str, Any]]) -> str:
     return "".join(span["text"] for span in spans)
 
 
-def sub_view(builder: ViewBuilder, text: str) -> dict[str, Any]:
+def sub_view(builder: "ViewBuilder", text: str) -> dict[str, Any]:
     """A small plugin view: one text node."""
     return builder.view(builder.text(text))
 
@@ -269,6 +273,8 @@ def test_one_tab_has_no_tabs_node() -> None:
     tabs = [{"id": TAB_GQ, "label": "GQ", "view": sub_view(builder, "only")}]
     view = build_events_view(builder, tabs, TAB_GQ)
     assert view is not None
+    from bastproxy.libs.webview import validate_view
+
     validate_view(view)
     assert [node["type"] for node in view["body"]] == ["text"]
 
@@ -286,6 +292,8 @@ def test_two_tabs_have_a_tabs_node_with_selected() -> None:
     ]
     view = build_events_view(builder, tabs, TAB_CP)
     assert view is not None
+    from bastproxy.libs.webview import validate_view
+
     validate_view(view)
     node = view["body"][0]
     assert node["type"] == "tabs"
@@ -310,6 +318,8 @@ def test_the_menu_and_both_badges_are_carried() -> None:
         builder, tabs, TAB_QUEST, menu=menu, badge="@wQuest: On", extra_badge=extra
     )
     assert view is not None
+    from bastproxy.libs.webview import validate_view
+
     validate_view(view)
     assert view["menu"] == menu
     assert visible(view["badge"]) == "Quest: On NOEXP"

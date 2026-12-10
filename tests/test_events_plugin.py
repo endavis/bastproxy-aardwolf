@@ -1,13 +1,13 @@
 """Tests for the events window plugin, with a stubbed API and the real view builder."""
 
 import dataclasses
+import functools
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
-from bastproxy.libs.webview import ViewBuilder, validate_view
 
 import aardwolf
 from aardwolf.events.libs import (
@@ -29,6 +29,8 @@ from aardwolf.events.libs import (
 )
 
 if TYPE_CHECKING:
+    from bastproxy.libs.webview import ViewBuilder
+
     from aardwolf.events.plugin._events import EventsPlugin
 
 PLUGIN_ID = "plugins.aardwolf.events"
@@ -43,7 +45,12 @@ def to_spans(text: str) -> list[dict[str, Any]]:
     return [dataclasses.asdict(span) for span in line_spans(tokenize(text))]
 
 
-BUILDER = ViewBuilder(to_spans)
+@functools.cache
+def builder() -> "ViewBuilder":
+    """A core ViewBuilder with the real colour conversion, made on first use."""
+    from bastproxy.libs.webview import ViewBuilder
+
+    return ViewBuilder(to_spans)
 
 
 def visible(spans: list[dict[str, Any]]) -> str:
@@ -55,7 +62,7 @@ def plain_view(
     text: str, menu: list[dict[str, Any]] | None = None, badge: str | None = None
 ) -> dict[str, Any]:
     """A plugin view: one line of text."""
-    return BUILDER.view(BUILDER.text(text), menu=menu, badge=badge)
+    return builder().view(builder().text(text), menu=menu, badge=badge)
 
 
 class FakeApi:
@@ -127,6 +134,8 @@ class Env:
         """The view the plugin pushed last."""
         view = self.plugin._pushed
         if view is not None:
+            from bastproxy.libs.webview import validate_view
+
             validate_view(view)
         return view
 
@@ -664,7 +673,7 @@ def test_a_setting_change_pushes_a_change(env: Env) -> None:
 
 def test_cp_noexp_menu_and_badge_are_carried(env: Env) -> None:
     """The campaign view's noexp menu and badge are in the events view, the badge last."""
-    menu = [BUILDER.menu_item("Auto noexp", "#bp.aardwolf.noexp.set", ["auto", "true"])]
+    menu = [builder().menu_item("Auto noexp", "#bp.aardwolf.noexp.set", ["auto", "true"])]
     env.set_quest("Target: a rat", "active")
     env.set_cp("campaign", mobs=1, menu=menu, badge="@RNOEXP")
     env.cp_changed()
@@ -676,7 +685,7 @@ def test_cp_noexp_menu_and_badge_are_carried(env: Env) -> None:
 
 def test_the_noexp_menu_is_carried_off_a_campaign(env: Env) -> None:
     """Off a campaign the noexp chip stays on the window, which has the quest tab."""
-    menu = [BUILDER.menu_item("Auto noexp", "#bp.aardwolf.noexp.set", ["auto", "true"])]
+    menu = [builder().menu_item("Auto noexp", "#bp.aardwolf.noexp.set", ["auto", "true"])]
     env.set_quest("Target: a rat", "active")
     env.fake.cp_view = plain_view("You can take a campaign", menu=menu, badge="@RNOEXP")
     env.fake.oncp = False
