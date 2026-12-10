@@ -1,7 +1,6 @@
 """Aardwolf events plugin: show the quest, campaign and global quest as tabs of one window."""
 
 import time
-from collections.abc import Sequence
 from typing import Any
 
 from bastproxy.libs.webview import ViewBuilder
@@ -10,9 +9,10 @@ from bastproxy.plugins.core.events import RegisterToEvent
 
 from ..libs import (
     API_CP_MOBS,
-    API_CP_ONCP,
+    API_CP_STATUS,
     API_CP_VIEW,
     API_GQ_MOBS,
+    API_GQ_STATUS,
     API_GQ_VIEW,
     API_QUEST_STATUS,
     API_QUEST_VIEW,
@@ -20,10 +20,8 @@ from ..libs import (
     DEFAULT_AVAIL_COLOUR,
     DEFAULT_DEAD_COLOUR,
     DEFAULT_NOTLEVEL_COLOUR,
-    EVENT_CP_MOBSORIG,
     EVENT_CP_VIEW_CHANGED,
     EVENT_GQ_VIEW_CHANGED,
-    EVENT_QUEST_COMP,
     EVENT_QUEST_VIEW_CHANGED,
     EVENTS_HINTS,
     PROVIDER_EVENTS,
@@ -33,10 +31,13 @@ from ..libs import (
     SETTING_NOTLEVEL_COLOUR,
     SETTING_NUMBERMOBS,
     STATUS_ACTIVE,
+    STATUS_KILLED,
+    STATUS_LABEL,
     STATUS_NONE,
     TAB_CP,
     TAB_GQ,
     TAB_QUEST,
+    TAB_STATUS,
     TIMER_NAME,
     TIMER_SECONDS,
     WEB_PROVIDER_ADD,
@@ -44,9 +45,13 @@ from ..libs import (
     badge_text,
     build_events_view,
     cp_label,
-    fallback_selected,
+    cp_status_line,
     gq_label,
+    gq_status_line,
     quest_label,
+    quest_status_line,
+    select_tab,
+    status_view,
     update_order,
 )
 
@@ -84,13 +89,13 @@ class EventsPlugin(BasePlugin):
 
     @RegisterPluginHook("__init__")
     def _phook_init_plugin(self) -> None:
-        """Start with no tabs."""
+        """Start on the Status tab, with no activity tab seen yet."""
         self._order: list[str] = []
-        self._selected: str | None = None
+        self._selected: str = TAB_STATUS
         # the last view that was pushed, to push only a change
         self._pushed: dict[str, Any] | None = None
-        # the quest status of the last build, to select the Quest tab when a quest starts
-        self._status = STATUS_NONE
+        # the activity tabs of the last build, None before the first, to find a tab that appeared
+        self._present: list[str] | None = None
         self._provider_added = False
 
     @RegisterPluginHook("after_load")
@@ -141,19 +146,31 @@ class EventsPlugin(BasePlugin):
         """The events view, or None when there is no tab."""
         return self._build()
 
-    def _build(self, prefer: Sequence[str] = ()) -> dict[str, Any] | None:
+    def _status_of(self, name: str) -> dict[str, Any] | None:
+        """Return the status of the cp or gq plugin, or None when its API is not there."""
+        if not self._has(name):
+            return None
+        status: dict[str, Any] = self.api(name)()
+        return status
+
+    def _build(self) -> dict[str, Any] | None:
         """Build the events view and keep the tab order and the selected tab.
 
-        The first of ``prefer`` that has a tab is selected; with none, a quest that started
-        selects the Quest tab, and a selected tab that is gone gives the first tab.
+        The Status tab is always first. The Quest, CP and GQ tabs are there only while that activity
+        is on. A tab that was not in the previous build is selected; when the selected tab goes
+        away, the first activity tab is selected, else Status.
         """
         now = self._now()
         builder = ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans"))
         numbermobs = bool(self._setting(SETTING_NUMBERMOBS))
         avail = f"{self._setting(SETTING_AVAIL_COLOUR)}{self._setting(SETTING_AVAIL_BG_COLOUR)}"
+        status = self._quest_status()
+        quest_status = str(status.get("status", STATUS_NONE))
+        cp_status = self._status_of(API_CP_STATUS)
+        gq_status = self._status_of(API_GQ_STATUS)
         views: dict[str, dict[str, Any]] = {}
         quest = self._get_view(API_QUEST_VIEW, {"available_colour": avail})
-        if quest is not None:
+        if quest is not None and quest_status in (STATUS_ACTIVE, STATUS_KILLED):
             views[TAB_QUEST] = quest
         cp = self._get_view(
             API_CP_VIEW,
@@ -163,37 +180,39 @@ class EventsPlugin(BasePlugin):
                 "notlevel_colour": str(self._setting(SETTING_NOTLEVEL_COLOUR)),
             },
         )
-        if cp is not None and self._has(API_CP_ONCP) and self.api(API_CP_ONCP)():
+        if cp is not None and cp_status is not None and cp_status.get("oncp") is True:
             views[TAB_CP] = cp
         gq = self._get_view(API_GQ_VIEW, {"numbermobs": numbermobs, "available_colour": avail})
-        if gq is not None:
+        if gq is not None and gq_status is not None and int(gq_status.get("joined", -1)) >= 0:
             views[TAB_GQ] = gq
-        status = self._quest_status()
-        quest_status = str(status.get("status", STATUS_NONE))
-        started = quest_status in (STATUS_ACTIVE,) and quest_status != self._status
-        self._status = quest_status
         present = [ident for ident in (TAB_QUEST, TAB_CP, TAB_GQ) if ident in views]
         self._order = update_order(self._order, present)
-        wanted = [ident for ident in prefer if ident in self._order]
-        if wanted:
-            self._selected = wanted[0]
-        elif started and TAB_QUEST in self._order:
-            self._selected = TAB_QUEST
-        else:
-            self._selected = fallback_selected(self._selected, self._order)
-        tabs = [
+        self._selected = select_tab(self._selected, self._present, self._order)
+        self._present = list(self._order)
+        status_tab: dict[str, Any] = {
+            "id": TAB_STATUS,
+            "label": STATUS_LABEL,
+            "view": status_view(
+                builder,
+                quest_status_line(quest_status, status.get("nextquest"), now, avail),
+                cp_status_line(cp_status),
+                gq_status_line(gq_status),
+            ),
+        }
+        tabs: list[dict[str, Any]] = [status_tab]
+        tabs.extend(
             {
                 "id": ident,
                 "label": self._label(builder, ident, status, now, avail),
                 "view": views[ident],
             }
             for ident in self._order
-        ]
+        )
         badge = badge_text(
             quest_status,
             status.get("nextquest"),
             now,
-            TAB_GQ in views,
+            gq is not None,
             avail,
             str(self._setting(SETTING_AVAIL_BG_COLOUR)),
         )
@@ -227,9 +246,9 @@ class EventsPlugin(BasePlugin):
             return cp_label(len(self.api(API_CP_MOBS)()) if self._has(API_CP_MOBS) else None)
         return gq_label(self.api(API_GQ_MOBS)() if self._has(API_GQ_MOBS) else [])
 
-    def _refresh(self, prefer: Sequence[str] = ()) -> None:
+    def _refresh(self) -> None:
         """Build the view and tell the web plugin when it changed."""
-        view = self._build(prefer)
+        view = self._build()
         if view == self._pushed:
             return
         self._pushed = view
@@ -242,6 +261,7 @@ class EventsPlugin(BasePlugin):
 
     @RegisterToEvent(event_name=EVENT_QUEST_VIEW_CHANGED)
     @RegisterToEvent(event_name=EVENT_CP_VIEW_CHANGED)
+    @RegisterToEvent(event_name=EVENT_GQ_VIEW_CHANGED)
     @RegisterToEvent(event_name=f"ev_{{plugin_id}}_var_{SETTING_AVAIL_COLOUR}_modified")
     @RegisterToEvent(event_name=f"ev_{{plugin_id}}_var_{SETTING_AVAIL_BG_COLOUR}_modified")
     @RegisterToEvent(event_name=f"ev_{{plugin_id}}_var_{SETTING_DEAD_COLOUR}_modified")
@@ -250,18 +270,3 @@ class EventsPlugin(BasePlugin):
     def _eventcb_view_changed(self) -> None:
         """What a tab shows changed, or a setting that shapes it: build the view again."""
         self._refresh()
-
-    @RegisterToEvent(event_name=EVENT_GQ_VIEW_CHANGED)
-    def _eventcb_gq_view_changed(self) -> None:
-        """The global quest changed: show its tab when it has one."""
-        self._refresh((TAB_GQ,))
-
-    @RegisterToEvent(event_name=EVENT_CP_MOBSORIG)
-    def _eventcb_cp_mobsorig(self) -> None:
-        """A campaign was taken: show its tab."""
-        self._refresh((TAB_CP,))
-
-    @RegisterToEvent(event_name=EVENT_QUEST_COMP)
-    def _eventcb_quest_comp(self) -> None:
-        """A quest was completed: show the global quest, else the campaign, when there is one."""
-        self._refresh((TAB_GQ, TAB_CP))

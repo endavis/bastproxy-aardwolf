@@ -133,6 +133,7 @@ Each payload is a deep copy; changing it does not change the state. statdb store
 | API | Returns |
 | :--- | :--- |
 | `plugins.aardwolf.cp:oncp` | True when the character is on a campaign |
+| `plugins.aardwolf.cp:status.get` | `{"oncp", "cantake", "shtime"}`: `oncp` is None when it is not known yet, `cantake` and `shtime` are None when not seen |
 | `plugins.aardwolf.cp:mobs.left.get` | a copy of the mobs left |
 | `plugins.aardwolf.cp:view.get` | the campaign view, or `None`; see [View API](#view-api) |
 

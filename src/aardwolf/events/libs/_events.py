@@ -20,16 +20,18 @@ API_QUEST_VIEW = "plugins.aardwolf.quest:view.get"
 API_QUEST_STATUS = "plugins.aardwolf.quest:status.get"
 API_CP_VIEW = "plugins.aardwolf.cp:view.get"
 API_CP_ONCP = "plugins.aardwolf.cp:oncp"
+API_CP_STATUS = "plugins.aardwolf.cp:status.get"
 API_CP_MOBS = "plugins.aardwolf.cp:mobs.left.get"
 API_GQ_VIEW = "plugins.aardwolf.gq:view.get"
 API_GQ_MOBS = "plugins.aardwolf.gq:mobs.left.get"
+API_GQ_STATUS = "plugins.aardwolf.gq:status.get"
 EVENT_QUEST_VIEW_CHANGED = "ev_plugins.aardwolf.quest_view_changed"
-EVENT_QUEST_COMP = "ev_plugins.aardwolf.quest_comp"
 EVENT_CP_VIEW_CHANGED = "ev_plugins.aardwolf.cp_view_changed"
-EVENT_CP_MOBSORIG = "ev_plugins.aardwolf.cp_mobsorig"
 EVENT_GQ_VIEW_CHANGED = "ev_plugins.aardwolf.gq_view_changed"
 
-# the tab ids, in the order a tab is first given
+# the tab ids; Status is always first, the others follow in the order they are first given
+TAB_STATUS = "status"
+STATUS_LABEL = "Status"
 TAB_QUEST = "quest"
 TAB_CP = "cp"
 TAB_GQ = "gq"
@@ -71,6 +73,10 @@ class _ViewBuilder(Protocol):
 
     def spans(self, text: str, /) -> list[dict[str, Any]]:
         """The spans of one line of text."""
+        ...
+
+    def text(self, *lines: str) -> dict[str, Any]:
+        """A text node; each argument is one line."""
         ...
 
     def tab(
@@ -195,11 +201,85 @@ def update_order(current: Sequence[str], present: Sequence[str]) -> list[str]:
     return order
 
 
-def fallback_selected(selected: str | None, order: Sequence[str]) -> str | None:
-    """Return the selected tab when it is still there, else the first tab, else None."""
-    if selected in order:
+def select_tab(selected: str, before: Sequence[str] | None, order: Sequence[str]) -> str:
+    """Return the tab to select after a build.
+
+    ``before`` is the activity tabs of the previous build, None on the first build, when no tab
+    counts as new. A tab that was not there before selects itself (the first of ``order`` when
+    several are new). Otherwise ``selected`` stays when it is Status or still a tab; a selected
+    tab that is gone gives the first of ``order``, else Status.
+    """
+    if before is not None:
+        for ident in order:
+            if ident not in before:
+                return ident
+    if selected == TAB_STATUS or selected in order:
         return selected
-    return order[0] if order else None
+    return order[0] if order else TAB_STATUS
+
+
+def _escape(value: object) -> str:
+    """Return MUD text with its ``@`` doubled so it cannot add colour codes."""
+    return str(value).replace("@", "@@")
+
+
+def quest_status_line(
+    status: str, nextquest: float | None, now: float, available_colour: str
+) -> str:
+    """Return the Quest line of the Status tab."""
+    if status == STATUS_AVAILABLE:
+        text = f"{available_colour}available now{PLAIN_COLOUR}"
+    elif status == STATUS_WAITING:
+        remaining = _remaining(nextquest, now)
+        text = "waiting, time not known" if remaining is None else f"next in {remaining}"
+    elif status == STATUS_ACTIVE:
+        text = "on a quest"
+    elif status == STATUS_KILLED:
+        text = "target killed, hand it in"
+    else:
+        text = "not known"
+    return f"Quest: {text}"
+
+
+def cp_status_line(status: Mapping[str, Any] | None) -> str:
+    """Return the Campaign line of the Status tab from ``cp:status.get`` (None: no plugin)."""
+    if status is None or status.get("oncp") is None:
+        text = "not known"
+    elif status["oncp"]:
+        text = "on a campaign" + (", you can take another" if status.get("cantake") else "")
+    elif status.get("cantake"):
+        text = "you can take one at this level"
+    elif status.get("shtime"):
+        text = f"you can take one in {_escape(status['shtime'])}"
+    else:
+        text = "you may not take one yet"
+    return f"Campaign: {text}"
+
+
+def gq_status_line(status: Mapping[str, Any] | None) -> str:
+    """Return the GQuest line of the Status tab from ``gq:status.get`` (None: no plugin)."""
+    if status is None:
+        return "GQ: not known"
+    joined = int(status.get("joined", -1))
+    if joined >= 0:
+        wait = "" if status.get("started") else ", waiting for it to start"
+        return f"GQ: joined GQuest {joined}{wait}"
+    declared = status.get("declared") or []
+    if not declared:
+        return "GQ: none declared"
+    parts = []
+    for item in declared:
+        part = f"GQuest {item.get('gqnum')}"
+        low, high = item.get("lowlev"), item.get("highlev")
+        if low is not None and high is not None:
+            part += f", levels {_escape(low)} to {_escape(high)}"
+        parts.append(part)
+    return f"GQ: declared, can join: {'; '.join(parts)}"
+
+
+def status_view(builder: _ViewBuilder, quest: str, cp: str, gq: str) -> dict[str, Any]:
+    """Return the view of the Status tab: the quest, campaign and global quest lines."""
+    return {"body": [builder.text(quest, cp, gq)]}
 
 
 def build_events_view(
@@ -214,21 +294,18 @@ def build_events_view(
     """Return the events window as a view, or None when there is no tab.
 
     Each of ``tabs`` has an ``id``, a ``label`` (text or spans) and the ``view`` it shows, in the
-    order they are drawn. One tab has no tabs node. ``badge`` is colour-coded text; the
-    ``extra_badge`` spans, from another view's badge, follow it.
+    order they are drawn. The tabs node is always there, even for one tab, so the window's tab
+    bar does not come and go. ``badge`` is colour-coded text; the ``extra_badge`` spans, from
+    another view's badge, follow it.
     """
     if not tabs:
         return None
-    nodes: list[dict[str, Any]]
-    if len(tabs) == 1:
-        nodes = tab_body(tabs[0]["view"])
-    else:
-        nodes = [
-            builder.tabs(
-                *(builder.tab(tab["id"], tab["label"], *tab_body(tab["view"])) for tab in tabs),
-                selected=selected,
-            )
-        ]
+    nodes = [
+        builder.tabs(
+            *(builder.tab(tab["id"], tab["label"], *tab_body(tab["view"])) for tab in tabs),
+            selected=selected,
+        )
+    ]
     view = builder.view(*nodes, menu=menu, badge=badge)
     if extra_badge:
         spans = list(view.get("badge", []))

@@ -12,13 +12,18 @@ from aardwolf.events.libs import (
     TAB_CP,
     TAB_GQ,
     TAB_QUEST,
+    TAB_STATUS,
     badge_text,
     build_events_view,
     convert_time,
     cp_label,
-    fallback_selected,
+    cp_status_line,
     gq_label,
+    gq_status_line,
     quest_label,
+    quest_status_line,
+    select_tab,
+    status_view,
     tab_body,
     update_order,
 )
@@ -267,8 +272,8 @@ def test_tab_body_skips_an_empty_header_and_footer() -> None:
     assert tab_body(sub_view(builder, "x")) == sub_view(builder, "x")["body"]
 
 
-def test_one_tab_has_no_tabs_node() -> None:
-    """With one tab the body is the tab's nodes, with no tab line."""
+def test_one_tab_still_has_a_tabs_node() -> None:
+    """With one tab there is still a tabs node, so the window's tab bar does not come and go."""
     builder = make_builder()
     tabs = [{"id": TAB_GQ, "label": "GQ", "view": sub_view(builder, "only")}]
     view = build_events_view(builder, tabs, TAB_GQ)
@@ -276,7 +281,9 @@ def test_one_tab_has_no_tabs_node() -> None:
     from bastproxy.libs.webview import validate_view
 
     validate_view(view)
-    assert [node["type"] for node in view["body"]] == ["text"]
+    assert [node["type"] for node in view["body"]] == ["tabs"]
+    assert view["body"][0]["selected"] == TAB_GQ
+    assert [tab["id"] for tab in view["body"][0]["tabs"]] == [TAB_GQ]
 
 
 def test_two_tabs_have_a_tabs_node_with_selected() -> None:
@@ -356,12 +363,126 @@ def test_tab_order_drops_a_tab_that_is_gone() -> None:
     assert update_order([TAB_QUEST, TAB_CP], [TAB_QUEST]) == [TAB_QUEST]
 
 
-def test_fallback_selected() -> None:
-    """The selected tab stays while it exists, else the first tab, else None."""
-    assert fallback_selected(TAB_CP, [TAB_QUEST, TAB_CP]) == TAB_CP
-    assert fallback_selected(TAB_CP, [TAB_QUEST]) == TAB_QUEST
-    assert fallback_selected(None, [TAB_GQ]) == TAB_GQ
-    assert fallback_selected(TAB_CP, []) is None
+def test_select_tab_first_build_counts_nothing_as_new() -> None:
+    """On the first build (before is None) the selected tab stays, when it can."""
+    assert select_tab(TAB_STATUS, None, [TAB_QUEST, TAB_CP]) == TAB_STATUS
+    assert select_tab(TAB_CP, None, [TAB_QUEST, TAB_CP]) == TAB_CP
+
+
+def test_select_tab_a_new_tab_selects_itself() -> None:
+    """A tab not in the previous build is selected; with two new, the first of the order."""
+    assert select_tab(TAB_STATUS, [], [TAB_QUEST]) == TAB_QUEST
+    assert select_tab(TAB_CP, [TAB_CP], [TAB_QUEST, TAB_CP]) == TAB_QUEST
+    assert select_tab(TAB_STATUS, [TAB_GQ], [TAB_QUEST, TAB_CP, TAB_GQ]) == TAB_QUEST
+
+
+def test_select_tab_unchanged_without_a_change() -> None:
+    """With no new tab the selected tab stays, Status included."""
+    assert select_tab(TAB_STATUS, [TAB_CP], [TAB_CP]) == TAB_STATUS
+    assert select_tab(TAB_CP, [TAB_QUEST, TAB_CP], [TAB_QUEST, TAB_CP]) == TAB_CP
+
+
+def test_select_tab_when_the_selected_tab_is_gone() -> None:
+    """A selected tab that went gives the first open activity tab, else Status."""
+    assert select_tab(TAB_CP, [TAB_QUEST, TAB_CP], [TAB_QUEST]) == TAB_QUEST
+    assert select_tab(TAB_CP, [TAB_CP], []) == TAB_STATUS
+
+
+AVAILABLE_NOW = f"{AVAIL}available now@w"
+
+
+@pytest.mark.parametrize(
+    ("status", "nextquest", "text"),
+    [
+        ("available", None, f"Quest: {AVAILABLE_NOW}"),
+        ("waiting", NOW + 300, "Quest: next in 5 m"),
+        ("waiting", None, "Quest: waiting, time not known"),
+        ("active", None, "Quest: on a quest"),
+        ("killed", None, "Quest: target killed, hand it in"),
+        ("none", None, "Quest: not known"),
+    ],
+)
+def test_quest_status_line(status: str, nextquest: float | None, text: str) -> None:
+    """Each quest status has its line."""
+    assert quest_status_line(status, nextquest, NOW, AVAIL) == text
+
+
+@pytest.mark.parametrize(
+    ("status", "text"),
+    [
+        (None, "Campaign: not known"),
+        ({"oncp": None, "cantake": None, "shtime": None}, "Campaign: not known"),
+        ({"oncp": True, "cantake": False, "shtime": None}, "Campaign: on a campaign"),
+        (
+            {"oncp": True, "cantake": True, "shtime": None},
+            "Campaign: on a campaign, you can take another",
+        ),
+        (
+            {"oncp": False, "cantake": True, "shtime": "3m"},
+            "Campaign: you can take one at this level",
+        ),
+        (
+            {"oncp": False, "cantake": False, "shtime": "3m 4s"},
+            "Campaign: you can take one in 3m 4s",
+        ),
+        (
+            {"oncp": False, "cantake": None, "shtime": "@Rx"},
+            "Campaign: you can take one in @@Rx",
+        ),
+        (
+            {"oncp": False, "cantake": False, "shtime": None},
+            "Campaign: you may not take one yet",
+        ),
+    ],
+)
+def test_cp_status_line(status: dict[str, Any] | None, text: str) -> None:
+    """Each campaign state has its line; MUD text is escaped."""
+    assert cp_status_line(status) == text
+
+
+@pytest.mark.parametrize(
+    ("status", "text"),
+    [
+        (None, "GQ: not known"),
+        ({"joined": -1, "started": False, "declared": []}, "GQ: none declared"),
+        (
+            {"joined": 12, "started": False, "declared": []},
+            "GQ: joined GQuest 12, waiting for it to start",
+        ),
+        ({"joined": 12, "started": True, "declared": []}, "GQ: joined GQuest 12"),
+        (
+            {
+                "joined": -1,
+                "started": False,
+                "declared": [
+                    {"gqnum": 3, "lowlev": "10", "highlev": "60"},
+                    {"gqnum": 4, "lowlev": None, "highlev": None},
+                ],
+            },
+            "GQ: declared, can join: GQuest 3, levels 10 to 60; GQuest 4",
+        ),
+    ],
+)
+def test_gq_status_line(status: dict[str, Any] | None, text: str) -> None:
+    """Each global quest state has its line."""
+    assert gq_status_line(status) == text
+
+
+def test_status_view_has_the_three_lines() -> None:
+    """The Status tab view is one text node of three lines, and it validates."""
+    builder = make_builder()
+    view = status_view(builder, "Quest: a", "Campaign: b", "GQ: c")
+    assert [visible(line["spans"]) for line in view["body"][0]["lines"]] == [
+        "Quest: a",
+        "Campaign: b",
+        "GQ: c",
+    ]
+    tabs = [{"id": TAB_STATUS, "label": "Status", "view": view}]
+    from bastproxy.libs.webview import validate_view
+
+    built = build_events_view(builder, tabs, TAB_STATUS)
+    assert built is not None
+    validate_view(built)
 
 
 def test_badge_highlight_follows_the_background_given() -> None:

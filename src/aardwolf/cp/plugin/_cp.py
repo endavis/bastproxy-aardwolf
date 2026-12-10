@@ -659,6 +659,20 @@ class CpPlugin(BasePlugin):
         """Return True when the character is on a campaign."""
         return bool(self.cp.get("oncp", False))
 
+    @AddAPI(
+        "status.get",
+        description="return oncp (None when not known), cantake and shtime of the campaign",
+    )
+    def _api_status_get(self) -> dict[str, Any]:
+        """Return ``oncp``, ``cantake`` and ``shtime``; ``oncp`` is None when it is not known."""
+        cantake = self.cp.get("cantake")
+        shtime = self.cp.get("shtime")
+        return {
+            "oncp": bool(self.cp["oncp"]) if "oncp" in self.cp else None,
+            "cantake": None if cantake is None else bool(cantake),
+            "shtime": None if shtime is None else str(shtime),
+        }
+
     @AddAPI("mobs.left.get", description="return a copy of the mobs left of the campaign")
     def _api_mobs_left_get(self) -> list[dict[str, Any]]:
         """Return a copy of the mobs left; each has name, nocolorname, location and mobdead."""
