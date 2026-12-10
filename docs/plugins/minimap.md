@@ -80,6 +80,11 @@ web plugin removes it when this plugin unloads, and `#bp.core.web.status` lists 
 shows the empty text, until the first map is seen. The provider registers display hints for socket
 clients: the title `Map`, `open_on_change` true and the empty text `No map yet`.
 
+The room name sits in a header band above the map. The band is always two rows tall (`header_rows` 2), even
+when the room has no name, so the map does not move when the name appears. A long name wraps within the two
+rows, and the name never gives the map a scroll bar. The web client draws the band; its rendering comes from
+the webclient.
+
 ## Events
 
 The plugin raises no events. It listens to `ev_libs.net.mud_muddisconnect` and to the change of its

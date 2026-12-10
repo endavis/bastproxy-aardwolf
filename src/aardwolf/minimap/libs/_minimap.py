@@ -61,8 +61,12 @@ class _ViewBuilder(Protocol):
         *body: dict[str, Any],
         header: Sequence[str] | None = None,
         center: bool = False,
+        header_rows: int | None = None,
     ) -> dict[str, Any]:
-        """The root of a view; ``header`` lines sit above the body, ``center`` centres the body."""
+        """The root of a view; ``header`` lines sit above the body, ``center`` centres the body.
+
+        ``header_rows`` asks a client for a header area exactly that many rows tall.
+        """
         ...
 
 
@@ -81,10 +85,12 @@ def build_map_view(
     """Return the map as a view: one text line for each map line, centred in its window.
 
     A non-empty ``name`` (the room name, colour-coded) is the first line, above the map. It is the
-    view's header, so it is outside the centred body and the map's padding.
+    view's header, so it is outside the centred body and the map's padding. The header is always
+    asked to be two rows tall (``header_rows=2``): with a missing, blank or non-text name it is an
+    empty list, so the band keeps its height and the map does not shift when the name changes.
     """
-    header = [name] if isinstance(name, str) and name.strip() else None
-    return builder.view(builder.text(*lines), header=header, center=True)
+    header = [name] if isinstance(name, str) and name.strip() else []
+    return builder.view(builder.text(*lines), header=header, center=True, header_rows=2)
 
 
 def find_marker(stripped: Sequence[str]) -> tuple[int, int] | None:

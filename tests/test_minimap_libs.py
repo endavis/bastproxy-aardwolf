@@ -235,10 +235,24 @@ def test_map_view_name_is_a_header_above_the_map() -> None:
 
 
 @pytest.mark.parametrize("name", [None, "", "  ", 5])
-def test_map_view_without_a_usable_name_has_no_header(name: object) -> None:
-    """A missing, blank or non-text name adds no header."""
+def test_map_view_without_a_usable_name_has_an_empty_two_row_header(name: object) -> None:
+    """A missing, blank or non-text name still gets the two-row header band, with no lines."""
+    from bastproxy.libs.webview import validate_view
+
     view = build_map_view(make_builder(), ["a"], name)
-    assert "header" not in view
+    validate_view(view)
+    assert view["header"] == []
+    assert view["header_rows"] == 2
+
+
+@pytest.mark.parametrize("name", ["@GHall", "", None])
+def test_map_view_header_is_always_two_rows(name: object) -> None:
+    """A name, an empty name and no name all ask for a header two rows tall."""
+    from bastproxy.libs.webview import validate_view
+
+    view = build_map_view(make_builder(), ["a"], name)
+    validate_view(view)
+    assert view["header_rows"] == 2
 
 
 def test_name_does_not_change_centring() -> None:
