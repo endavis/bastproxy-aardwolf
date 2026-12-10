@@ -67,6 +67,18 @@ class Gear:
         """Return the swap over this gear."""
         return PortalSwap(self.item_get, self.worn_get, self.put, self.equip)
 
+    def raw_swap(self) -> PortalSwap:
+        """Return the swap with the raw callables, recording them in ``calls``."""
+        return PortalSwap(
+            self.item_get,
+            self.worn_get,
+            self.put,
+            self.equip,
+            remove=lambda serial: self.calls.append(("remove", serial)),
+            wear=lambda serial, loc: self.calls.append(("wear", serial, loc)),
+            raw_put=lambda serial, box: self.calls.append(("raw_put", serial, box)),
+        )
+
 
 def test_use_a_portal_from_a_bag_notes_the_slots_wears_and_enters() -> None:
     gear = Gear()
@@ -182,6 +194,58 @@ def test_restore_with_nothing_decided_puts_the_portal_back_and_returns_false() -
     taken = TakenPortal(7, "1000", {"portal": None, "hold": None, "second": None, "shield": None})
     assert gear.swap().restore(taken) is False
     assert gear.calls == [("put", 7, "1000")]
+
+
+def test_restore_unseen_swap_removes_puts_and_wears_the_second_weapon() -> None:
+    gear = Gear()
+    gear.add(7, "1000")
+    taken = TakenPortal(7, "1000", {"portal": None, "hold": None, "second": 4, "shield": None})
+    assert gear.raw_swap().restore(taken) is False
+    assert gear.calls == [("remove", 7), ("raw_put", 7, "1000"), ("wear", 4, "second")]
+
+
+def test_restore_unseen_swap_wears_held_then_second_then_shield() -> None:
+    gear = Gear()
+    gear.add(7, "1000")
+    taken = TakenPortal(7, "1000", {"portal": 2, "hold": 3, "second": 4, "shield": 5})
+    assert gear.raw_swap().restore(taken) is False
+    assert gear.calls == [
+        ("remove", 7),
+        ("raw_put", 7, "1000"),
+        ("wear", 3, "hold"),
+        ("wear", 4, "second"),
+        ("wear", 5, "shield"),
+    ]
+
+
+def test_restore_unseen_swap_with_nothing_displaced_removes_and_puts() -> None:
+    gear = Gear()
+    gear.add(7, "1000")
+    taken = TakenPortal(7, "1000", {"portal": None, "hold": None, "second": None, "shield": None})
+    assert gear.raw_swap().restore(taken) is False
+    assert gear.calls == [("remove", 7), ("raw_put", 7, "1000")]
+
+
+def test_restore_unseen_swap_without_a_container_only_removes() -> None:
+    gear = Gear()
+    gear.add(7, None)
+    taken = TakenPortal(7, None, {"portal": None, "hold": 3, "second": None, "shield": None})
+    assert gear.raw_swap().restore(taken) is False
+    assert gear.calls == [("remove", 7), ("wear", 3, "hold")]
+
+
+def test_restore_seen_swap_ignores_the_raw_callables() -> None:
+    gear = Gear()
+    gear.add(7, "1000")
+    gear.add(3, "Worn", itype=5)
+    gear.worn["hold"] = 3
+    gear.lands = "hold"
+    swap = gear.raw_swap()
+    _, taken = swap.use(7, gear.sent.append)
+    assert taken is not None
+    gear.calls.clear()
+    assert swap.restore(taken) is True
+    assert gear.calls == [("put", 7, "1000"), ("equip", 3, "hold")]
 
 
 def test_the_handle_round_trips_through_a_dict() -> None:

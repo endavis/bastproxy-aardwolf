@@ -2103,7 +2103,7 @@ class MapperPlugin(BasePlugin):
             log_to(
                 self.plugin_id,
                 logging.WARNING,
-                "portal %s was put back but eq has not seen which slot it took; nothing re-worn",
+                "portal %s was restored before eq saw its slot; held, second and shield re-worn",
                 taken.get("serial"),
             )
 

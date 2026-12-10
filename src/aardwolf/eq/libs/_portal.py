@@ -86,7 +86,11 @@ class PortalSwap:
 
     The callables are the eq plugin's own: ``item_get(serial)`` and ``worn_get(location)`` give an
     item dict or None, ``put(serial, container)`` puts an item away and ``equip(serial,
-    location=None)`` wears it.
+    location=None)`` wears it. ``remove(serial)``, ``raw_put(serial, container)`` and
+    ``wear(serial, location)`` are optional and send the raw command with no check of what eq has
+    seen; ``restore`` uses them when eq has not yet seen where the portal went. Without
+    ``remove`` the unseen case keeps the checked path: the slots whose item changed are worn
+    back. Without ``raw_put`` the checked ``put`` is used; without ``wear`` no item is worn.
     """
 
     def __init__(
@@ -95,8 +99,15 @@ class PortalSwap:
         worn_get: Callable[[str], dict[str, Any] | None],
         put: Callable[..., object],
         equip: Callable[..., object],
+        *,
+        remove: Callable[[int], object] | None = None,
+        wear: Callable[[int, str], object] | None = None,
+        raw_put: Callable[[int, str], object] | None = None,
     ) -> None:
         """Keep the callables."""
+        self._raw_put = raw_put or put
+        self._remove = remove
+        self._wear = wear
         self._item_get = item_get
         self._worn_get = worn_get
         self._put = put
@@ -157,8 +168,18 @@ class PortalSwap:
     def restore(self, taken: TakenPortal) -> bool:
         """Put the taken portal back where it came from and wear what it displaced.
 
-        Return False when eq had not seen which slot the portal took, so nothing was re-worn.
+        When eq lists the portal in the portal or held slot, the portal is put away and the
+        displaced items are worn back as eq reports them; return True. When eq has not yet seen
+        where the portal went, the portal is assumed to be held: raw ``remove`` and ``put`` send
+        it back, then the noted held, second and shield items are worn (a wear of an item that
+        never left its slot fails harmlessly); return False, as the swap was not seen.
         """
+        seen = HELD_WEARLOC if self.worn_serial(HELD_WEARLOC) == taken.serial else None
+        if self.worn_serial(PORTAL_WEARLOC) == taken.serial:
+            seen = PORTAL_WEARLOC
+        if seen is None and self._remove is not None:
+            self._restore_unseen(taken)
+            return False
         slots = self.displaced_slots(taken)
         if taken.container:
             self._put(taken.serial, taken.container)
@@ -169,6 +190,19 @@ class PortalSwap:
             if was:
                 self._equip(was, loc)
         return True
+
+    def _restore_unseen(self, taken: TakenPortal) -> None:
+        """Send the commands that undo a swap eq has not seen."""
+        if self._remove is not None:
+            self._remove(taken.serial)
+        if taken.container:
+            self._raw_put(taken.serial, taken.container)
+        if self._wear is None:
+            return
+        for loc in (HELD_WEARLOC, *OFFHAND_WEARLOCS):
+            was = taken.previous.get(loc)
+            if was:
+                self._wear(was, loc)
 
 
 def is_carried(items: Mapping[int, Mapping[str, Any]], item: Mapping[str, Any]) -> bool:
