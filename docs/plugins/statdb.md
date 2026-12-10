@@ -286,7 +286,7 @@ It also listens to the two setting events
 
 ## APIs
 
-The plugin adds `mobkills.rooms.get`, and `database.add` registers the others under the plugin:
+The plugin adds `mobkills.rooms.get` and `mobkills.summary.get`, and `database.add` registers the others under the plugin:
 
 | API | Description |
 | :--- | :--- |
@@ -295,6 +295,7 @@ The plugin adds `mobkills.rooms.get`, and `database.add` registers the others un
 | `plugins.aardwolf.statdb:stats.modify.many(sql, data)` | Run a modifying statement for each item of `data`. |
 | `plugins.aardwolf.statdb:stats.row.get(row_id, table)` | Get one row of a table by its key. |
 | `plugins.aardwolf.statdb:mobkills.rooms.get(name, exact=False)` | The rooms a mob was killed in. |
+| `plugins.aardwolf.statdb:mobkills.summary.get(name, exact=False)` | A summary of the kills of each matching mob. |
 
 `mobkills.rooms.get` returns a list of `{"name", "room_id", "kills"}` rows, one for each mob name
 and room, with the most kills first, then by name and room. `name` is a literal part of the mob name,
@@ -304,6 +305,22 @@ room (0, -1 or -2), no room id, or one that is not a number is left out, so ever
 real room number. The database stores no room or area name, so look the id up with the mapper.
 The API returns `[]` when the database is not available, and logs an error and returns `[]` when it
 cannot be read. The rows are new each call, so changing them changes nothing.
+
+`mobkills.summary.get` returns one entry for each mob name that matches, ordered by name, each
+`{"name", "kills", "levels", "xp_kills", "total_xp", "rooms"}`:
+
+- `name` is the name as stored.
+- `kills` counts every kill, including those with no room (room id 0, -1 or -2).
+- `levels` is the sorted list of the distinct `level % 201` values, ignoring level -1.
+- `xp_kills` and `total_xp` are the number of kills with a non-zero `xp` and the sum of their
+  `totalxp`, so `total_xp / xp_kills` is the average XP.
+- `rooms` is a list of `{"room_id", "kills"}`, real rooms only (room id above 0), most kills
+  first, then by room.
+
+`name` matches part of the mob name, ignoring ASCII case, and `%` and `_` are wildcards as in an
+SQL `LIKE`; with `exact=True` it is the whole name. A blank name returns `[]`, as does a database
+that is not available or cannot be read (the latter is logged as an error). The entries are new
+each call.
 
 Known gap: the `dbremove` command removes one row and does not remove the `cpmobs` or `gqmobs` rows
 of a removed campaign or global quest. The old plugin did. The schema has no cascade and the

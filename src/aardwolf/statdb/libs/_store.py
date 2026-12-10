@@ -56,6 +56,14 @@ _MOBKILL_ROOMS_LIKE = (
     "WHERE name LIKE ? ESCAPE '\\' AND CAST(room_id AS INTEGER) > 0 "
     "GROUP BY name, CAST(room_id AS INTEGER) ORDER BY kills DESC, name, room_id"
 )
+_MOBKILL_SUMMARY_COLUMNS = (
+    "SELECT name, CAST(level AS INTEGER) AS level, CAST(xp AS INTEGER) AS xp, "
+    "CAST(totalxp AS INTEGER) AS totalxp, CAST(room_id AS INTEGER) AS room_id FROM mobkills "
+)
+_MOBKILL_SUMMARY_EXACT = (
+    _MOBKILL_SUMMARY_COLUMNS + "WHERE name = ? COLLATE NOCASE ORDER BY name, mk_id"
+)
+_MOBKILL_SUMMARY_LIKE = _MOBKILL_SUMMARY_COLUMNS + "WHERE name LIKE ? ORDER BY name, mk_id"
 
 
 class StatStore:
@@ -301,6 +309,50 @@ class StatStore:
             {"name": str(row["name"]), "room_id": int(row["room_id"]), "kills": int(row["kills"])}
             for row in rows
         ]
+
+    def mobkill_summary(self, name: str, exact: bool = False) -> list[dict[str, Any]]:
+        """Return one summary per matching mob name, ordered by name.
+
+        Each has ``name`` (as stored), ``kills`` (every row, with or without a room), ``levels``
+        (the distinct ``level % 201`` values, sorted, ignoring level -1), ``xp_kills`` and
+        ``total_xp`` (the row count and ``totalxp`` sum over rows whose ``xp`` is not 0) and
+        ``rooms`` (``room_id`` and ``kills``, real rooms only, most kills first).
+
+        ``exact`` matches the whole name, otherwise ``name`` is a pattern in which ``%`` and
+        ``_`` are wildcards. Both ignore ASCII case. A blank name gives no rows.
+        """
+        if not name.strip():
+            return []
+        if exact:
+            rows = self.db.select(_MOBKILL_SUMMARY_EXACT, (name,))
+        else:
+            rows = self.db.select(_MOBKILL_SUMMARY_LIKE, (f"%{name}%",))
+        summaries: dict[str, dict[str, Any]] = {}
+        rooms: dict[str, dict[int, int]] = {}
+        for row in rows:
+            mob = str(row["name"])
+            summary = summaries.setdefault(
+                mob,
+                {"name": mob, "kills": 0, "levels": set(), "xp_kills": 0, "total_xp": 0},
+            )
+            summary["kills"] += 1
+            level = row["level"]
+            if level is not None and level != -1:
+                summary["levels"].add(int(level) % 201)
+            if row["xp"]:
+                summary["xp_kills"] += 1
+                summary["total_xp"] += int(row["totalxp"] or 0)
+            room = row["room_id"]
+            if room is not None and room > 0:
+                counts = rooms.setdefault(mob, {})
+                counts[int(room)] = counts.get(int(room), 0) + 1
+        result: list[dict[str, Any]] = []
+        for mob, summary in summaries.items():
+            summary["levels"] = sorted(summary["levels"])
+            ordered = sorted(rooms.get(mob, {}).items(), key=lambda item: (-item[1], item[0]))
+            summary["rooms"] = [{"room_id": room, "kills": kills} for room, kills in ordered]
+            result.append(summary)
+        return result
 
     def record_death(self) -> None:
         """Count a death."""

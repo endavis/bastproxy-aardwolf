@@ -345,6 +345,28 @@ class StatdbPlugin(BasePlugin):
             )
             return []
 
+    @AddAPI(
+        "mobkills.summary.get",
+        description="return a summary of the kills of each matching mob: levels, xp and rooms",
+    )
+    def _api_mobkills_summary_get(self, name: str, exact: bool = False) -> list[dict[str, Any]]:
+        """Return one summary per matching mob name, ordered by name.
+
+        Each has ``name``, ``kills``, ``levels``, ``xp_kills``, ``total_xp`` and ``rooms``, see
+        ``StatStore.mobkill_summary``. ``name`` matches part of a mob name, ignoring case, with
+        ``%`` and ``_`` as wildcards; with ``exact`` the whole name. Empty when the database is
+        unavailable or unreadable.
+        """
+        if self.statdb is None:
+            return []
+        try:
+            return self.statdb.mobkill_summary(name, exact)
+        except sqlite3.Error:
+            log_to(
+                self.plugin_id, logging.ERROR, "could not read the mob kill summary", exc_info=True
+            )
+            return []
+
     @RegisterToEvent(event_name=EVENT_LEVEL_HERO)
     @RegisterToEvent(event_name=EVENT_LEVEL_SUPERHERO)
     @RegisterToEvent(event_name=EVENT_LEVEL_TIER)
