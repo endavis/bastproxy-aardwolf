@@ -1,6 +1,7 @@
 """Pure helpers for the whois plugin."""
 
 from ._parse import (
+    ALL_LINES_ID,
     CLASSES_REGEX,
     END_REGEX,
     HEADER_REGEX,
@@ -9,9 +10,11 @@ from ._parse import (
     STAT1_REGEX,
     STAT2_REGEX,
     STAT3_REGEX,
+    WARINFO_REGEX,
     WHOIS_COMMAND_REGEX,
     event_payload,
     header_values,
+    is_reply_end,
     multiclass_classes,
     single_class,
     stat_values,
@@ -19,6 +22,7 @@ from ._parse import (
 )
 
 __all__ = [
+    "ALL_LINES_ID",
     "CLASSES_REGEX",
     "END_REGEX",
     "HEADER_REGEX",
@@ -27,9 +31,11 @@ __all__ = [
     "STAT1_REGEX",
     "STAT2_REGEX",
     "STAT3_REGEX",
+    "WARINFO_REGEX",
     "WHOIS_COMMAND_REGEX",
     "event_payload",
     "header_values",
+    "is_reply_end",
     "multiclass_classes",
     "single_class",
     "stat_values",

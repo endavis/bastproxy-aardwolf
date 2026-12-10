@@ -119,8 +119,9 @@ class CpPlugin(BasePlugin):
             hide_output=True,
             hide_start=CHECK_HIDE_START,
             hide_max=HIDE_MAX_LINES + 1,
-            # no hide_close_on_text: the check finishes at the time line, but state lines follow it
-            # (level, limit and count lines) and rely on hiding until the prompt
+            # no hide_close_on_text: the tail after the finishing line (state line, count line,
+            # blanks) varies in presence and order and was never captured, so the window closes at
+            # the prompt (#336)
         )
         self.api("plugins.core.mudcmds:type.add")(
             CMDTYPE_INFO,
@@ -131,8 +132,9 @@ class CpPlugin(BasePlugin):
             hide_output=True,
             hide_start=INFO_HIDE_START,
             hide_max=HIDE_MAX_LINES + 1,
-            # no hide_close_on_text: state lines follow the end line and the cantake and
-            # needtolevel lines, and rely on hiding until the prompt
+            # no hide_close_on_text: the tail after the finishing line (state line, count line,
+            # blanks) varies in presence and order and was never captured, so the window closes at
+            # the prompt (#336)
         )
         # a command the client types is not queued, so the watch reads its output
         self.api("plugins.core.watch:watch.add")(WATCH_CHECK_NAME, WATCH_CHECK_REGEX)

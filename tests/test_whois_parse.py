@@ -15,6 +15,7 @@ from aardwolf.whois.libs import (
     STAT3_REGEX,
     WHOIS_COMMAND_REGEX,
     header_values,
+    is_reply_end,
     multiclass_classes,
     single_class,
     stat_values,
@@ -168,3 +169,19 @@ def test_total_levels() -> None:
         == 3 * 1407 + 2 * 201 + 50
     )
     assert total_levels({}) == actual_level(0, 1, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("text", "is_prompt", "expected"),
+    [
+        ("To see warfare stats, use 'warinfo <player>'", False, True),
+        ("", True, True),
+        ("[1/1hp] >", True, True),
+        ("", False, False),
+        ("To see warfare stats, use 'warinfo'", False, False),
+        ("A made-up line", False, False),
+    ],
+)
+def test_is_reply_end(text: str, is_prompt: bool, expected: bool) -> None:
+    """The warinfo hint or a prompt ends the reply; any other line does not."""
+    assert is_reply_end(text, is_prompt) is expected

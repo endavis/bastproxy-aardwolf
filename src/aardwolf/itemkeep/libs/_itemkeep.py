@@ -1,5 +1,6 @@
 """Pure helpers for the itemkeep plugin: the names, the reply patterns and the keep decision."""
 
+import re
 from collections.abc import Callable, Mapping
 from typing import NamedTuple
 
@@ -24,8 +25,13 @@ GROUP_REPLY = "reply"
 # The first line Aardwolf answers a keep with, recorded on a live character: kept, already kept,
 # and a serial the character does not have. A reply that matches none is shown, and the command
 # timeout frees the queue.
+KEEP_ADDED_REGEX = r"^Keep status added to .+\.$"
+# the line that follows a kept reply and ends it
+INVITEM_REGEX = r"^\{invitem\}"
+# the built-in trigger that sees every line
+ALL_LINES_ID = "t_plugins.core.triggers_all"
 KEEP_REPLIES: tuple[str, ...] = (
-    r"^Keep status added to .+\.$",
+    KEEP_ADDED_REGEX,
     r"^Your .+ is already kept\. Use 'unkeep' to remove it\.$",
     r"^You do not have that item\.$",
 )
@@ -46,6 +52,16 @@ TRIGGERS: tuple[TriggerSpec, ...] = (TriggerSpec("itemkeep_reply", KEEP_HIDE_STA
 
 # every type but "none", which is itype 0 and is not an item type
 KEEP_TYPES: tuple[str, ...] = tuple(name for name in OBJECTTYPES if name != "none")
+
+
+def has_tail(text: str) -> bool:
+    """Return True when the reply line is the kept reply, which lines follow."""
+    return re.fullmatch(KEEP_ADDED_REGEX, text) is not None
+
+
+def is_reply_end(text: str, is_prompt: bool) -> bool:
+    """Return True when the line ends a kept reply: the {invitem} line, or a prompt."""
+    return is_prompt or re.match(INVITEM_REGEX, text) is not None
 
 
 def setting_name(type_name: str) -> str:

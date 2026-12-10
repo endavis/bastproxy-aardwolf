@@ -11,6 +11,7 @@ from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.events import RegisterToEvent
 
 from ..libs import (
+    ALL_LINES_ID,
     CLASSES_REGEX,
     END_REGEX,
     HEADER_REGEX,
@@ -22,6 +23,7 @@ from ..libs import (
     WHOIS_COMMAND_REGEX,
     event_payload,
     header_values,
+    is_reply_end,
     multiclass_classes,
     single_class,
     stat_values,
@@ -66,6 +68,7 @@ class WhoisPlugin(BasePlugin):
         )
         self._group_ready = False
         self._end_ready = False
+        self._listening = False
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -86,8 +89,9 @@ class WhoisPlugin(BasePlugin):
             hide_output=True,
             hide_start=END_REGEX,
             hide_max=HIDE_MAX_LINES + 1,
-            # no hide_close_on_text: the footer line is not the last line, the warinfo hint and a
-            # blank line follow it and rely on hiding until the prompt
+            # the first text line after the finish closes the window and is shown. The read
+            # finishes on the warinfo hint, the reply's last line, or at the prompt (#336)
+            hide_close_on_text=True,
         )
 
         self._add_trigger("whoisheader", HEADER_REGEX, self._trigger_header, grouped=True)
@@ -134,8 +138,28 @@ class WhoisPlugin(BasePlugin):
         if end is not None and self._end_ready:
             self.api("plugins.core.triggers:trigger.toggle.enable")(END_TRIGGER, end)
 
+    def _listen(self, flag: bool) -> None:
+        """Start or stop looking at every line for the end of the reply."""
+        if flag and not self._listening:
+            self._listening = bool(
+                self.api("plugins.core.triggers:trigger.register")(ALL_LINES_ID, self._tail_line)
+            )
+        elif not flag and self._listening:
+            self.api("plugins.core.triggers:trigger.unregister")(ALL_LINES_ID, self._tail_line)
+            self._listening = False
+
+    def _tail_line(self) -> None:
+        """Finish the command on the last line of the reply: the warinfo hint, or the prompt."""
+        record = self.api("plugins.core.events:event.current.record.get")() or {}
+        line = record.get("line")
+        text = str(getattr(line, "noansi", line)) if line is not None else ""
+        if is_reply_end(text, bool(getattr(line, "is_prompt", False))):
+            self._listen(False)
+            self.api("plugins.core.mudcmds:command.finish")(WHOIS_NAME)
+
     def _begin_whois(self) -> None:
         """Clear the state and turn the group on for the whois that is about to arrive."""
+        self._listen(False)
         self.whois.clear()
         self._toggle_triggers(True)
 
@@ -151,6 +175,7 @@ class WhoisPlugin(BasePlugin):
     def _eventcb_disconnect(self) -> None:
         """Turn the triggers off so a whois cut off by a disconnect does not leave them on."""
         self._toggle_triggers(False, end=False)
+        self._listen(False)
 
     def _gmcp_value(self, path: str) -> object:
         """Return the cached GMCP value at a dotted path, or None."""
@@ -190,7 +215,7 @@ class WhoisPlugin(BasePlugin):
         self.api("plugins.core.events:event.raise")(
             EVENT_WHOIS, event_args=copy.deepcopy(event_payload(self.whois, EVENT_ARGS))
         )
-        self.api("plugins.core.mudcmds:command.finish")(WHOIS_NAME)
+        self._listen(True)
         log_to(self.plugin_id, logging.DEBUG, "whois: %s", dict(self.whois))
 
     @RegisterPluginHook("save")

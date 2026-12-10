@@ -7,6 +7,7 @@ from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.events import RegisterToEvent
 
 from ..libs import (
+    ALL_LINES_ID,
     EVENT_DISCONNECT,
     EVENT_EQ_INVENTORY_ADDED,
     EVENT_EQ_INVENTORY_REMOVED,
@@ -22,6 +23,8 @@ from ..libs import (
     TRIGGERS,
     TYPE_KEEP,
     TriggerSpec,
+    has_tail,
+    is_reply_end,
     keep_serial,
     should_keep,
 )
@@ -38,6 +41,7 @@ class ItemKeepPlugin(BasePlugin):
         # per serial when the item leaves the inventory.
         self._kept: set[int] = set()
         self._groups_ready = False
+        self._listening = False
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -65,8 +69,9 @@ class ItemKeepPlugin(BasePlugin):
             hide_output=True,
             hide_start=KEEP_HIDE_START,
             hide_max=HIDE_MAX,
-            # no hide_close_on_text: the keep finishes at the first line of a multi-line reply
-            # (NOTE lines and the {invitem} line follow), so it relies on hiding until the prompt
+            # the first text line after the finish closes the window and is shown. A kept reply
+            # finishes on its {invitem} tail line; the one-line replies finish at once (#336)
+            hide_close_on_text=True,
         )
 
     def _add_trigger(self, spec: TriggerSpec) -> None:
@@ -100,17 +105,42 @@ class ItemKeepPlugin(BasePlugin):
     def _command_started(self) -> None:
         """The queue is sending a keep: start its timing and read its reply."""
         self.api("plugins.core.mudcmds:command.start")(TYPE_KEEP)
+        self._listen(False)
         self._toggle(True)
 
     def _trigger_reply(self) -> None:
-        """A reply line: the keep is answered, so finish the command."""
+        """A reply line: a one-line reply finishes the keep, a kept reply waits for its tail."""
         self._toggle(False)
-        self.api("plugins.core.mudcmds:command.finish")(TYPE_KEEP)
+        line = self._record().get("line")
+        text = str(getattr(line, "noansi", line)) if line is not None else ""
+        if has_tail(text):
+            self._listen(True)
+        else:
+            self.api("plugins.core.mudcmds:command.finish")(TYPE_KEEP)
+
+    def _listen(self, flag: bool) -> None:
+        """Start or stop looking at every line for the end of a kept reply."""
+        if flag and not self._listening:
+            self._listening = bool(
+                self.api("plugins.core.triggers:trigger.register")(ALL_LINES_ID, self._tail_line)
+            )
+        elif not flag and self._listening:
+            self.api("plugins.core.triggers:trigger.unregister")(ALL_LINES_ID, self._tail_line)
+            self._listening = False
+
+    def _tail_line(self) -> None:
+        """Finish the keep on the {invitem} line after a kept reply, or at the prompt."""
+        line = self._record().get("line")
+        text = str(getattr(line, "noansi", line)) if line is not None else ""
+        if is_reply_end(text, bool(getattr(line, "is_prompt", False))):
+            self._listen(False)
+            self.api("plugins.core.mudcmds:command.finish")(TYPE_KEEP)
 
     def _eventcb_keep_timeout(self) -> None:
         """No reply matched: the queue is freed by the timeout, so stop reading."""
         get_logger(self.plugin_id).debug("no reply to a keep matched, timed out")
         self._toggle(False)
+        self._listen(False)
 
     # items reaching the inventory
 
@@ -158,3 +188,4 @@ class ItemKeepPlugin(BasePlugin):
         """Forget what was kept and stop reading a reply."""
         self._kept.clear()
         self._toggle(False)
+        self._listen(False)
