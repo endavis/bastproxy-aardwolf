@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796903978032,
+  "lastUpdate": 1796906626342,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6155,6 +6155,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 7.68075662928746e-7",
             "extra": "mean: 4.839742909265517 usec\nrounds: 110461"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0c616d12764e51d9a7c28a6a0e6f1ab8b1555e77",
+          "message": "fix: stop hiding unrelated lines after whois and itemkeep replies (merges PR #343, addresses #336)\n\nfix: finish whois and itemkeep hidden replies where they end\n\nThe whois and itemkeep queued commands hid every line up to the prompt,\nso an unrelated line arriving after the reply was hidden too.\n\nwhois now finishes on the warinfo hint, the last line of its reply, or\nat the prompt when the hint is missing. itemkeep finishes a one-line\nreply on its own line and a \"Keep status added\" reply on its {invitem}\nline, or at the prompt. Both types set hide_close_on_text, so the first\ntext line after the reply is shown.\n\ncp check and cp info stay as they are: the lines after their finishing\nline vary in presence and order and have not been captured, so the\nreply has no reliable end. The comments and docs say why.\n\nAddresses #336\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T12:43:10Z",
+          "tree_id": "f5e93e084bd1922df5129328e703c03423a0f8c5",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/0c616d12764e51d9a7c28a6a0e6f1ab8b1555e77"
+        },
+        "date": 1796906625244,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3898512.6019830885,
+            "unit": "iter/sec",
+            "range": "stddev: 3.633641835797967e-8",
+            "extra": "mean: 256.50808451698265 nsec\nrounds: 198138"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 205381.0629451906,
+            "unit": "iter/sec",
+            "range": "stddev: 9.250484392763998e-7",
+            "extra": "mean: 4.868998074407994 usec\nrounds: 110096"
           }
         ]
       }
