@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796929376491,
+  "lastUpdate": 1796931641383,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6383,6 +6383,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 7.027586349754613e-7",
             "extra": "mean: 3.640896921154067 usec\nrounds: 143885"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "68ec6c96ae1a32f476d0113ef2d5a0ba966d3e97",
+          "message": "feat: record what each daily blessing gives and what remains (merges PR #352, addresses #134)\n\nfeat: record each daily blessing and what remains of it\n\nThe daily plugin now reads the blessing table after the receive line and\nthe `daily` reply, the one-time `Ayla blesses you with ...` rewards, and\nthe \"remaining\" lines. It raises ev_plugins.aardwolf.daily_received with\nthe rows and rewards, and a new blessings command shows what is active\nand what remains. Unknown rows are kept as text. The BLESSING_WAIT\ncomment now says the 23 hour wait is verified.\n\nstatdb listens for the event through the event API and stores each\nblessing in the new blessings and blessingitems tables (schema version\n18, added by a migration that is safe on an existing database). Two web\ntable pages list them. Docs describe the event, the command and the\ntables.\n\nAddresses #134\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T19:39:59Z",
+          "tree_id": "d82a20b7dc32a017759209e64e407d84d80a6bc4",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/68ec6c96ae1a32f476d0113ef2d5a0ba966d3e97"
+        },
+        "date": 1796931640617,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5108383.077335321,
+            "unit": "iter/sec",
+            "range": "stddev: 1.4789913403588846e-8",
+            "extra": "mean: 195.7566581951854 nsec\nrounds: 53121"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 259962.36847437068,
+            "unit": "iter/sec",
+            "range": "stddev: 5.159102087048234e-7",
+            "extra": "mean: 3.8467106061106247 usec\nrounds: 138524"
           }
         ]
       }
