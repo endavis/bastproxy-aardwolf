@@ -58,10 +58,10 @@ refreshed by a new `campaign check`.
     - The same campaign (on a campaign, same `Complete By`) changes nothing and queues nothing.
     - A target with a count of n is stored n times, because a mob has no count field, so each
       kill removes one entry.
-    - Not on a campaign: the reply text of `campaign info` has not been captured and is assumed to
-      match the check reply (`You are not currently on a campaign.`, then the may-take or
-      must-level line). It sets `oncp` False and `cantake`. If the text differs, the first prompt
-      after the not-on-a-campaign line finishes the command so the queue cannot stall.
+    - Not on a campaign: the reply is `You are not currently on a campaign.`, the count line
+      (`You have completed N campaigns today.`, `campaign` for 1), a status line, a blank line and
+      the prompt. It sets `oncp` False and `cantake`. The command finishes on the status line after
+      the count, or at the prompt when that line never comes, so the queue cannot stall.
     - A state saved before `completeby` existed has none, so the first info after an upgrade
       rebuilds the campaign, with a better start time.
 - **Checking.** A `cpcheck` command type (`campaign check`) runs through the mudcmds queue. Before it
@@ -70,22 +70,31 @@ refreshed by a new `campaign check`.
   first active event and when the plugin loads with an active character, on `cp refresh` and when a
   kill cannot be matched to a mob.
 - **Hiding queued output.** The output of a `campaign check` or `campaign info` that the plugin
-  queued is hidden from its first line through the next prompt: the target, time and info lines,
-  the state line (`You will have to level...`, `You may take a campaign...`, `You cannot take
-  another campaign for ...`), `You have completed N campaigns today.`, blank lines and the prompt.
+  queued is hidden: the target, time and info lines, the state line (`You will have to level...`,
+  `You may take a campaign...`, `You cannot take another campaign for ...`),
+  `You have completed N campaigns today.`, and the blank line and prompt after the reply.
   The window is the `hide_output` option of the core mudcmds command types `cpcheck` and
-  `cpinfo`. It opens at the first line of the reply, which is any line a trigger of the
-  group flagged `omit` matches (`hide_start` is built from those triggers), and closes at the first prompt after
-  the plugin calls `command.finish`. Lines that arrive between the reply and the prompt are hidden
-  too, because the reply's last line is not known (#336). The state triggers still fire on hidden lines, so `cantake`,
-  need to level and `shtime` update. A `campaign check`, `cp check` or `campaign info` the player
-  types is shown in full, because mudcmds hides only the output of a command it sent. No cp trigger omits a line: the mudcmds hide window (the queued command only, never a typed one) hides the output, and the `omit` flag of a trigger spec only marks the lines that open it. If the
-  command never finishes, the window ends at the cap (mudcmds counts the opening line, so the types
-  pass `HIDE_MAX_LINES` + 1, which is 61) or at the command timeout, mudcmds logs a WARNING for the
-  cap, and a disconnect ends it too. A finish on the prompt line itself, the info reply of a
-  character that is not on a campaign with no limit line, closes the window at that prompt. Aardwolf
-  sends no GA, so the prompt is recognised through the [promptfix plugin](promptfix.md); without
-  it a finished window closes at once and the prompt is shown.
+  `cpinfo`, which also set `hide_close_on_text`. It opens at the first line of the reply, which is
+  any line a trigger of the group flagged `omit` matches (`hide_start` is built from those
+  triggers). Each reply finishes on its last text line:
+
+  | Reply | Finishes on |
+  | :--- | :--- |
+  | check or info off a campaign | the status line after the count line |
+  | check on a campaign | the status line after the time-left line |
+  | info on a campaign | the `Use 'cp check' ...` line |
+
+  The blank line and the prompt after the reply stay hidden, and the first text line after it
+  closes the window and is shown (#342). A prompt finishes a reply whose end never came. The state
+  triggers still fire on hidden lines, so `cantake`, need to level and `shtime` update. A
+  `campaign check`, `cp check` or `campaign info` the player types is shown in full, because
+  mudcmds hides only the output of a command it sent. No cp trigger omits a line: the mudcmds hide
+  window (the queued command only, never a typed one) hides the output, and the `omit` flag of a
+  trigger spec only marks the lines that open it. If the command never finishes, the window ends at
+  the cap (mudcmds counts the opening line, so the types pass `HIDE_MAX_LINES` + 1, which is 61) or
+  at the command timeout, mudcmds logs a WARNING for the cap, and a disconnect ends it too.
+  Aardwolf sends no GA, so the prompt is recognised through the [promptfix plugin](promptfix.md);
+  without it a finished window closes at once and the prompt is shown.
 - **Mobs.** Each `cp_mob` line adds a mob with `name`, `nocolorname`, `location` and `mobdead`. The
   mobs left are saved in the state under `mobsleft`, so they survive a restart. The first check of a
   campaign copies them to `mobs` and raises `cp_mobsorig`; every check raises `cp_mobsleft`. When
@@ -98,7 +107,7 @@ refreshed by a new `campaign check`.
 - **Completion.** `cp_complete` turns on the rewards group, and each `cp_reward` line sets `qp`,
   `trains`, `gold`, `tp` or `pracs`. A reward of an unknown type is logged at debug level and ignored.
   After the dashed line, the plugin watches every line: the bonus line sets `bonusqp` and finishes,
-  the `You have completed N campaigns today.` line finishes, and so does the first prompt. Finishing
+  the `You have completed N campaigns today.` line (also `1 campaign`) finishes, and so does the first prompt. Finishing
   turns off the rewards groups and raises `cp_comp`.
 - **Cleared.** `cp_clear` sets `failed` to 1, raises `cp_failed`, and leaves the campaign.
 - **Disconnect.** All the groups are turned off. A campaign that waits for its last line is raised

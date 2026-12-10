@@ -58,6 +58,11 @@ COMPLETE = "CONGRATULATIONS! You have completed your campaign."
 DASHES = "-" * 62
 BONUS = "You receive 15 quest points bonus for your first campaign completed today."
 COUNT = "You have completed 2 campaigns today."
+COUNT0 = "You have completed 0 campaigns today."
+COUNT1 = "You have completed 1 campaign today."
+TIME_REAL = "You have 6 days, 23 hours and 59 minutes left to finish this campaign."
+GOSSIP = "Zorblat gossips: 'anyone selling a sword?'"
+PROMPT = "[198/201hp 168/176mn 630/630mv 10qt 773tnl] >"
 REWARDS = (
     "  Reward of 120 quest points added.",
     "  Reward of 300 gold pieces added.",
@@ -353,6 +358,7 @@ class Env:
     def take_cp(self, *mobs: str) -> None:
         """Take a campaign: the tell, its info output, then its check output."""
         self.fake.feed(NEW, *info_for(*mobs), *mobs, TIME)
+        self.fake.feed(PROMPT, prompt=True)
 
     def complete(self) -> None:
         """Complete the campaign and read the rewards, up to the line after them."""
@@ -726,6 +732,8 @@ def test_not_on_a_campaign(env: Env) -> None:
     env.plugin._queue_check()
     env.fake.feed(NONE)
     assert env.plugin.cp["oncp"] is False
+    assert env.fake.finished == []
+    env.fake.feed(COUNT, STATE)
     assert env.fake.finished == [CMDTYPE]
     assert not any(env.fake.group_on(group) for group in GROUPS)
 
@@ -929,6 +937,7 @@ def test_load_mid_campaign_tracks_it_from_info(
     fake.active = True
     plugin = build(tmp_path, fake)
     fake.feed(*info_lines(ALE, CAT), CHECK_ALE, CHECK_CAT, TIME)
+    fake.feed(PROMPT, prompt=True)
     assert_captured_campaign(fake, plugin)
     assert_raised_described(fake.raised, EVENTS)
 
@@ -938,6 +947,7 @@ def test_character_active_event_tracks_it_from_info(env: Env) -> None:
     env.fake.record = {"is_character_active": True}
     env.plugin._eventcb_character_active()
     env.fake.feed(*info_lines(ALE, CAT), CHECK_ALE, CHECK_CAT, TIME)
+    env.fake.feed(PROMPT, prompt=True)
     assert_captured_campaign(env.fake, env.plugin)
 
 
@@ -1029,7 +1039,7 @@ def test_info_not_on_a_campaign_falls_back_to_the_prompt(env: Env) -> None:
     env.fake.feed("<100hp>", prompt=True)
     assert env.fake.finished == [CMDTYPE_INFO]
     assert env.fake.trigger_cbs[ALL_LINES_ID] == []
-    assert env.plugin._waiting_info is False
+    assert env.plugin._tail_done is None
     assert not env.fake.group_on("cpinfo")
 
 
@@ -1046,7 +1056,7 @@ def test_disconnect_while_waiting_for_the_info_prompt(env: Env) -> None:
     env.fake.feed(NEW, NONE)
     env.plugin._eventcb_disconnect()
     assert env.fake.trigger_cbs[ALL_LINES_ID] == []
-    assert env.plugin._waiting_info is False
+    assert env.plugin._tail_done is None
     assert env.plugin._info == {}
     assert not any(env.fake.group_on(group) for group in GROUPS)
 
@@ -1104,7 +1114,6 @@ def test_info_state_is_saved_for_statdb(env: Env, tmp_path: Path) -> None:
         database.close()
 
 
-PROMPT = "[198/201hp 168/176mn 630/630mv 10qt 773tnl] >"
 STATE = "You cannot take another campaign for 3m 4s."
 
 
@@ -1129,11 +1138,13 @@ def test_cp_req_shows_only_the_tell_and_one_prompt(env: Env) -> None:
 
 def test_hidden_state_line_still_updates_state(env: Env) -> None:
     """The cpin triggers fire on lines the hide window hides."""
-    env.take_cp(RAT)
-    env.fake.feed(STATE, INFO_CANTAKE)
+    env.plugin._queue_check()
+    env.fake.feed(RAT, TIME, STATE)
     assert STATE in env.fake.hidden
-    assert INFO_CANTAKE in env.fake.hidden
     assert env.plugin.cp["shtime"] == "3m 4s"
+    env.plugin._queue_check()
+    env.fake.feed(RAT, TIME, INFO_CANTAKE)
+    assert INFO_CANTAKE in env.fake.hidden
     assert env.plugin.cp["cantake"] is True
 
 
@@ -1291,12 +1302,14 @@ def test_info_not_on_a_campaign_without_a_limit_line_closes_at_its_prompt(env: E
     assert fake.shown == ["Some other line."]
 
 
-def test_without_promptfix_a_queued_check_closes_at_cp_time(env: Env) -> None:
+def test_without_promptfix_a_queued_check_closes_at_its_last_line(env: Env) -> None:
     """Before any prompt is seen, finishing closes the window at once and the prompt is shown."""
     fake = env.fake
     fake.core.prompts_seen = False
     env.plugin._queue_check()
     fake.feed(RAT, TIME)
+    assert fake.finished == []
+    fake.feed(INFO_NEEDTOLEVEL)
     assert fake.finished == [CMDTYPE]
     assert not is_hiding(env)
     fake.feed(PROMPT, prompt=True)
@@ -1719,7 +1732,117 @@ def test_several_kills_before_a_prompt_remove_each_mob(env: Env) -> None:
     assert left() == []
 
 
-def test_the_types_do_not_close_on_text(env: Env) -> None:
-    """State lines follow the finishing lines and rely on hiding to the prompt."""
+def test_the_types_close_on_text(env: Env) -> None:
+    """Each reply finishes on its last text line, so the types close their window on text."""
     for cmdtype in (CMDTYPE, CMDTYPE_INFO):
-        assert "hide_close_on_text" not in env.fake.types[cmdtype]
+        assert env.fake.types[cmdtype]["hide_close_on_text"] is True
+        assert env.fake.core.core.cmds[cmdtype].hide_close_on_text is True
+
+
+def queue(env: Env, cmdtype: str) -> None:
+    """Queue a check or an info command."""
+    if cmdtype == CMDTYPE:
+        env.plugin._queue_check()
+    else:
+        env.plugin._queue_info()
+
+
+@pytest.mark.parametrize("cmdtype", [CMDTYPE, CMDTYPE_INFO])
+@pytest.mark.parametrize("count", [COUNT0, COUNT1])
+@pytest.mark.parametrize("status", [INFO_CANTAKE, INFO_NEEDTOLEVEL, "Some new status wording."])
+def test_off_a_campaign_reply_ends_at_the_status_line(
+    env: Env, cmdtype: str, count: str, status: str
+) -> None:
+    """Off a campaign the reply ends at the line after the count; the text after it is shown."""
+    fake = env.fake
+    queue(env, cmdtype)
+    # raw: "\x1b[1;37mYou are not currently on a campaign.\x1b[0m" and so on, ANSI removed here
+    fake.feed(NONE, count, status, "", GOSSIP)
+    fake.feed(PROMPT, prompt=True)
+    assert fake.hidden == [NONE, count, status, ""]
+    assert fake.shown == [GOSSIP, PROMPT]
+    assert fake.finished == [cmdtype]
+    assert env.plugin._tail_done is None
+    assert fake.trigger_cbs[ALL_LINES_ID] == []
+    assert not any(fake.group_on(group) for group in GROUPS)
+
+
+def test_check_on_a_campaign_ends_at_the_status_line(env: Env) -> None:
+    """A check on a campaign ends at the line after the time left; the text after it is shown."""
+    fake = env.fake
+    env.plugin._queue_check()
+    fake.feed(RAT, BAT, "", TIME_REAL, INFO_NEEDTOLEVEL, "", GOSSIP)
+    fake.feed(PROMPT, prompt=True)
+    assert fake.hidden == [RAT, BAT, "", TIME_REAL, INFO_NEEDTOLEVEL, ""]
+    assert fake.shown == [GOSSIP, PROMPT]
+    assert fake.finished == [CMDTYPE]
+    assert env.plugin.cp["cantake"] is False
+    assert [m["name"] for m in env.plugin.cp["mobsleft"]] == ["A rat", "A bat"]
+    assert env.plugin._tail_done is None
+
+
+def test_info_on_a_campaign_ends_at_the_use_cp_check_line(env: Env) -> None:
+    """An info on a campaign ends at its Use 'cp check' line, with the blank line hidden."""
+    fake = env.fake
+    env.plugin.cp["oncp"] = True
+    env.plugin.cp["completeby"] = "12:34PM on 30 Nov 2026"
+    env.plugin._queue_info()
+    lines = info_lines("1 * A rat (Sewers)")
+    fake.feed(*lines, "", GOSSIP)
+    fake.feed(PROMPT, prompt=True)
+    assert fake.hidden == [*lines, ""]
+    assert fake.shown == [GOSSIP, PROMPT]
+    assert fake.finished == [CMDTYPE_INFO]
+    assert lines[-1] == INFO_END
+
+
+def test_a_blank_line_after_the_mobs_does_not_end_a_check(env: Env) -> None:
+    """The blank line between the mobs and the time left is not the end of the reply."""
+    env.plugin._queue_check()
+    env.fake.feed(RAT, "", TIME_REAL)
+    assert env.fake.finished == []
+
+
+def test_a_check_with_no_status_line_ends_at_the_prompt(env: Env) -> None:
+    """When the line after the time left never comes, the prompt finishes the check."""
+    fake = env.fake
+    env.plugin._queue_check()
+    fake.feed(RAT, "", TIME_REAL, "")
+    assert fake.finished == []
+    fake.feed(PROMPT, prompt=True)
+    assert fake.finished == [CMDTYPE]
+    fake.feed(GOSSIP)
+    assert fake.shown == [GOSSIP]
+
+
+def test_an_off_campaign_check_with_no_status_line_ends_at_the_prompt(env: Env) -> None:
+    """When the line after the count never comes, the prompt finishes the check."""
+    fake = env.fake
+    env.plugin._queue_check()
+    fake.feed(NONE, COUNT0, "")
+    assert fake.finished == []
+    fake.feed(PROMPT, prompt=True)
+    assert fake.finished == [CMDTYPE]
+    assert not any(fake.group_on(group) for group in GROUPS)
+
+
+def test_a_cleared_campaign_arms_no_tail(env: Env) -> None:
+    """The cleared line finishes the check at once and leaves no watcher behind."""
+    env.take_cp(RAT)
+    env.fake.finished.clear()
+    env.plugin._queue_check()
+    env.fake.feed("Campaign cleared.")
+    assert env.fake.finished == [CMDTYPE]
+    assert env.plugin._tail_done is None
+    assert env.fake.trigger_cbs.get(ALL_LINES_ID, []) == []
+    assert not any(env.fake.group_on(group) for group in GROUPS)
+
+
+def test_disconnect_with_a_tail_armed_unregisters_it(env: Env) -> None:
+    """A disconnect while a check waits for its last line drops the watcher."""
+    env.plugin._queue_check()
+    env.fake.feed(RAT, TIME_REAL)
+    assert len(env.fake.trigger_cbs[ALL_LINES_ID]) == 1
+    env.plugin._eventcb_disconnect()
+    assert env.plugin._tail_done is None
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []

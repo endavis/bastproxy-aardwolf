@@ -74,7 +74,9 @@ CP_DURATION = 7 * 24 * 3600
 BONUS_REGEX = (
     r"^You receive (?P<bonus>\d+) quest points bonus for your first campaign completed today.$"
 )
-COUNT_REGEX = r"^You have completed (\d*) campaigns today.$"
+COUNT_REGEX = r"^You have completed (\d+) campaigns? today\.$"
+# the time-left line of a campaign check, the last line of a check on a campaign
+TIME_REGEX = "^You have (?P<time>.*) to finish this campaign.$"
 
 _STATE_KEYS = {
     "oncp": "True while the character is on a campaign",
@@ -168,7 +170,7 @@ TRIGGERS: tuple[TriggerSpec, ...] = (
     ),
     TriggerSpec(
         "cp_time",
-        "^You have (?P<time>.*) to finish this campaign.$",
+        TIME_REGEX,
         GROUP_CHECK,
         False,
         True,
@@ -483,6 +485,24 @@ def bonus_qp(line: str) -> int | None:
 def is_count_line(line: str) -> bool:
     """Return True for the line that counts the campaigns completed today."""
     return re.match(COUNT_REGEX, line) is not None
+
+
+def is_tail_lead(line: str) -> bool:
+    """Return True for the line the reply's last text line follows: the count or time-left line."""
+    return is_count_line(line) or re.match(TIME_REGEX, line) is not None
+
+
+def tail_step(lead_seen: bool, text: str, is_prompt: bool) -> tuple[bool, bool]:
+    """Return (lead_seen, end) after one line of a queued check or info reply.
+
+    A prompt always ends the reply. After the lead line (count or time left) the first
+    non-blank line is the reply's last text line and ends it.
+    """
+    if is_prompt:
+        return lead_seen, True
+    if lead_seen and text.strip():
+        return True, True
+    return lead_seen or is_tail_lead(text), False
 
 
 def cp_summary(state: Mapping[str, Any], now: float) -> dict[str, Any]:

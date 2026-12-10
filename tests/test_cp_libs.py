@@ -22,6 +22,7 @@ from aardwolf.cp.libs import (
     info_mobs,
     info_starttime,
     is_count_line,
+    is_tail_lead,
     level_allows_campaign,
     mobs_left_table_data,
     name_has_several_locations,
@@ -31,6 +32,7 @@ from aardwolf.cp.libs import (
     parse_time_left,
     remove_mob,
     reward_key,
+    tail_step,
 )
 
 SPECS = {spec.name: spec for spec in TRIGGERS}
@@ -269,7 +271,29 @@ def test_bonus_qp() -> None:
 def test_is_count_line() -> None:
     """The count line is recognised."""
     assert is_count_line("You have completed 3 campaigns today.") is True
+    assert is_count_line("You have completed 1 campaign today.") is True
+    assert is_count_line("You have completed 0 campaigns today.") is True
+    assert is_count_line("You have completed campaigns today.") is False
     assert is_count_line("You receive 15 quest points bonus") is False
+
+
+def test_is_tail_lead() -> None:
+    """The count line and the time-left line lead the last line of a check or info reply."""
+    assert is_tail_lead("You have completed 1 campaign today.") is True
+    assert is_tail_lead("You have 6 days and 3 hours left to finish this campaign.") is True
+    assert is_tail_lead("You are not currently on a campaign.") is False
+    assert is_tail_lead("") is False
+
+
+def test_tail_step() -> None:
+    """A prompt ends a reply; so does the first text line after the lead line."""
+    assert tail_step(False, "some text", False) == (False, False)
+    assert tail_step(False, "You have completed 0 campaigns today.", False) == (True, False)
+    assert tail_step(True, "", False) == (True, False)
+    assert tail_step(True, "   ", False) == (True, False)
+    assert tail_step(True, "You may take a campaign.", False) == (True, True)
+    assert tail_step(False, "", True) == (False, True)
+    assert tail_step(True, "", True) == (True, True)
 
 
 def test_event_descriptions_format() -> None:

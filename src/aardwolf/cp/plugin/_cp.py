@@ -75,6 +75,7 @@ from ..libs import (
     parse_time_left,
     remove_mob,
     reward_key,
+    tail_step,
 )
 
 _ALL_GROUPS = (GROUP_CHECK, GROUP_IN, GROUP_REW, GROUP_DONE, GROUP_INFO)
@@ -94,8 +95,11 @@ class CpPlugin(BasePlugin):
         self._waiting_done = False
         # the values of the campaign info output, until its last line applies them
         self._info: dict[str, Any] = {}
-        # True while _after_info_none is registered on the every-line trigger
-        self._waiting_info = False
+        # the tail watcher: set while _tail_line is registered on the every-line trigger, to
+        # finish the queued reply it ends, the type it ends, and whether its lead line was seen
+        self._tail_done: Callable[[], None] | None = None
+        self._tail_type: str | None = None
+        self._tail_lead = False
         # the web providers the web plugin accepted
         self._web_providers: set[str] = set()
 
@@ -119,9 +123,9 @@ class CpPlugin(BasePlugin):
             hide_output=True,
             hide_start=CHECK_HIDE_START,
             hide_max=HIDE_MAX_LINES + 1,
-            # no hide_close_on_text: the tail after the finishing line (state line, count line,
-            # blanks) varies in presence and order and was never captured, so the window closes at
-            # the prompt (#336)
+            # the reply finishes on the line after the count or time-left line, on `Use 'cp
+            # check'`, or at the prompt; the first text line after it closes the window (#342)
+            hide_close_on_text=True,
         )
         self.api("plugins.core.mudcmds:type.add")(
             CMDTYPE_INFO,
@@ -132,9 +136,9 @@ class CpPlugin(BasePlugin):
             hide_output=True,
             hide_start=INFO_HIDE_START,
             hide_max=HIDE_MAX_LINES + 1,
-            # no hide_close_on_text: the tail after the finishing line (state line, count line,
-            # blanks) varies in presence and order and was never captured, so the window closes at
-            # the prompt (#336)
+            # the reply finishes on the line after the count or time-left line, on `Use 'cp
+            # check'`, or at the prompt; the first text line after it closes the window (#342)
+            hide_close_on_text=True,
         )
         # a command the client types is not queued, so the watch reads its output
         self.api("plugins.core.watch:watch.add")(WATCH_CHECK_NAME, WATCH_CHECK_REGEX)
@@ -320,15 +324,41 @@ class CpPlugin(BasePlugin):
     def _info_after(self) -> None:
         """After ``campaign info`` finished: stop reading the info and the prompt."""
         self._toggle_group(GROUP_INFO, False)
-        self._stop_waiting_info()
+        self._stop_tail(CMDTYPE_INFO)
 
-    def _stop_waiting_info(self) -> None:
-        """Unregister the prompt watcher of the not-on-a-campaign reply."""
-        if self._waiting_info:
-            self.api("plugins.core.triggers:trigger.unregister")(
-                ALL_LINES_ID, self._after_info_none
+    def _listen_tail(self, cmdtype: str, done: Callable[[], None]) -> None:
+        """Watch every line for the last text line (or the prompt) of a queued reply."""
+        if self._tail_done is None:
+            registered = self.api("plugins.core.triggers:trigger.register")(
+                ALL_LINES_ID, self._tail_line
             )
-            self._waiting_info = False
+            if not registered:
+                return
+        self._tail_done = done
+        self._tail_type = cmdtype
+        self._tail_lead = False
+
+    def _stop_tail(self, cmdtype: str | None = None) -> None:
+        """Stop watching for the end of a reply, when it is the one of this type (or any)."""
+        if self._tail_done is None or (cmdtype is not None and cmdtype != self._tail_type):
+            return
+        self.api("plugins.core.triggers:trigger.unregister")(ALL_LINES_ID, self._tail_line)
+        self._tail_done = None
+        self._tail_type = None
+        self._tail_lead = False
+
+    def _tail_line(self) -> None:
+        """Look at each line after the reply's own trigger for its last line or the prompt."""
+        if self._tail_done is None:
+            return
+        line = self._record().get("line")
+        text = str(getattr(line, "noansi", line)) if line is not None else ""
+        is_prompt = bool(getattr(line, "is_prompt", False))
+        self._tail_lead, end = tail_step(self._tail_lead, text, is_prompt)
+        if end:
+            done = self._tail_done
+            self._stop_tail()
+            done()
 
     def _finish_info(self) -> None:
         """The ``campaign info`` output is over."""
@@ -395,24 +425,13 @@ class CpPlugin(BasePlugin):
         self._finish_info()
 
     def _trigger_info_none(self) -> None:
-        """Not on a campaign, in the info output: wait for the limit lines or the prompt."""
+        """Not on a campaign, in the info output: wait for the status line or the prompt."""
         self.cp["oncp"] = False
         self.cp.sync()
         self._targets_changed()
         for suffix in (GROUP_IN, GROUP_REW, GROUP_DONE):
             self._toggle_group(suffix, False)
-        if self._waiting_info:
-            return
-        registered = self.api("plugins.core.triggers:trigger.register")(
-            ALL_LINES_ID, self._after_info_none
-        )
-        self._waiting_info = bool(registered)
-
-    def _after_info_none(self) -> None:
-        """The first prompt after the not-on-a-campaign line ends the info output."""
-        line = self._record().get("line")
-        if getattr(line, "is_prompt", False):
-            self._finish_info()
+        self._listen_tail(CMDTYPE_INFO, self._finish_info)
 
     def _trigger_info_cantake(self) -> None:
         """The info output says a campaign may be taken."""
@@ -428,17 +447,26 @@ class CpPlugin(BasePlugin):
         self._provider_changed(PROVIDER_SUMMARY)
         self._finish_info()
 
-    def _trigger_none(self) -> None:
-        """The character is not on a campaign."""
+    def _set_off_campaign(self) -> None:
+        """Record that the character is not on a campaign."""
         self.cp["oncp"] = False
         self.cp.sync()
         self._targets_changed()
+
+    def _trigger_none(self) -> None:
+        """The check output says not on a campaign: wait for the last line of the reply."""
+        self._set_off_campaign()
+        self._toggle_all_groups(False)
+        self._listen_tail(CMDTYPE, self._finish_check_none)
+
+    def _finish_check_none(self) -> None:
+        """The off-campaign check output is over."""
         # finish first: the after function of the check turns the in group on
         self.api("plugins.core.mudcmds:command.finish")(CMDTYPE)
         self._toggle_all_groups(False)
 
     def _trigger_time(self) -> None:
-        """The end of the check output: raise the mobs and finish the command."""
+        """The time-left line of the check output: raise the mobs, wait for the last line."""
         if not self.cp.get("mobs"):
             self.cp["mobs"] = copy.deepcopy(list(self.cp.get("mobsleft", [])))
             self.cp.sync()
@@ -446,10 +474,13 @@ class CpPlugin(BasePlugin):
         self.cp.sync()
         self._raise(SUFFIX_MOBSLEFT, self._mobsleft_payload())
         self._targets_changed()
-        self.api("plugins.core.mudcmds:command.finish")(CMDTYPE)
-        # a typed check is not current, so finish ran no after function; running it again
-        # after a queued one only sets the same groups
+        # the status line after this one is read by the in group; finish runs this again
         self._check_after()
+        self._listen_tail(CMDTYPE, self._finish_check)
+
+    def _finish_check(self) -> None:
+        """The check output on a campaign is over."""
+        self.api("plugins.core.mudcmds:command.finish")(CMDTYPE)
 
     def _trigger_mob(self) -> None:
         """A mob of the campaign, in the check output."""
@@ -521,7 +552,9 @@ class CpPlugin(BasePlugin):
         """The campaign was cleared."""
         self.cp["failed"] = 1
         self._raise(SUFFIX_FAILED, dict(self.cp))
-        self._trigger_none()
+        self._set_off_campaign()
+        self.api("plugins.core.mudcmds:command.finish")(CMDTYPE)
+        self._toggle_all_groups(False)
 
     def _after_done(self) -> None:
         """Look at each line after the rewards for the bonus line, the count or the prompt."""
@@ -605,7 +638,7 @@ class CpPlugin(BasePlugin):
         self._await_kill = False
         if self._waiting_done:
             self._finish_comp()
-        self._stop_waiting_info()
+        self._stop_tail()
         self._info = {}
         self._toggle_all_groups(False)
 
