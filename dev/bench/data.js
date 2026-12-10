@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796909621664,
+  "lastUpdate": 1796919521072,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6231,6 +6231,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.671638042740784e-7",
             "extra": "mean: 3.5779306340556833 usec\nrounds: 145965"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ce2d6afab2eb7cbc0d9cd6b1e7ceade60a4d0637",
+          "message": "fix: keep two rows for the room name in the Map window so it never scrolls (merges PR #346, addresses #345)\n\nfix: keep two rows for the room name in the Map window\n\nbuild_map_view now always passes a header with header_rows=2, so the\nband above the map keeps its height with a short, long, empty or missing\nroom name and the map no longer gets a scroll bar from the name. A name\nwithout text sends an empty header list. Refreshes the bastproxy lock to\nadb681b6, which has the header_rows view field, and lets vulture ignore\nthe protocol keyword.\n\nAddresses #345\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T16:18:00Z",
+          "tree_id": "e2177774a4726c6db2591375f4fb2b6b67b47926",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/ce2d6afab2eb7cbc0d9cd6b1e7ceade60a4d0637"
+        },
+        "date": 1796919520501,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3556232.1331774965,
+            "unit": "iter/sec",
+            "range": "stddev: 3.920251893797727e-8",
+            "extra": "mean: 281.19649183488457 nsec\nrounds: 196696"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 184765.42506212712,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000012797304461697828",
+            "extra": "mean: 5.4122680131510075 usec\nrounds: 101523"
           }
         ]
       }
