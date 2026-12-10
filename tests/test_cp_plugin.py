@@ -1717,3 +1717,9 @@ def test_several_kills_before_a_prompt_remove_each_mob(env: Env) -> None:
     env.fake.feed(DEAD)  # DEAD3
     env.kill("A cat")  # the prompt raises kill 3
     assert left() == []
+
+
+def test_the_types_do_not_close_on_text(env: Env) -> None:
+    """State lines follow the finishing lines and rely on hiding to the prompt."""
+    for cmdtype in (CMDTYPE, CMDTYPE_INFO):
+        assert "hide_close_on_text" not in env.fake.types[cmdtype]

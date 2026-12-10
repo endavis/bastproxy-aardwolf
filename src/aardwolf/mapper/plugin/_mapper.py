@@ -426,6 +426,7 @@ class MapperPlugin(BasePlugin):
             hide_output=True,
             hide_start=AREAS_START_REGEX,
             hide_max=AREAS_MAX_LINES + 2,
+            hide_close_on_text=True,
         )
         self.api("plugins.core.events:event.register")(
             AREAS_TIMEOUT_EVENT, self._eventcb_areas_timeout
@@ -439,6 +440,7 @@ class MapperPlugin(BasePlugin):
             hide_output=True,
             hide_start=SPEEDWALKS_START_REGEX,
             hide_max=SPEEDWALKS_MAX_LINES + 2,
+            hide_close_on_text=True,
         )
         self.api("plugins.core.events:event.register")(
             SPEEDWALKS_TIMEOUT_EVENT, self._eventcb_speedwalks_timeout

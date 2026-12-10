@@ -120,6 +120,8 @@ class ItemIdPlugin(BasePlugin):
             hide_output=True,
             hide_start=spec.hide_start,
             hide_max=HIDE_MAX + 2,
+            # each type finishes on its reply's last line, so the next text line closes the window
+            hide_close_on_text=True,
         )
 
     def _add_trigger(self, spec: TriggerSpec) -> None:

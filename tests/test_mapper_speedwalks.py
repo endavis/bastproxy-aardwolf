@@ -1021,3 +1021,8 @@ def test_the_fallback_with_no_speedwalks_ignores_a_room_it_cannot_reach(empty: W
     assert not empty.plugin._api_speedwalk_goto("9001")
     assert not empty.plugin._api_speedwalk_goto("9003")
     assert empty.fake.queued == []
+
+
+def test_the_type_closes_its_window_on_text(sw: Walk) -> None:
+    """The reply finishes on the line after its rows, so the next text line closes the window."""
+    assert sw.fake.types[SPEEDWALKS_TYPE]["hide_close_on_text"] is True

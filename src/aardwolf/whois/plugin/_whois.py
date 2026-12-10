@@ -86,6 +86,8 @@ class WhoisPlugin(BasePlugin):
             hide_output=True,
             hide_start=END_REGEX,
             hide_max=HIDE_MAX_LINES + 1,
+            # no hide_close_on_text: the footer line is not the last line, the warinfo hint and a
+            # blank line follow it and rely on hiding until the prompt
         )
 
         self._add_trigger("whoisheader", HEADER_REGEX, self._trigger_header, grouped=True)

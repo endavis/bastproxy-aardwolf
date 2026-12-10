@@ -746,3 +746,21 @@ def test_the_box_names_the_bag_an_item_is_in(env: Env) -> None:
     assert "Location   : Inventory" in "\n".join(
         re.sub(r"@.", "", line) for line in env.plugin._box({"serial": 1001})
     )
+
+
+def test_both_types_close_their_window_on_text(env: Env) -> None:
+    for cmdtype in (TYPE_INVDETAILS, TYPE_IDENTIFY):
+        assert env.fake.types[cmdtype]["hide_close_on_text"] is True
+
+
+def test_text_after_the_replies_is_shown(env: Env) -> None:
+    fake = env.fake
+    env.plugin._api_item_identify(1001)
+    env.queued_read(TYPE_INVDETAILS)
+    fake.feed([*DETAILS, "A made-up unrelated line."])
+    assert fake.shown == ["A made-up unrelated line."]
+    env.queued_read(TYPE_IDENTIFY)
+    fake.feed([*IDENTIFY, "", "Another made-up line."])
+    fake.feed([PROMPT], prompt=True)
+    # the window closed at the first text line, so the prompt after it is shown
+    assert fake.shown == ["A made-up unrelated line.", "Another made-up line.", PROMPT]

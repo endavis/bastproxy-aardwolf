@@ -458,3 +458,8 @@ def test_read_started_mid_event_misses_no_line(areas: Env) -> None:
     reply(areas, REAL_LISTING)
     assert areas.sent[-1] == ["Mapper areas: 2 areas read"]
     assert areas.fake.trigger_regs[ALL_LINES_ID] == listener
+
+
+def test_the_type_closes_its_window_on_text(areas: Env) -> None:
+    """The areas reply finishes on its last line, so the next text line closes the window."""
+    assert areas.fake.types[AREAS_TYPE]["hide_close_on_text"] is True

@@ -324,3 +324,18 @@ def test_commands(env: Env) -> None:
     assert env.plugin._command_check().message == ["Please specify a flag"]
     assert env.plugin._command_refresh().message == ["Refreshing Affect Flags"]
     assert env.fake.queued[-1] == (TYPE_AFLAGS, "")
+
+
+def test_the_type_closes_its_window_on_text(env: Env) -> None:
+    assert env.fake.types[TYPE_AFLAGS]["hide_close_on_text"] is True
+
+
+def test_a_line_after_the_reply_is_shown(env: Env) -> None:
+    env.fake.feed([PROMPT], prompt=True)
+    env.fake.shown.clear()
+    env.sent()
+    env.fake.feed([HEADER, MORE, ""])
+    env.fake.feed(["A made-up unrelated line.", "Another made-up line."])
+    env.fake.feed([PROMPT], prompt=True)
+    assert env.fake.hidden == [HEADER, MORE, ""]
+    assert env.fake.shown == ["A made-up unrelated line.", "Another made-up line.", PROMPT]

@@ -67,6 +67,8 @@ class AflagsPlugin(BasePlugin):
             hide_output=True,
             hide_start=HEADER_REGEX,
             hide_max=HIDE_MAX_LINES + 2,
+            # the read finishes at the blank line, the last line of the reply
+            hide_close_on_text=True,
         )
         self.api("plugins.core.events:event.register")(
             TIMEOUT_EVENT.format(TYPE_AFLAGS), self._eventcb_timeout
