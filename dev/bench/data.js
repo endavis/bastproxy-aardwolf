@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796931641383,
+  "lastUpdate": 1796939812133,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6421,6 +6421,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.159102087048234e-7",
             "extra": "mean: 3.8467106061106247 usec\nrounds: 138524"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1a8c212734160c4c27fd2fc9174d0d12fbb97159",
+          "message": "feat: show quest, campaign and global quest in one Events window (merges PR #354, addresses #353)\n\n* feat: show quests, campaigns and global quests in one tabbed Events window\n\nA new events plugin owns one web window with Quest, CP and GQ tabs, as the\nbastmush miniwin_events plugin did. The tab bodies come from new read-only\nview.get APIs on the quest, cp and gq plugins, which no longer register their\nown windows. Each of the three raises a new view_changed event where it used\nto tell the web plugin a provider changed, and the events plugin refreshes on\nthose events and on a 30 second timer.\n\nEach tab is present only while it applies and its label shows the status (Now,\nComp, the time left, the mobs left). The window title badge carries the old tab\nbar text and is highlighted while a quest is available or a global quest is on.\nA new quest, a taken campaign and a global quest update select their tab, and\nfinishing a quest selects GQ, else CP. The quest, cp and gq colour settings and\nnumbermobs live on the events plugin. The noexp menu and badge of the campaign\nwindow are kept. The lock file now pins bastproxy cabed9c7, which has view tab\nselection and coloured tab labels.\n\nDocs: new docs/plugins/events.md and updates to the quest, cp, gq and noexp\npages.\n\nAddresses #353\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: import bastproxy inside the events tests, not at module level\n\nCI collects tests before the session fixture sets BASTPROXY_HOME, and\nimporting bastproxy.libs.webview at module level raised during collection,\nwhich then broke about 1000 other tests. The two events test files now\nimport it inside their helpers and tests, as the other test files do. No\nassertion changes.\n\nAddresses #353\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: mark the Events window change as breaking\n\nThe Events window replaces the separate quest, campaign and global quest\nwindows. This commit records that as a breaking change for the changelog.\n\nAddresses #353\n\nBREAKING CHANGE: the quest, cp and gq plugins no longer register their own\nweb windows; the new events plugin shows them as tabs in one Events window\n(load it with #bp.core.pluginm.load plugins.aardwolf.events).\nThe quest-available colours, the CP mob colours and numbermobs moved from\nthose plugins to the events plugin, so values set before must be set again\nwith #bp.aardwolf.events.set. The public constants WEB_PROVIDER_ADD,\nWEB_PROVIDER_CHANGED, PROVIDER_CURRENT, PROVIDER_SUMMARY,\nPROVIDER_SUMMARY_TITLE, CURRENT_HINTS and SUMMARY_HINTS were removed from\nthe quest, cp and gq libs; use each plugin's view.get API and\n<plugin>_view_changed event instead.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T21:56:07Z",
+          "tree_id": "07d9765a4d3ff27756ac16425a7e76ba16c924bf",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/1a8c212734160c4c27fd2fc9174d0d12fbb97159"
+        },
+        "date": 1796939811022,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3124071.457176475,
+            "unit": "iter/sec",
+            "range": "stddev: 4.1345200735335e-8",
+            "extra": "mean: 320.09511104582623 nsec\nrounds: 189036"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 166899.2442537737,
+            "unit": "iter/sec",
+            "range": "stddev: 8.433260201275877e-7",
+            "extra": "mean: 5.991638874526474 usec\nrounds: 174186"
           }
         ]
       }
