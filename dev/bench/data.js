@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796939812133,
+  "lastUpdate": 1796942709596,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6459,6 +6459,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 8.433260201275877e-7",
             "extra": "mean: 5.991638874526474 usec\nrounds: 174186"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d0998e34cc2d0d96acf456e230e221e7e21e7468",
+          "message": "feat: add a Status tab to the Events window and open activity tabs only while active (merges PR #356, addresses #355)\n\nThe Events window now has an always-first Status tab with one line each for\nthe quest, the campaign and the global quest. The Quest, CP and GQ tabs exist\nonly while that activity is on (a quest active or killed, a campaign taken, a\nGQ joined). A tab that appears takes focus; when the selected tab goes away,\nfocus moves to another open activity tab, else Status. The title badge and its\nhighlight are unchanged.\n\nThe cp and gq plugins gain a read-only status.get API so the events plugin can\nread cantake, shtime and the declared and joined gquests without importing them.\n\nAddresses #355\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T22:44:24Z",
+          "tree_id": "4e5004f71423f6cda8b48547866c0b8572c7f23a",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/d0998e34cc2d0d96acf456e230e221e7e21e7468"
+        },
+        "date": 1796942709051,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3119152.8848866513,
+            "unit": "iter/sec",
+            "range": "stddev: 4.888358073779347e-8",
+            "extra": "mean: 320.59986698482703 nsec\nrounds: 198847"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 164257.64646794868,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000010297328442727137",
+            "extra": "mean: 6.087996641271299 usec\nrounds: 172682"
           }
         ]
       }
