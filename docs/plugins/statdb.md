@@ -313,7 +313,7 @@ cannot be read. The rows are new each call, so changing them changes nothing.
 - `kills` counts every kill, including those with no room (room id 0, -1 or -2).
 - `levels` is the sorted list of the distinct `level % 201` values, ignoring level -1.
 - `xp_kills` and `total_xp` are the number of kills with a non-zero `xp` and the sum of their
-  `totalxp`, so `total_xp / xp_kills` is the average XP.
+  `xp`, so `total_xp / xp_kills` is the average XP.
 - `rooms` is a list of `{"room_id", "kills"}`, real rooms only (room id above 0), most kills
   first, then by room.
 

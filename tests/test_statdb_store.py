@@ -521,7 +521,7 @@ def test_mobkill_summary_xp_counts_non_zero_xp_only(store: "StatStore") -> None:
     _summary_kill(store, "a rat", xp=0, totalxp=100)
     _summary_kill(store, "a rat")
     [summary] = store.mobkill_summary("a rat", exact=True)
-    assert (summary["kills"], summary["xp_kills"], summary["total_xp"]) == (4, 2, 20)
+    assert (summary["kills"], summary["xp_kills"], summary["total_xp"]) == (4, 2, 8)
 
 
 def test_mobkill_summary_percent_and_underscore_are_wildcards(store: "StatStore") -> None:

@@ -58,7 +58,7 @@ _MOBKILL_ROOMS_LIKE = (
 )
 _MOBKILL_SUMMARY_COLUMNS = (
     "SELECT name, CAST(level AS INTEGER) AS level, CAST(xp AS INTEGER) AS xp, "
-    "CAST(totalxp AS INTEGER) AS totalxp, CAST(room_id AS INTEGER) AS room_id FROM mobkills "
+    "CAST(room_id AS INTEGER) AS room_id FROM mobkills "
 )
 _MOBKILL_SUMMARY_EXACT = (
     _MOBKILL_SUMMARY_COLUMNS + "WHERE name = ? COLLATE NOCASE ORDER BY name, mk_id"
@@ -315,7 +315,7 @@ class StatStore:
 
         Each has ``name`` (as stored), ``kills`` (every row, with or without a room), ``levels``
         (the distinct ``level % 201`` values, sorted, ignoring level -1), ``xp_kills`` and
-        ``total_xp`` (the row count and ``totalxp`` sum over rows whose ``xp`` is not 0) and
+        ``total_xp`` (the row count and ``xp`` sum over rows whose ``xp`` is not 0) and
         ``rooms`` (``room_id`` and ``kills``, real rooms only, most kills first).
 
         ``exact`` matches the whole name, otherwise ``name`` is a pattern in which ``%`` and
@@ -341,7 +341,7 @@ class StatStore:
                 summary["levels"].add(int(level) % 201)
             if row["xp"]:
                 summary["xp_kills"] += 1
-                summary["total_xp"] += int(row["totalxp"] or 0)
+                summary["total_xp"] += int(row["xp"] or 0)
             room = row["room_id"]
             if room is not None and room > 0:
                 counts = rooms.setdefault(mob, {})

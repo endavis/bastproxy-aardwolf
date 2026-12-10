@@ -1474,7 +1474,7 @@ def test_api_mobkills_summary_get_returns_the_store_result(env: Env) -> None:
             "kills": 2,
             "levels": [10],
             "xp_kills": 1,
-            "total_xp": 3,
+            "total_xp": 2,
             "rooms": [{"room_id": 5, "kills": 1}],
         }
     ]
