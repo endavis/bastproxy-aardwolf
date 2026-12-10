@@ -142,7 +142,7 @@ def test_every_page_declares_its_columns_once() -> None:
     """The column names are unique per page and the declarations match the web plugin's."""
     from aardwolf.statdb.libs import TABLE_PAGES
 
-    assert len(TABLE_PAGES) == 8
+    assert len(TABLE_PAGES) == 10
     for page in TABLE_PAGES.values():
         names = [column["name"] for column in page.route_columns()]
         assert len(names) == len(set(names))
@@ -199,7 +199,13 @@ def test_sorting_orders_by_the_column_and_breaks_ties_by_key(db_path: Path) -> N
 def test_every_sort_and_filter_fragment_executes(db_path: Path) -> None:
     """Each column of each page sorts both ways and filters, without a SQL error."""
     from aardwolf.statdb.libs import TABLE_PAGES, read_table
+    from aardwolf.statdb.libs._schema import BLESSINGITEMS_SQL, BLESSINGS_SQL
 
+    # the old-proxy file has no blessing tables; the plugin's migration adds them
+    with closing(sqlite3.connect(db_path)) as connection:
+        connection.execute(BLESSINGS_SQL)
+        connection.execute(BLESSINGITEMS_SQL)
+        connection.commit()
     samples: dict[str, str | int | float] = {"text": "a", "int": 1, "float": 1.0}
     for page in TABLE_PAGES.values():
         for column in page.columns:

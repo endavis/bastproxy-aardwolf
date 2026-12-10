@@ -204,6 +204,22 @@ _LEVEL_MINS = (
     "CASE WHEN starttime > 0 AND nextstart > 0 THEN ROUND((nextstart - starttime) / 60.0, 2) END"
 )
 
+
+def _blessing_sum(kind: str, onetime: int) -> str:
+    """Return the SQL for the sum of the amounts of one kind of a blessing's items."""
+    where = (
+        f"blessingitems.blessing_id = blessings.blessing_id AND kind = '{kind}' "
+        f"AND onetime = {onetime}"
+    )
+    return "COALESCE((SELECT SUM(amount) FROM blessingitems WHERE {}), 0)".format(where)  # noqa: UP032  # nosec B608  # fixed kinds
+
+
+_BLESSING_OTHER = (
+    "COALESCE((SELECT GROUP_CONCAT(text, ', ') FROM blessingitems WHERE "
+    "blessingitems.blessing_id = blessings.blessing_id AND "
+    "kind IN ('unknown', 'other', 'instinct', 'trivia', 'cptrivia')), '')"
+)
+
 TABLE_PAGES: dict[str, TablePage] = {
     page.route: page
     for page in (
@@ -387,6 +403,76 @@ TABLE_PAGES: dict[str, TablePage] = {
                 _col("num", "Num", "int", long="Mob count"),
                 _col("name", "Name", "text"),
                 _col("location", "Location", "text"),
+            ),
+        ),
+        TablePage(
+            "blessings",
+            "Daily blessings",
+            "blessings",
+            "blessing_id",
+            (
+                _col(
+                    "id",
+                    "ID",
+                    "int",
+                    "blessing_id",
+                    "blessingitems",
+                    long="Daily blessing number",
+                ),
+                _col(
+                    "date",
+                    "Date (UTC)",
+                    "text",
+                    f"CASE WHEN time > 0 THEN {_utc('time')} END",
+                ),
+                _col("lvl", "Lvl", "int", _level_of("level"), long="Level"),
+                _col(
+                    "xk",
+                    "XK",
+                    "int",
+                    _blessing_sum("expkills", 0),
+                    long="Double experience kills",
+                ),
+                _col(
+                    "qq",
+                    "QQ",
+                    "int",
+                    _blessing_sum("quests", 0),
+                    long="Double quest point quests",
+                ),
+                _col("gk", "GK", "int", _blessing_sum("goldkills", 0), long="Bonus gold kills"),
+                _col(
+                    "lt",
+                    "LT",
+                    "int",
+                    _blessing_sum("leveltrains", 0),
+                    long="Bonus train levels or powerups",
+                ),
+                _col(
+                    "il",
+                    "IL",
+                    "int",
+                    _blessing_sum("instantlevel", 0),
+                    long="Instant levels or powerups",
+                ),
+                _col("gold", "Gold", "int", _blessing_sum("gold", 1)),
+                _col("tn", "TN", "int", _blessing_sum("trains", 1), long="Bonus training sessions"),
+                _col("lot", "LOT", "int", _blessing_sum("lottery", 1), long="Lottery tickets"),
+                _col("other", "Other", "text", _BLESSING_OTHER, long="Other blessings and rewards"),
+            ),
+        ),
+        TablePage(
+            "blessingitems",
+            "Daily blessing items",
+            "blessingitems",
+            "item_id",
+            (
+                _col("blessing_id", "Blessing", "int", long="Daily blessing number"),
+                _col("kind", "Kind", "text"),
+                _col("text", "Text", "text", long="Description of the blessing or reward"),
+                _col("amount", "Amount", "int", long="Count or amount"),
+                _col("seconds", "Left", "int", long="Seconds of time left"),
+                _col("onetime", "One", "int", long="One-time reward (1) or timed blessing (0)"),
             ),
         ),
         TablePage(
@@ -617,6 +703,7 @@ LINK_QUERY_KEYS: dict[str, str] = {
     "levels": "f_id",
     "cpmobs": "f_cp_id",
     "gqmobs": "f_gq_id",
+    "blessingitems": "f_blessing_id",
     "mapper-room": "uid",
 }
 

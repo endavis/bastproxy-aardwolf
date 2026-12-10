@@ -236,6 +236,35 @@ class StatStore:
         self._insert_many("gqmobs", info.get("mobs"), {"gq_id": rowid})
         return rowid
 
+    def save_blessing(self, info: Mapping[str, Any]) -> int:
+        """Save a daily blessing and what it gave. Returns the new row id.
+
+        ``rows`` are the timed blessings and ``rewards`` the one-time ones; each is a row of
+        ``blessingitems``, the timed ones with their time left in ``seconds``.
+        """
+        rowid = self._insert("blessings", info)
+        items: list[dict[str, Any]] = []
+        for key, onetime in (("rows", 0), ("rewards", 1)):
+            entries = info.get(key)
+            if not isinstance(entries, list | tuple):
+                continue
+            for entry in entries:
+                if not isinstance(entry, Mapping):
+                    continue
+                item: dict[str, Any] = {
+                    "kind": entry.get("kind", "unknown"),
+                    "text": entry.get("text", ""),
+                    "onetime": onetime,
+                }
+                if onetime:
+                    item["amount"] = entry.get("amount")
+                else:
+                    item["amount"] = entry.get("count")
+                    item["seconds"] = entry.get("left")
+                items.append(item)
+        self._insert_many("blessingitems", items, {"blessing_id": rowid})
+        return rowid
+
     def save_level(self, info: Mapping[str, Any]) -> int:
         """Save a level or a pup and update the stats. Returns the new row id.
 

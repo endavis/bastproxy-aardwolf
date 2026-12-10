@@ -1,9 +1,10 @@
-"""The statdb schema: tables, version 17 and the upgrade steps from older files.
+"""The statdb schema: tables, version 18 and the upgrade steps from older files.
 
-The CREATE statements are the old proxy's version 17 text, in the same column order, because
-a database written by the old plugin is opened as is and the store inserts by position. The
-steps for versions 13 to 17 are ports of the old rebuilds. A file older than version 12 cannot
-be upgraded; the old plugin could not either.
+The CREATE statements of the tables the old proxy had are its version 17 text, in the same
+column order, because a database written by the old plugin is opened as is and the store inserts
+by position. The steps for versions 13 to 17 are ports of the old rebuilds; version 18 adds the
+``blessings`` and ``blessingitems`` tables. A file older than version 12 cannot be upgraded; the
+old plugin could not either.
 """
 
 import sqlite3
@@ -15,7 +16,7 @@ from aardwolf._libs.aardu import CLASSABBREV
 from ._db import StatsDb
 
 DB_NAME = "stats"
-DB_VERSION = 17
+DB_VERSION = 18
 JOURNAL_MODE = "wal"
 
 STATS_SQL = """CREATE TABLE stats(
@@ -167,6 +168,22 @@ GQMOBS_SQL = """CREATE TABLE gqmobs(
             location TEXT default "Unknown"
           )"""
 
+BLESSINGS_SQL = """CREATE TABLE blessings(
+            blessing_id INTEGER NOT NULL PRIMARY KEY autoincrement,
+            time INT default 0,
+            level INT default -1
+          )"""
+
+BLESSINGITEMS_SQL = """CREATE TABLE blessingitems(
+            item_id INTEGER NOT NULL PRIMARY KEY autoincrement,
+            blessing_id INT NOT NULL,
+            kind TEXT default "unknown",
+            text TEXT default "",
+            amount INT,
+            seconds INT,
+            onetime INT default 0
+          )"""
+
 
 def init_classes(db: StatsDb) -> None:
     """Fill a new ``classes`` table with each full class name and remort -1."""
@@ -186,6 +203,8 @@ TABLES: list[dict[str, Any]] = [
     {"name": "mobkills", "sql": MOBKILLS_SQL, "keyfield": "mk_id"},
     {"name": "gquests", "sql": GQUESTS_SQL, "keyfield": "gq_id"},
     {"name": "gqmobs", "sql": GQMOBS_SQL, "keyfield": "gqmob_id"},
+    {"name": "blessings", "sql": BLESSINGS_SQL, "keyfield": "blessing_id"},
+    {"name": "blessingitems", "sql": BLESSINGITEMS_SQL, "keyfield": "item_id"},
 ]
 
 
@@ -290,6 +309,13 @@ def _version_17(db: StatsDb) -> None:
     rebuild_table(db, "levels", LEVELS_SQL)
 
 
+def _version_18(db: StatsDb) -> None:
+    """Add the blessings and blessingitems tables, each only when it is missing."""
+    for table, sql in (("blessings", BLESSINGS_SQL), ("blessingitems", BLESSINGITEMS_SQL)):
+        if not db.checktableexists(table):
+            db.modifyscript(sql + ";")
+
+
 MIGRATIONS: dict[int, Callable[[Any], Any]] = {
     **{version: _refuse_old_version(version) for version in range(2, 13)},
     13: _version_13,
@@ -297,4 +323,5 @@ MIGRATIONS: dict[int, Callable[[Any], Any]] = {
     15: _version_15,
     16: _version_16,
     17: _version_17,
+    18: _version_18,
 }

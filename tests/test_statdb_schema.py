@@ -1,4 +1,4 @@
-"""Tests for the statdb schema: tables, version 17, upgrades and old databases."""
+"""Tests for the statdb schema: tables, version 18, upgrades and old databases."""
 
 import sqlite3
 import zipfile
@@ -24,6 +24,8 @@ TABLE_NAMES = {
     "mobkills",
     "gquests",
     "gqmobs",
+    "blessings",
+    "blessingitems",
 }
 FULL_CLASSES = {"mage", "thief", "paladin", "warrior", "psionicist", "cleric", "ranger"}
 
@@ -61,8 +63,8 @@ def _user_version(path: Path) -> int:
 
 
 def test_fresh_database(db: "Sqldb") -> None:
-    """A new file is version 17, with every table and the seven full class names."""
-    assert db.getversion() == 17
+    """A new file is version 18, with every table and the seven full class names."""
+    assert db.getversion() == 18
     names = {row["name"] for row in db.select("SELECT name FROM sqlite_master WHERE type='table'")}
     assert names >= TABLE_NAMES
     classes = db.select("SELECT * FROM classes")
@@ -93,14 +95,16 @@ def test_declared_sql_is_the_old_version_17_text(table: str, old_sql: str) -> No
 
 
 def test_old_version_17_database_opens_unchanged(tmp_path: Path) -> None:
-    """An old file at version 17 opens without a rebuild, a backup or touching other tables."""
+    """An old file at version 17 upgrades to 18 with a backup, touching no other table."""
     directory = tmp_path / "old"
     directory.mkdir()
     path = build_old_database(directory / "stats.sqlite")
     db = make_db(directory)
     try:
-        assert db.getversion() == 17
-        assert not (directory / "archive").exists()
+        assert db.getversion() == 18
+        assert (directory / "archive" / "stats_17.sqlite.zip").exists()
+        assert db.select("SELECT * FROM blessings") == []
+        assert db.select("SELECT * FROM blessingitems") == []
         assert db.select("SELECT * FROM skills") == [{"sn": 1, "name": "bash", "percent": 75}]
         assert db.select("SELECT * FROM recoveries") == [{"rid": 1, "name": "sleep"}]
         assert len(db.select("SELECT * FROM quests")) == 2
@@ -116,17 +120,17 @@ def test_old_version_17_database_opens_unchanged(tmp_path: Path) -> None:
         assert store.save_mobkill({"name": "z", "tp": 0}) == 4
     finally:
         db.close()
-    assert _user_version(path) == 17
+    assert _user_version(path) == 18
 
 
 def test_version_12_database_upgrades(tmp_path: Path) -> None:
-    """Version 12 is rebuilt to 17, keeping rows and ids, with a backup first."""
+    """Version 12 is rebuilt to 18, keeping rows and ids, with a backup first."""
     directory = tmp_path / "old"
     directory.mkdir()
     path = build_old_database(directory / "stats.sqlite", version=12)
     db = make_db(directory)
     try:
-        assert db.getversion() == 17
+        assert db.getversion() == 18
         assert (directory / "archive" / "stats_12.sqlite.zip").exists()
         with zipfile.ZipFile(directory / "archive" / "stats_12.sqlite.zip") as archive:
             assert archive.namelist() == ["stats_12.sqlite"]
@@ -174,10 +178,10 @@ def test_version_5_database_is_refused(tmp_path: Path) -> None:
 
 
 def test_migrations_cover_every_version() -> None:
-    """There is a step for each version from 2 to 17, and 2 to 12 refuse."""
+    """There is a step for each version from 2 to 18, and 2 to 12 refuse."""
     from aardwolf.statdb.libs import MIGRATIONS
 
-    assert sorted(MIGRATIONS) == list(range(2, 18))
+    assert sorted(MIGRATIONS) == list(range(2, 19))
     for version in range(2, 13):
         with pytest.raises(ValueError, match=f"from version {version - 1}"):
             MIGRATIONS[version](None)
@@ -195,7 +199,7 @@ def test_rebuild_is_idempotent(tmp_path: Path) -> None:
         before = db.select("SELECT * FROM quests ORDER BY quest_id")
         for table in TABLES:
             assert rebuild_table(db, table["name"], table["sql"]) is False
-        for step in range(13, 18):
+        for step in range(13, 19):
             MIGRATIONS[step](db)
         assert db.select("SELECT * FROM quests ORDER BY quest_id") == before
         db.modifyscript("DROP TABLE gqmobs")
@@ -212,3 +216,23 @@ def test_rebuild_needs_a_matching_create_statement(db: "Sqldb") -> None:
     with pytest.raises(ValueError, match="must start with"):
         rebuild_table(db, "classes", "CREATE TABLE other(a INT, b INT)")
     assert len(db.select("SELECT * FROM classes")) == 7
+
+
+def test_version_18_step_creates_missing_tables_once(tmp_path: Path) -> None:
+    """The step makes each table only when it is missing, so running it again changes nothing."""
+    from aardwolf.statdb.libs import MIGRATIONS
+
+    directory = tmp_path / "old"
+    directory.mkdir()
+    build_old_database(directory / "stats.sqlite")
+    db = make_db(directory)
+    try:
+        db.modify("INSERT INTO blessings VALUES (NULL, 5, 6)")
+        MIGRATIONS[18](db)
+        assert db.select("SELECT time, level FROM blessings") == [{"time": 5, "level": 6}]
+        db.modifyscript("DROP TABLE blessingitems")
+        MIGRATIONS[18](db)
+        assert db.select("SELECT * FROM blessingitems") == []
+        assert len(db.select("SELECT * FROM blessings")) == 1
+    finally:
+        db.close()

@@ -82,6 +82,7 @@ EVENT_MOBKILL = f"{PREFIX}mobk_kill"
 EVENT_GQ_COMPLETED = f"{PREFIX}gq_completed"
 EVENT_GQ_DONE = f"{PREFIX}gq_done"
 EVENT_GQ_WON = f"{PREFIX}gq_won"
+EVENT_DAILY_RECEIVED = f"{PREFIX}daily_received"
 
 # every event statdb subscribes to from the other Aardwolf plugins
 EVENTS = (
@@ -99,6 +100,7 @@ EVENTS = (
     EVENT_GQ_COMPLETED,
     EVENT_GQ_DONE,
     EVENT_GQ_WON,
+    EVENT_DAILY_RECEIVED,
 )
 
 
@@ -285,6 +287,13 @@ class StatdbPlugin(BasePlugin):
     def _eventcb_gq(self) -> None:
         """Save a global quest."""
         self._store(lambda store, info: store.save_gq(info))
+
+    @RegisterToEvent(event_name=EVENT_DAILY_RECEIVED)
+    def _eventcb_blessing(self) -> None:
+        """Save a daily blessing, with the level the character has."""
+        self._store(
+            lambda store, info: store.save_blessing({**info, "level": self._actual_level()})
+        )
 
     @RegisterToEvent(event_name=EVENT_WHOIS)
     def _eventcb_whois(self) -> None:

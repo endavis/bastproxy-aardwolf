@@ -282,14 +282,14 @@ def test_after_load(env: Env) -> None:
     assert (name, seconds) == (f"{PLUGIN_ID}_backup", 14400)
     assert kwargs == {"time": "0300", "catchup": True}
     assert func == env.plugin._timer_backup
-    assert len(_statdb.EVENTS) == 14
+    assert len(_statdb.EVENTS) == 15
     assert env.fake.database_add_kwargs["journal_mode"] == "wal"
     journal = env.plugin.statdb.db.select("PRAGMA journal_mode")
     assert next(iter(journal[0].values())) == "wal"
 
 
 def test_registered_events(env: Env) -> None:
-    """The plugin listens to the 14 source events, GMCP status, disconnect and two settings."""
+    """The plugin listens to the 15 source events, GMCP status, disconnect and two settings."""
     from aardwolf.statdb.plugin import _statdb
 
     names: set[str] = set()
@@ -313,6 +313,7 @@ def test_registered_events(env: Env) -> None:
             "gq_completed",
             "gq_done",
             "gq_won",
+            "daily_received",
         )
     }
     assert set(_statdb.EVENTS) == expected
@@ -825,6 +826,8 @@ TABLE_ROUTES = {
     "cpmobs",
     "gqs",
     "gqmobs",
+    "blessings",
+    "blessingitems",
     "mobs",
 }
 CHART_ROUTES = {"chart/qp-per-day", "chart/gold-per-day", "chart/level-time", "chart/area-kills"}
@@ -877,9 +880,9 @@ def _fill_web_data(env: Env) -> None:
 
 
 def test_web_routes_are_registered_under_the_plugin(env: Env) -> None:
-    """Fourteen routes are added by the plugin itself; tables declare their columns."""
+    """Sixteen routes are added by the plugin itself; tables declare their columns."""
     routes = _web_routes(env)
-    assert len(env.fake.routes) == 14
+    assert len(env.fake.routes) == 16
     assert {owner for owner, *_rest in env.fake.routes} == {PLUGIN_ID}
     assert set(routes) == {"", "comp", *TABLE_ROUTES, *CHART_ROUTES}
     for subpath, (_handler, _title, columns) in routes.items():
@@ -899,8 +902,8 @@ def test_web_routes_follow_the_unload_contract(env: Env) -> None:
         )
         assert path == f"/aardwolf/statdb/{subpath}".rstrip("/")
         assert table.match(path) is not None
-    assert table.count() == 14
-    assert table.remove(PLUGIN_ID) == 14
+    assert table.count() == 16
+    assert table.remove(PLUGIN_ID) == 16
     assert table.count() == 0
 
 
@@ -908,7 +911,7 @@ def test_web_index_lists_the_pages_as_text(env: Env) -> None:
     """The index page holds one text line per page the web plugin accepted."""
     result = _call(env, "")
     assert result["kind"] == "html"
-    assert len(result["lines"]) == 13
+    assert len(result["lines"]) == 15
     assert "Quests: /aardwolf/statdb/quests" in result["lines"]
     env.fake.routes.clear()
     env.fake.route_paths = False
@@ -1521,3 +1524,56 @@ def test_api_mobkills_rooms_get_result_is_a_copy(env: Env) -> None:
     assert env.plugin._api_mobkills_rooms_get("rat") == [
         {"name": "a rat", "room_id": 5, "kills": 1}
     ]
+
+
+def test_blessing_event_stores_the_blessing_with_the_level(env: Env) -> None:
+    """The daily received event saves the blessing, its items and the GMCP level."""
+    _start(env)
+    env.fake.gmcp["char.status.level"] = 70
+    env.fake.record = {
+        "time": 1_796_000_000,
+        "rows": [{"kind": "quests", "text": "Next 3 quests", "count": 3, "left": 100}],
+        "rewards": [{"kind": "trivia", "text": "a trivia point", "amount": 1}],
+    }
+    env.plugin._eventcb_blessing()
+    blessing = env.select("SELECT time, level FROM blessings")
+    assert blessing[0]["time"] == 1_796_000_000
+    assert blessing[0]["level"] == env.plugin._actual_level()
+    items = env.select("SELECT kind, amount, seconds, onetime FROM blessingitems ORDER BY item_id")
+    assert items == [
+        {"kind": "quests", "amount": 3, "seconds": 100, "onetime": 0},
+        {"kind": "trivia", "amount": 1, "seconds": None, "onetime": 1},
+    ]
+
+
+def test_blessing_web_pages_list_the_blessings_and_link_to_the_items(env: Env) -> None:
+    """The blessings page sums each kind and links to the items page, which lists them."""
+    _start(env)
+    env.store.save_blessing(
+        {
+            "time": 1_796_000_000,
+            "level": 70,
+            "rows": [
+                {"kind": "expkills", "text": "x", "count": 65, "left": 100},
+                {"kind": "unknown", "text": "A strange boon", "count": None, "left": 100},
+            ],
+            "rewards": [
+                {"kind": "gold", "text": "g", "amount": 420000},
+                {"kind": "trains", "text": "t", "amount": 1},
+                {"kind": "lottery", "text": "l", "amount": 8},
+            ],
+        }
+    )
+    page = _call(env, "blessings")
+    assert page["total"] == 1
+    row = page["rows"][0]
+    assert row[0] == {"text": "1", "href": "/aardwolf/statdb/blessingitems?f_blessing_id=1"}
+    names = [c["name"] for c in _web_routes(env)["blessings"][2] or []]
+    cells = dict(zip(names, row, strict=True))
+    assert cells["date"] == "2026-11-30 00:53"
+    assert (cells["xk"], cells["gold"], cells["tn"], cells["lot"]) == (65, 420000, 1, 8)
+    assert (cells["qq"], cells["il"]) == (0, 0)
+    assert cells["other"] == "A strange boon"
+    items = _call(env, "blessingitems", {"f_blessing_id": "1"})
+    assert items["total"] == 5
+    assert items["rows"][-2][:3] == [1, "unknown", "A strange boon"]

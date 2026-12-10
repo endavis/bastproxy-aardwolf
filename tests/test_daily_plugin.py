@@ -3,6 +3,7 @@
 import ast
 import logging
 import re
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from event_keys import assert_raised_described
 
 import aardwolf
 from aardwolf.daily.libs import (
+    ALL_LINES_ID,
     BLESSING_WAIT,
     TIMER_NAME,
     TRIGGERS,
@@ -27,6 +29,7 @@ if TYPE_CHECKING:
 
 PLUGIN_ID = "plugins.aardwolf.daily"
 EVENT_AVAILABLE = f"ev_{PLUGIN_ID}_available"
+EVENT_RECEIVED = f"ev_{PLUGIN_ID}_received"
 EVENTS = {f"ev_{PLUGIN_ID}_{suffix}": info for suffix, info in SUFFIX_EVENTS.items()}
 WAIT = "You can receive a new daily blessing in 1 hour, 2 minutes and 3 seconds."
 WAIT_SHORT = "You can receive a new daily blessing in 5 seconds."
@@ -59,6 +62,7 @@ class FakeApi:
             "plugins.core.events:event.current.record.get": lambda: self.record,
             "plugins.core.triggers:trigger.add": self._trigger_add,
             "plugins.core.triggers:trigger.register": self._trigger_register,
+            "plugins.core.triggers:trigger.unregister": self._trigger_unregister,
             "plugins.core.timers:timer.add": self._timer_add,
             "plugins.core.timers:timer.exists": lambda name: name in self.timers,
             "plugins.core.timers:timer.remove": self._timer_remove,
@@ -87,7 +91,11 @@ class FakeApi:
         return SimpleNamespace(success=self.add_ok, trigger=SimpleNamespace(trigger_id=name))
 
     def _trigger_register(self, trigger_id: str, func: Callable[..., Any]) -> bool:
-        self.trigger_cbs[trigger_id].append(func)
+        self.trigger_cbs.setdefault(trigger_id, []).append(func)
+        return True
+
+    def _trigger_unregister(self, trigger_id: str, func: Callable[..., Any]) -> bool:
+        self.trigger_cbs[trigger_id].remove(func)
         return True
 
     def _timer_add(
@@ -99,8 +107,11 @@ class FakeApi:
         self.removed.append(name)
         del self.timers[name]
 
-    def feed(self, *lines: str) -> None:
-        """Run each line through the triggers the way the core matcher does."""
+    def feed(self, *lines: str, prompt: bool = False) -> None:
+        """Run each line through the triggers the way the core matcher does.
+
+        The all-lines callbacks run after the named triggers, with the line in the record.
+        """
         for line in lines:
             for name, regex in list(self.triggers.items()):
                 match = re.match(regex, line)
@@ -109,6 +120,9 @@ class FakeApi:
                 self.record = {"matches": match.groupdict()}
                 for func in list(self.trigger_cbs[name]):
                     func()
+            self.record = {"line": SimpleNamespace(noansi=line, is_prompt=prompt)}
+            for func in list(self.trigger_cbs.get(ALL_LINES_ID, [])):
+                func()
 
 
 class Env:
@@ -361,3 +375,181 @@ def test_timeformat_setting_changes_the_next_output(env: Env) -> None:
     changed = env.next_text()
     assert changed == "Your next daily is at: " + time.strftime("AT %H %d", time.localtime(86400.0))
     assert changed != default
+
+
+TABLE_LINES = (
+    "You have the following daily blessings active:",
+    "Blessing                                                       Time Left",
+    "-------------------------------------------------------------- ----------------",
+    "Next 65 mobs killed will reward double experience              18:00:00",
+    "Next 3 quests completed will reward double quest points        18:00:00",
+    "Next 66 mobs killed will reward bonus gold                     18:00:00",
+    "2 instant levels or powerups. Type 'level up' to use.          18:00:00",
+)
+REWARD_LINES = (
+    "Ayla blesses you with 420,000 additional gold.",
+    "Ayla blesses you with a free point of instinct in scorpion strike.",
+)
+
+
+def blessings_text(env: Env) -> list[str]:
+    """Return the output of the blessings command."""
+    result = env.plugin._command_blessings()
+    assert result.success
+    return [str(line) for line in result.message]
+
+
+def receive(env: Env) -> None:
+    """Feed the receive line, the table, the rewards and the blank line that ends them."""
+    env.fake.feed(TOOK, *TABLE_LINES, *REWARD_LINES, "")
+
+
+def test_receive_raises_the_event_once_with_rows_and_rewards(env: Env) -> None:
+    """The took line, the table and the rewards raise one event with what they hold."""
+    before = time.time()
+    receive(env)
+    assert [name for name, _ in env.fake.raised] == [EVENT_RECEIVED]
+    payload = env.fake.raised[0][1] or {}
+    assert before - 1 <= payload["time"] <= time.time()
+    assert [(r["kind"], r["count"], r["left"]) for r in payload["rows"]] == [
+        ("expkills", 65, 64800),
+        ("quests", 3, 64800),
+        ("goldkills", 66, 64800),
+        ("instantlevel", 2, 64800),
+    ]
+    assert payload["rewards"] == [
+        {"kind": "gold", "text": "420,000 additional gold", "amount": 420000},
+        {"kind": "instinct", "text": "scorpion strike", "amount": 1},
+    ]
+    assert env.fake.timers[TIMER_NAME][1] == BLESSING_WAIT
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+
+
+def test_blessings_command_shows_rows_and_rewards(env: Env) -> None:
+    """The command lists the active blessings with counts and the last rewards."""
+    assert blessings_text(env) == ["No daily blessing is active"]
+    receive(env)
+    lines = blessings_text(env)
+    assert lines[0] == "Active daily blessings:"
+    assert lines[1].startswith("  Double experience kills: 65 (")
+    assert "(17:59:" in lines[1] or "(18:00:00 left)" in lines[1]
+    assert "  Instant levels or powerups: 2 (" in lines[4]
+    assert lines[5:] == [
+        "The last blessing also gave:",
+        "  420,000 gold",
+        "  a free point of instinct in scorpion strike",
+    ]
+
+
+def test_daily_reply_refreshes_without_raising(env: Env) -> None:
+    """The table of a ``daily`` reply replaces the rows and raises no event."""
+    receive(env)
+    env.fake.raised.clear()
+    env.fake.feed(
+        *TABLE_LINES[:3],
+        "Next 10 mobs killed will reward double experience              12:00:00",
+        "You received your last daily blessing at 26 Nov 2026 16:33:38.",
+    )
+    assert env.fake.raised == []
+    lines = blessings_text(env)
+    assert lines[1].startswith("  Double experience kills: 10 (")
+    assert len(lines) == 2 + 3
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+
+
+def test_daily_reply_with_no_table_rows_clears_the_rows(env: Env) -> None:
+    """A table with no rows empties the active blessings."""
+    receive(env)
+    env.fake.feed(TABLE_LINES[0])
+    env.fake.feed("<prompt>", prompt=True)
+    assert not env.plugin._active
+
+
+def test_stale_took_line_is_not_a_receive(env: Env) -> None:
+    """A table that starts long after the took line is a refresh."""
+    env.fake.feed(TOOK)
+    env.plugin._took_at = time.time() - 60
+    env.fake.feed(*TABLE_LINES, "")
+    assert env.fake.raised == []
+    assert env.plugin._active
+
+
+def test_took_line_is_used_once(env: Env) -> None:
+    """A second table after a receive is a refresh."""
+    receive(env)
+    env.fake.raised.clear()
+    env.fake.feed(*TABLE_LINES, "")
+    assert env.fake.raised == []
+
+
+def test_prompt_ends_the_table(env: Env) -> None:
+    """A prompt ends a receive with no blank line."""
+    env.fake.feed(TOOK, *TABLE_LINES)
+    env.fake.feed("<prompt>", prompt=True)
+    assert [name for name, _ in env.fake.raised] == [EVENT_RECEIVED]
+
+
+def test_remaining_lines_update_the_counts(env: Env) -> None:
+    """The remaining lines set the counts; zero removes the row."""
+    receive(env)
+    env.fake.feed("You have 40 daily blessing bonus experience kills remaining.")
+    env.fake.feed("Daily bonus exp not used. You have 40 bonus experience kills remaining.")
+    env.fake.feed("You have 12 daily blessing bonus gold kills remaining.")
+    env.fake.feed("You have 1 daily blessing bonus quest remaining.")
+    counts = {row["kind"]: row["count"] for row in env.plugin._active}
+    assert counts == {"expkills": 40, "quests": 1, "goldkills": 12, "instantlevel": 2}
+    env.fake.feed("You have no daily blessing bonus quests remaining.")
+    assert "quests" not in {row["kind"] for row in env.plugin._active}
+
+
+def test_remaining_line_without_a_row_changes_nothing(env: Env) -> None:
+    """A remaining line before any table is ignored."""
+    env.fake.feed("You have 5 daily blessing bonus experience kills remaining.")
+    assert env.plugin._active == []
+
+
+def test_other_player_lines_change_nothing(env: Env) -> None:
+    """Lines of other players' blessings start no read and change no count."""
+    receive(env)
+    before = [dict(row) for row in env.plugin._active]
+    env.fake.feed(
+        "Someone bows his head towards Ayla and receives his daily blessing.",
+        "Double experience for 10 minutes courtesy of Someone's daily blessing.",
+        "You don't receive 40 bonus experience points in honor of Someone reaching superhero.",
+        "INFO: Bonus experience has now expired.",
+    )
+    assert env.plugin._active == before
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+    assert len(env.fake.raised) == 1
+
+
+def test_free_level_lowers_the_instant_level_row(env: Env) -> None:
+    """Each use lowers the count and the last one removes the row."""
+    receive(env)
+    env.fake.feed("You have used your daily blessing free level.")
+    counts = {row["kind"]: row["count"] for row in env.plugin._active}
+    assert counts["instantlevel"] == 1
+    env.fake.feed("You have used your daily blessing free level.")
+    assert "instantlevel" not in {row["kind"] for row in env.plugin._active}
+    env.fake.feed("You have used your daily blessing free level.")
+
+
+def test_disconnect_drops_the_read_and_the_blessings(env: Env) -> None:
+    """A disconnect in the middle of a table unregisters the all-lines callback."""
+    env.fake.feed(TOOK, *TABLE_LINES[:4])
+    assert len(env.fake.trigger_cbs[ALL_LINES_ID]) == 1
+    env.plugin._eventcb_disconnect()
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+    assert env.plugin._active == []
+    env.fake.feed("")
+    assert env.fake.raised == []
+
+
+def test_bad_left_match_is_ignored(env: Env) -> None:
+    """A remaining match that cannot be read changes nothing."""
+    receive(env)
+    env.fake.record = {"matches": {"count": "x", "what": "quest"}}
+    env.plugin._trigger_left()
+    env.fake.record = {}
+    env.plugin._trigger_left()
+    assert len(env.plugin._active) == 4
