@@ -333,3 +333,8 @@ def test_inventory_removed_with_a_bad_item_changes_nothing(
     env.deliver(EVENT_EQ_INVENTORY_REMOVED, payload)
     env.deliver(EVENT_EQ_TAKEN, {"item": item(1234)})
     assert env.fake.queued == [(TYPE_KEEP, "1234")]
+
+
+def test_the_type_does_not_close_on_text(env: Env) -> None:
+    """The keep finishes on the first reply line; the NOTE lines rely on hiding to the prompt."""
+    assert "hide_close_on_text" not in env.fake.types[TYPE_KEEP]

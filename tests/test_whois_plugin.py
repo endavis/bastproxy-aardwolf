@@ -608,3 +608,8 @@ def test_marked_prompt_from_promptfix_closes_the_window(
     assert env.fake.shown == ["Next line"]
     assert not env.fake.core.is_open()
     assert not [r for r in caplog.records if "reached its cap" in r.getMessage()]
+
+
+def test_the_type_does_not_close_on_text(env: Env) -> None:
+    """The footer is not the last reply line; the lines after it rely on hiding to the prompt."""
+    assert "hide_close_on_text" not in env.fake.types["whois"]

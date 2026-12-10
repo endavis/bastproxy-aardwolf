@@ -51,8 +51,8 @@ TIMEOUT_EVENT = "cmd_{}_timeout"
 class TypeSpec(NamedTuple):
     """A mudcmds command type: its name, command, regex and the first line of its output.
 
-    No type has a hide_end: the window closes at the prompt after the command finishes, so the
-    prompt is hidden too, as eq does.
+    No type has a hide_end: the window closes at the first text line after the command finishes,
+    or at the prompt, so the prompt is hidden too when it closes the window, as eq does.
     """
 
     cmdtype: str

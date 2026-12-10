@@ -65,6 +65,8 @@ class ItemKeepPlugin(BasePlugin):
             hide_output=True,
             hide_start=KEEP_HIDE_START,
             hide_max=HIDE_MAX,
+            # no hide_close_on_text: the keep finishes at the first line of a multi-line reply
+            # (NOTE lines and the {invitem} line follow), so it relies on hiding until the prompt
         )
 
     def _add_trigger(self, spec: TriggerSpec) -> None:
