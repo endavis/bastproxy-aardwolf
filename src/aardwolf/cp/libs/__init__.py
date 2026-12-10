@@ -41,6 +41,7 @@ from ._cp import (
     SUFFIX_MOBSLEFT,
     SUFFIX_MOBSORIG,
     SUMMARY_HINTS,
+    TIME_REGEX,
     TRIGGERS,
     WATCH_CHECK_NAME,
     WATCH_CHECK_REGEX,
@@ -55,6 +56,7 @@ from ._cp import (
     info_mobs,
     info_starttime,
     is_count_line,
+    is_tail_lead,
     level_allows_campaign,
     mobs_left_table_data,
     name_has_several_locations,
@@ -65,6 +67,7 @@ from ._cp import (
     parse_time_left,
     remove_mob,
     reward_key,
+    tail_step,
 )
 
 __all__ = [
@@ -108,6 +111,7 @@ __all__ = [
     "SUFFIX_MOBSLEFT",
     "SUFFIX_MOBSORIG",
     "SUMMARY_HINTS",
+    "TIME_REGEX",
     "TRIGGERS",
     "WATCH_CHECK_NAME",
     "WATCH_CHECK_REGEX",
@@ -122,6 +126,7 @@ __all__ = [
     "info_mobs",
     "info_starttime",
     "is_count_line",
+    "is_tail_lead",
     "level_allows_campaign",
     "mobs_left_table_data",
     "name_has_several_locations",
@@ -132,4 +137,5 @@ __all__ = [
     "parse_time_left",
     "remove_mob",
     "reward_key",
+    "tail_step",
 ]
