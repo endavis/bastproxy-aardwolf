@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796919521072,
+  "lastUpdate": 1796925834216,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6269,6 +6269,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000012797304461697828",
             "extra": "mean: 5.4122680131510075 usec\nrounds: 101523"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a5aaf006928f3f5abfc4b6f3ef214dcd8c521b9a",
+          "message": "fix: stop hiding unrelated lines after cp campaign check and info replies (merges PR #349, addresses #342)\n\nfix: finish cp campaign check and info at the reply's last line\n\nThe queued campaign check and info types finished early and hid every\nline up to the prompt, so unrelated MUD lines in between were hidden.\nFinish each reply on its last text line (the status line after the count\nor time-left line, or the \"Use 'cp check'\" line) and set\nhide_close_on_text=True. The prompt stays as the fallback. The count\nline now also matches the singular \"campaign\".\n\nAddresses #342\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-10T18:03:20Z",
+          "tree_id": "b1b74e9b8e40712c91686a9110e36176428ce4c8",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/a5aaf006928f3f5abfc4b6f3ef214dcd8c521b9a"
+        },
+        "date": 1796925833266,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 6165669.586404695,
+            "unit": "iter/sec",
+            "range": "stddev: 1.1215303570372864e-8",
+            "extra": "mean: 162.1883861900418 nsec\nrounds: 63316"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 300702.1944825654,
+            "unit": "iter/sec",
+            "range": "stddev: 5.214143124090244e-7",
+            "extra": "mean: 3.3255493918850654 usec\nrounds: 154823"
           }
         ]
       }
