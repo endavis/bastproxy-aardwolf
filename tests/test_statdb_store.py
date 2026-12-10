@@ -464,3 +464,72 @@ def test_mobkill_rooms_empty_name_gives_nothing(store: "StatStore", name: str) -
     _kill(store, "a rat", 9)
     assert store.mobkill_rooms(name) == []
     assert store.mobkill_rooms(name, exact=True) == []
+
+
+def _summary_kill(store: "StatStore", name: str, **columns: int) -> None:
+    """Save one kill of a made-up mob with the given columns."""
+    store.save_mobkill({"name": name, **columns})
+
+
+def test_mobkill_summary_exact_and_substring(store: "StatStore") -> None:
+    """Exact matches the whole name and substring a part, both ignoring case."""
+    store.save_whois(WHOIS)
+    for name in ("A Rat", "a ratxx", "a bat"):
+        _summary_kill(store, name, room_id=10)
+    assert [s["name"] for s in store.mobkill_summary("RAT")] == ["A Rat", "a ratxx"]
+    exact = store.mobkill_summary("a rat", exact=True)
+    assert exact == [
+        {
+            "name": "A Rat",
+            "kills": 1,
+            "levels": [],
+            "xp_kills": 0,
+            "total_xp": 0,
+            "rooms": [{"room_id": 10, "kills": 1}],
+        }
+    ]
+    assert store.mobkill_summary("rat", exact=True) == []
+    assert store.mobkill_summary("  ") == []
+
+
+def test_mobkill_summary_kills_without_a_room_add_no_room(store: "StatStore") -> None:
+    """Every kill counts, rooms list real rooms only, most kills first."""
+    store.save_whois(WHOIS)
+    for room in (-2, 0, -1, 9, 7, 7):
+        _summary_kill(store, "a rat", room_id=room)
+    _summary_kill(store, "a rat")
+    [summary] = store.mobkill_summary("a rat", exact=True)
+    assert summary["kills"] == 7
+    assert summary["rooms"] == [{"room_id": 7, "kills": 2}, {"room_id": 9, "kills": 1}]
+
+
+def test_mobkill_summary_levels_modulo_deduplicated_sorted(store: "StatStore") -> None:
+    """Levels are level % 201, distinct, sorted, with -1 ignored."""
+    store.save_whois(WHOIS)
+    for level in (50, 201 + 5, 5, -1, 202, 50, 201):
+        _summary_kill(store, "a rat", level=level)
+    [summary] = store.mobkill_summary("a rat", exact=True)
+    assert summary["levels"] == [0, 1, 5, 50]
+    assert summary["kills"] == 7
+
+
+def test_mobkill_summary_xp_counts_non_zero_xp_only(store: "StatStore") -> None:
+    """xp_kills and total_xp cover only the kills whose xp is not 0."""
+    store.save_whois(WHOIS)
+    _summary_kill(store, "a rat", xp=5, totalxp=12)
+    _summary_kill(store, "a rat", xp=3, totalxp=8)
+    _summary_kill(store, "a rat", xp=0, totalxp=100)
+    _summary_kill(store, "a rat")
+    [summary] = store.mobkill_summary("a rat", exact=True)
+    assert (summary["kills"], summary["xp_kills"], summary["total_xp"]) == (4, 2, 8)
+
+
+def test_mobkill_summary_percent_and_underscore_are_wildcards(store: "StatStore") -> None:
+    """In a substring match ``%`` and ``_`` act as wildcards, and a quote is only data."""
+    store.save_whois(WHOIS)
+    for name in ("a rat", "a bat", "a big cat", "the rat's"):
+        _summary_kill(store, name)
+    assert [s["name"] for s in store.mobkill_summary("a%at")] == ["a bat", "a big cat", "a rat"]
+    assert [s["name"] for s in store.mobkill_summary("a _at")] == ["a bat", "a rat"]
+    assert [s["name"] for s in store.mobkill_summary("rat's")] == ["the rat's"]
+    assert store.mobkill_summary("a%at", exact=True) == []

@@ -1463,6 +1463,31 @@ def test_api_mobkills_rooms_get_returns_the_store_result(env: Env) -> None:
     assert env.plugin._api_mobkills_rooms_get("  ") == []
 
 
+def test_api_mobkills_summary_get_returns_the_store_result(env: Env) -> None:
+    """The API returns one summary for each matching mob name."""
+    env.store.save_mobkill({"name": "a rat", "room_id": 5, "level": 10, "xp": 2, "totalxp": 3})
+    env.store.save_mobkill({"name": "a rat", "room_id": 0, "level": -1})
+    env.store.save_mobkill({"name": "a bat", "room_id": 7})
+    assert env.plugin._api_mobkills_summary_get("rat") == [
+        {
+            "name": "a rat",
+            "kills": 2,
+            "levels": [10],
+            "xp_kills": 1,
+            "total_xp": 2,
+            "rooms": [{"room_id": 5, "kills": 1}],
+        }
+    ]
+    assert env.plugin._api_mobkills_summary_get("a ra", exact=True) == []
+    assert env.plugin._api_mobkills_summary_get("  ") == []
+
+
+def test_api_mobkills_summary_get_without_a_database_is_empty(env: Env) -> None:
+    """With no database the API returns an empty list."""
+    env.plugin.statdb = None
+    assert env.plugin._api_mobkills_summary_get("rat") == []
+
+
 def test_api_mobkills_rooms_get_without_a_database_is_empty(env: Env) -> None:
     """With no database the API returns an empty list."""
     env.plugin.statdb = None
