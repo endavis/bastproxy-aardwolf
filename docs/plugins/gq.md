@@ -85,6 +85,7 @@ refreshed by a new `gq check`.
 | `ev_plugins.aardwolf.gq_done` | the gquest ended otherwise, with gquest mobs killed | the same keys as `gq_won` |
 | `ev_plugins.aardwolf.gq_available` | a gquest is declared | none |
 | `ev_plugins.aardwolf.gq_notavailable` | no gquest is declared any more | none |
+| `ev_plugins.aardwolf.gq_view_changed` | what the global quest view shows changed | none |
 
 Each payload is a deep copy; changing it does not change the state. statdb stores the columns of its
 `gquests` table and the mobs, and ignores the keys it has no column for.
@@ -94,26 +95,27 @@ Each payload is a deep copy; changing it does not change the state. statdb store
 | API | Returns |
 | :--- | :--- |
 | `plugins.aardwolf.gq:mobs.left.get` | a copy of the mobs left of the joined gquest |
+| `plugins.aardwolf.gq:view.get` | the global quest view, or `None`; see [View API](#view-api) |
 
 `mobs.left.get` returns a list of `{"name", "nocolorname", "location", "num"}` dicts, one for each
 mob still to kill, as the `gq_mobsleft` event carries. It returns `[]` when no gquest is joined,
 so the mobs of a gquest that ended are never offered. The result is a deep copy; changing it does
 not change the state.
 
-## Web data providers
+## View API
 
-The plugin registers one data provider with the core web plugin (`plugins.core.web:web.provider.add`), so
-the web client can show it. The web plugin removes it when this plugin unloads, and
-`#bp.core.web.status` lists it. Every change raises `web.provider.changed.raise` for the
-provider, so a page updates without polling.
+The plugin registers no web data provider. The [events](events.md) plugin shows the global quest as
+the GQ tab of its window and reads it through `plugins.aardwolf.gq:view.get`, which returns the
+global quest view, or `None` when none is declared or joined, so there is no tab. Its optional
+arguments are `numbermobs` (default false; adds a leading `#` column to the table) and
+`available_colour` (default `@G`, the colour code of the `GQuest Available` line). The events plugin
+passes its own settings for them.
 
-| Topic | Page path | Kind |
-| :--- | :--- | :--- |
-| `aardwolf.gq.summary` | `/data/aardwolf/gq/summary` | view |
+Every change raises the event `ev_plugins.aardwolf.gq_view_changed`, with no payload, which the
+events plugin follows to refresh its window. Where the plugin used to raise a provider change it now
+raises this event.
 
-`summary` is a view (see the quest window) that shows the whole global quest window, with the title
-"Global Quest". It opens on its own when a global quest is declared and shows "No global quest"
-(the snapshot is `None`) when none is declared or joined:
+The view shows the whole global quest window:
 
 - declared, not joined: `GQuest Available`, then one line per declared global quest with its
   number and level range;
@@ -122,7 +124,7 @@ provider, so a page updates without polling.
   and a table of the mobs left with the columns count (right-aligned), mob and location, from the
   mobs left. The table is left out until the check output has been read.
 
-The plugin does not know when a global quest ends, so the window has no countdown. The mob names
+The plugin does not know when a global quest ends, so the view has no countdown. The mob names
 and locations are escaped, so MUD text cannot add colour codes.
 
 ## Changes from the old plugin

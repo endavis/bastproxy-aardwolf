@@ -57,14 +57,14 @@ The plugin registers to `ev_libs.net.mud_gmcp_comm.quest` and reads the `action`
        minutes left. A killed target sets `killedtime`.
     5. Otherwise no change.
 
-  `outcome_unknown` is 1 only after rule 1, and `complete` in the web snapshot is false for such a
-  quest. The provider changes after every status message. A quest synced from a status is not
+  `outcome_unknown` is 1 only after rule 1, and `complete` in the view data is false for such a
+  quest. The view changes after every status message. A quest synced from a status is not
   highlighted by scanh until the next quest start, as scanh highlights from `quest_start`. The
   proxy already sends `request quest` after connecting, so a quest running on connect is synced.
 - **warning.** Raises `quest_warning` with a copy of the message (`action`, `time`, the minutes
   left; <https://www.aardwolf.com/wiki/index.php/Clients/GMCP>, comm.quest). With an active saved
   quest and a numeric `time`, the saved end moves to now plus `time` minutes (only `stimer`
-  changes). With no active quest nothing is saved. The provider changes after every warning.
+  changes). With no active quest nothing is saved. The view changes after every warning.
 - **reset.** Raises `quest_reset` with no data.
 - **Other input.** A message that is not a dict, has no `action` or has an unknown one raises
   nothing. Every message is logged at debug level.
@@ -96,6 +96,7 @@ The plugin registers to `ev_libs.net.mud_gmcp_comm.quest` and reads the `action`
 | `ev_plugins.aardwolf.quest_status` | `action` of the GMCP status message plus its `status`, or `wait` (minutes until the next quest can be taken), and during a quest `targ`, `room`, `area`, `timer`, `time` and `target` |
 | `ev_plugins.aardwolf.quest_warning` | `action` and `time` (minutes left on the quest) |
 | `ev_plugins.aardwolf.quest_reset` | none |
+| `ev_plugins.aardwolf.quest_view_changed` | none; what the quest view shows changed |
 
 Every payload is a plain dict copy; changing it does not change the saved state.
 
@@ -104,6 +105,8 @@ Every payload is a plain dict copy; changing it does not change the saved state.
 | API | Returns |
 | :--- | :--- |
 | `plugins.aardwolf.quest:target.get` | the quest target |
+| `plugins.aardwolf.quest:view.get` | the quest view, or `None`; see [View API](#view-api) |
+| `plugins.aardwolf.quest:status.get` | the quest status and the time of the next quest |
 
 `target.get` returns `{"state", "mob", "area", "room", "room_uid"}`. `state` is `active`, `killed`
 or `completed`, as the `aardwolf.quest.state` value says. `mob`, `area` and `room` are the names
@@ -113,30 +116,31 @@ is not there or the room is not found or not the only match. It returns `{}` whe
 quest, or the quest failed, timed out or ended with an unknown outcome. The result is a new dict
 each call.
 
-## Web data providers
+## View API
 
-The plugin registers one data provider with the core web plugin (`plugins.core.web:web.provider.add`), so
-the web client can show it. The web plugin removes them when this plugin unloads, and
-`#bp.core.web.status` lists them. Every change raises `web.provider.changed.raise` for the
-provider, so a page updates without polling.
+The plugin registers no web data provider. The [events](events.md) plugin shows the quest as the
+Quest tab of its window and reads it through two read-only APIs:
 
-| Topic | Page path | Kind |
-| :--- | :--- | :--- |
-| `aardwolf.quest.current` | `/data/aardwolf/quest/current` | view |
+- `plugins.aardwolf.quest:view.get` returns the quest view, or `None` when nothing is known about the
+  quest. Its optional argument `available_colour` (default `@x000@z001`, black on red) is the colour
+  code of the `You can quest again!` line.
+- `plugins.aardwolf.quest:status.get` returns `{"status", "nextquest"}`. `status` is `active` or
+  `killed` while a quest runs, else `available` or `waiting` from the time between quests, else
+  `none`. `nextquest` is the epoch second the next quest can be taken while `waiting`, else `None`.
 
-`current` is a view. While a quest is active it is the quest view below. Between quests it shows
-`Next quest:` with a countdown to `nextquest` (`any moment` once it is due, a dash when unknown)
-while waiting, and `You can quest again!` in black on red when available. It is `null`, so a client
-shows the empty text, only when nothing is known yet.
+`view.get` is a view. While a quest is active it is the quest view below; once the target is killed
+it is the one line `Quest Complete - Hand it in`. Between quests it shows `Next quest:`
+with a countdown to `nextquest` (`any moment` once it is due, a dash when unknown) while waiting,
+and `You can quest again!` when available. It is `None` only when nothing is known yet.
 
 The quest view is built from this data: `active` (true from the start message until the quest
 is completed or fails), `target`, `area`, `room`, `starttime`, `endtime` (the start plus the timer of the start
 message, null when the timer is unknown), `timeleft` (seconds, only while active, never below 0),
-`killed`, `complete` and `failed`. The provider changes on every quest message the plugin handles.
+`killed`, `complete` and `failed`.
 
-The provider registers display hints for socket clients (`CURRENT_HINTS`): the title `Quest`,
-`open_on_change` true and the empty text `No quest`, shown only when nothing is known. The fields
-and the countdowns are part of the view, not of the hints.
+Every change raises the event `ev_plugins.aardwolf.quest_view_changed`, with no payload, which the
+events plugin follows to refresh its window. Where the plugin used to raise a provider change on a
+quest message it now raises this event.
 
 ## Published values
 

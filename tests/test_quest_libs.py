@@ -9,7 +9,7 @@ import pytest
 from aardwolf.quest.libs import (
     ACTION_EVENTS,
     BETWEEN_KEYS,
-    CURRENT_HINTS,
+    DEFAULT_AVAILABLE_COLOUR,
     EVENTS,
     between_state,
     build_between_view,
@@ -17,6 +17,7 @@ from aardwolf.quest.libs import (
     event_state,
     quest_between,
     quest_current,
+    quest_status,
     start_state,
 )
 
@@ -53,8 +54,9 @@ def test_start_state_defaults_and_does_not_mutate() -> None:
 
 def test_every_action_event_is_declared() -> None:
     """Each event an action raises has an entry."""
-    assert set(ACTION_EVENTS.values()) == set(EVENTS)
+    assert set(ACTION_EVENTS.values()) == set(EVENTS) - {"view_changed"}
     assert set(EVENTS) == {
+        "view_changed",
         "ready",
         "start",
         "killed",
@@ -159,26 +161,6 @@ def test_quest_current_without_a_timer() -> None:
     assert current["timeleft"] is None
 
 
-def test_current_hints_pass_the_core_check_unchanged(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Core accepts the hints as they are."""
-    # importing bastproxy raises unless BASTPROXY_HOME is an existing directory
-    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
-    from bastproxy.plugins.core.web.libs._store import read_hints
-
-    assert read_hints(CURRENT_HINTS) == CURRENT_HINTS
-
-
-def test_current_hints_name_keys_of_an_active_quest() -> None:
-    """The hints keep only the window options, and the end is epoch seconds."""
-    data = {"action": "start", "targ": "a rat", "area": "Sewers", "room": "Dark Hall", "timer": 30}
-    current = quest_current(start_state(data, 5000.0, 10), 5100.0)
-    assert current["active"] is True
-    assert set(CURRENT_HINTS) == {"title", "open_on_change", "empty"}
-    assert current["endtime"] == 5000.0 + 30 * 60
-
-
 def make_builder(seen: list[str] | None = None) -> "ViewBuilder":
     """A core ViewBuilder with a converter that gives one span per text."""
     from bastproxy.libs.webview import ViewBuilder
@@ -240,11 +222,66 @@ def test_view_without_an_end_time_has_no_countdown(
 
 
 def test_view_shows_a_killed_target(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """A killed target adds a note."""
+    """A killed quest shows only that it is complete and can be handed in."""
     monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
-    killed = " ".join(view_texts(build_current_view(make_builder(), active(killed=True))))
-    assert "Target killed" in killed
-    assert "Target killed" not in " ".join(view_texts(build_current_view(make_builder(), active())))
+    killed = view_texts(build_current_view(make_builder(), active(killed=True)))
+    assert killed == ["@GQuest Complete - Hand it in"]
+    assert "Quest Complete" not in " ".join(
+        view_texts(build_current_view(make_builder(), active()))
+    )
+
+
+def test_between_view_available_uses_the_given_colour(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The available line has the default colours, or the ones given."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    between = {"between": "available", "endtime": None}
+    assert DEFAULT_AVAILABLE_COLOUR == "@x000@z001"
+    default = view_texts(build_between_view(make_builder(), between))
+    assert default == ["@x000@z001You can quest again!"]
+    given = view_texts(build_between_view(make_builder(), between, "@G"))
+    assert given == ["@GYou can quest again!"]
+
+
+def test_view_changed_event_is_described() -> None:
+    """The view-changed event has a description and no arguments."""
+    assert EVENTS["view_changed"]["description"]
+    assert EVENTS["view_changed"]["arg_descriptions"] == {}
+    assert "view_changed" not in ACTION_EVENTS.values()
+
+
+def test_quest_status_none_without_a_quest() -> None:
+    """With nothing known the status is none."""
+    assert quest_status({}, 1000.0) == {"status": "none", "nextquest": None}
+
+
+def test_quest_status_active_and_killed() -> None:
+    """A running quest is active, and killed once the target is dead."""
+    state = start_state(START_DATA, 1000.0, 50)
+    assert quest_status(state, 1100.0) == {"status": "active", "nextquest": None}
+    state["killedtime"] = 1200.0
+    assert quest_status(state, 1300.0) == {"status": "killed", "nextquest": None}
+
+
+def test_quest_status_available() -> None:
+    """A quest that can be taken is available."""
+    assert quest_status({"between": "available"}, 1000.0) == {
+        "status": "available",
+        "nextquest": None,
+    }
+
+
+def test_quest_status_waiting_with_and_without_the_time() -> None:
+    """Waiting carries the epoch second of the next quest, or None when it is not known."""
+    assert quest_status({"between": "waiting", "nextquest": 4000.0}, 1000.0) == {
+        "status": "waiting",
+        "nextquest": 4000.0,
+    }
+    assert quest_status({"between": "waiting", "nextquest": -1}, 1000.0) == {
+        "status": "waiting",
+        "nextquest": None,
+    }
 
 
 def test_view_escapes_the_mud_text(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

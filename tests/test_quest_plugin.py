@@ -12,14 +12,15 @@ from event_keys import assert_raised_described
 from statdb_support import make_db
 
 import aardwolf
-from aardwolf.quest.libs import CURRENT_HINTS, MAPPER_APIS
 from aardwolf.quest.libs import EVENTS as SUFFIX_EVENTS
+from aardwolf.quest.libs import MAPPER_APIS
 
 if TYPE_CHECKING:
     from aardwolf.quest.plugin._quest import QuestPlugin
 
 PLUGIN_ID = "plugins.aardwolf.quest"
 EVENTS = {f"ev_{PLUGIN_ID}_{suffix}": info for suffix, info in SUFFIX_EVENTS.items()}
+VIEW_CHANGED = f"ev_{PLUGIN_ID}_view_changed"
 NOW = 1000.0
 START = {"action": "start", "targ": "a rat", "area": "Sewers", "room": "Dark Hall", "timer": 30}
 WHOIS = {"name": "Bast", "level": 50, "totallevels": 50, "remorts": 1, "classes": []}
@@ -40,12 +41,12 @@ class FakeApi:
         self.events_added: list[tuple[str, str]] = []
         self.raised: list[tuple[str, dict[str, Any]]] = []
         self.record: dict[str, Any] = {}
-        self.provider_ok = True
         self.providers: dict[
             str, tuple[Callable[[], Any], list[dict[str, str]] | None, str, Any]
         ] = {}
-        self.hints: dict[str, dict[str, Any] | None] = {}
         self.provider_changes: list[tuple[str, str]] = []
+        # the view_changed events, kept apart so exact ``raised`` assertions stay
+        self.view_changes: list[str] = []
         # the published values, the calls that made them, and the names core refuses
         self.state: dict[str, Any] = {}
         self.state_sets: list[tuple[str, Any]] = []
@@ -135,10 +136,7 @@ class FakeApi:
         title: str | None = None,
         hints: dict[str, Any] | None = None,
     ) -> str | None:
-        """Record a web.provider.add call; return the topic, or None when refused."""
-        if not self.provider_ok:
-            return None
-        self.hints[name] = hints
+        """Record a web.provider.add call; return the topic."""
         self.providers[name] = (snapshot, columns, kind, event)
         return f"{owner}.{name}"
 
@@ -151,6 +149,9 @@ class FakeApi:
         self.events_added.append((name, created_by))
 
     def _event_raise(self, name: str, event_args: dict[str, Any] | None = None) -> None:
+        if name == VIEW_CHANGED:
+            self.view_changes.append(name)
+            return
         self.raised.append((name, {} if event_args is None else event_args))
 
 
@@ -211,8 +212,8 @@ def test_dependencies() -> None:
 
 
 def test_after_load_adds_all_events(env: Env) -> None:
-    """All eight events are added by the plugin."""
-    assert len(env.fake.events_added) == 8
+    """All nine events are added by the plugin."""
+    assert len(env.fake.events_added) == 9
     assert {created for _, created in env.fake.events_added} == {PLUGIN_ID}
     assert all(n.startswith("ev_plugins.aardwolf.quest_") for n, _ in env.fake.events_added)
 
@@ -423,15 +424,14 @@ def test_live_status_during_quest_keys_are_described(env: Env) -> None:
     assert_raised_described(env.fake.raised, EVENTS)
 
 
-CHANGED = [(PLUGIN_ID, "current")]
+CHANGED = [VIEW_CHANGED]
 
 
-def test_web_provider_is_registered(env: Env) -> None:
-    """The current quest is a view provider with no event."""
-    snapshot, columns, kind, event = env.fake.providers["current"]
-    assert (columns, kind, event) == (None, "view", None)
-    assert snapshot() is None
-    assert env.fake.hints["current"] == CURRENT_HINTS
+def test_no_web_provider_is_registered(env: Env) -> None:
+    """The plugin offers no provider and tells the web plugin nothing; the view is an API."""
+    assert env.fake.providers == {}
+    assert not env.fake.provider_changes
+    assert env.plugin._api_view_get() is None
 
 
 def view_spans(view: dict[str, Any]) -> list[dict[str, Any]]:
@@ -445,25 +445,25 @@ def view_text(view: dict[str, Any]) -> str:
 
 
 def test_web_snapshot_follows_the_quest(env: Env) -> None:
-    """The snapshot is a view with the target after the start, then the kill, then the wait."""
+    """The view is a view with the target after the start, then the kill, then the wait."""
     from bastproxy.libs.webview import validate_view
 
     env.send(START)
-    current = env.fake.providers["current"][0]()
+    current = env.plugin._api_view_get()
     validate_view(current)
     text = " ".join(span["text"] for span in view_spans(current))
     assert "a rat" in text
     assert "Sewers" in text
     assert "Dark Hall" in text
-    assert "Target killed" not in text
+    assert "Quest Complete - Hand it in" not in text
     countdowns = [span for span in view_spans(current) if "countdown" in span]
     assert [span["countdown"] for span in countdowns] == [NOW + 30 * 60]
     env.send({"action": "killed"})
-    killed = env.fake.providers["current"][0]()
+    killed = env.plugin._api_view_get()
     validate_view(killed)
-    assert "Target killed" in " ".join(span["text"] for span in view_spans(killed))
+    assert "Quest Complete - Hand it in" in " ".join(span["text"] for span in view_spans(killed))
     env.send(COMP)
-    assert "Next quest:" in view_text(env.fake.providers["current"][0]())
+    assert "Next quest:" in view_text(env.plugin._api_view_get())
 
 
 @pytest.mark.parametrize(
@@ -482,14 +482,14 @@ def test_web_snapshot_follows_the_quest(env: Env) -> None:
 def test_each_handled_action_raises_a_change(env: Env, data: dict[str, Any]) -> None:
     """Every action the plugin handles tells the web plugin once."""
     env.send(data)
-    assert env.fake.provider_changes == CHANGED
+    assert env.fake.view_changes == CHANGED
 
 
 def test_a_failed_quest_is_reported(env: Env) -> None:
     """A fail makes the quest not active and failed, and the view shows the wait."""
     env.send(START)
     env.send({"action": "fail"})
-    assert "Next quest:" in view_text(env.fake.providers["current"][0]())
+    assert "Next quest:" in view_text(env.plugin._api_view_get())
 
 
 @pytest.mark.parametrize(
@@ -499,9 +499,9 @@ def test_a_failed_quest_is_reported(env: Env) -> None:
 def test_a_quest_end_shows_the_next_quest_wait(env: Env, data: dict[str, Any]) -> None:
     """A completed, failed or timed out quest shows the wait for the next quest."""
     env.send(START)
-    assert env.fake.providers["current"][0]() is not None
+    assert env.plugin._api_view_get() is not None
     env.send(data)
-    current = env.fake.providers["current"][0]()
+    current = env.plugin._api_view_get()
     assert "Next quest:" in view_text(current)
     countdowns = [span["countdown"] for span in view_spans(current) if "countdown" in span]
     assert countdowns == [NOW + 30 * 60]
@@ -511,9 +511,9 @@ def test_a_new_quest_after_a_completed_one_gives_a_snapshot(env: Env) -> None:
     """The snapshot comes back when another quest starts."""
     env.send(START)
     env.send(COMP)
-    assert "Next quest:" in view_text(env.fake.providers["current"][0]())
+    assert "Next quest:" in view_text(env.plugin._api_view_get())
     env.send(START)
-    current = env.fake.providers["current"][0]()
+    current = env.plugin._api_view_get()
     from bastproxy.libs.webview import validate_view
 
     validate_view(current)
@@ -529,36 +529,32 @@ def test_a_new_quest_after_a_completed_one_gives_a_snapshot(env: Env) -> None:
 def test_unhandled_messages_raise_nothing(env: Env, data: object) -> None:
     """A message that is not a known action changes nothing."""
     env.send(data)
-    assert env.fake.provider_changes == []
+    assert env.fake.view_changes == []
 
 
-def test_a_refused_provider_raises_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """When the web plugin refuses the provider no change is raised."""
-    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
-    fake = FakeApi()
-    fake.provider_ok = False
-    plugin = build(tmp_path, fake)
-    fake.record = {"package": "Comm.Quest", "data": START}
-    plugin._eventcb_quest()
-    assert fake.providers == {}
-    assert fake.provider_changes == []
+def test_a_quest_action_never_calls_the_web_plugin(env: Env) -> None:
+    """An action raises a view change event and registers or changes no web provider."""
+    env.send(START)
+    assert env.fake.view_changes == CHANGED
+    assert env.fake.providers == {}
+    assert not env.fake.provider_changes
 
 
 def _view_lines(env: Env) -> str:
     """The text of the current view's lines, joined."""
-    snapshot = env.fake.providers["current"][0]()
+    snapshot = env.plugin._api_view_get()
     assert snapshot is not None
     return str(snapshot)
 
 
 def test_status_syncs_an_unknown_quest(env: Env) -> None:
     """A status message with a target and a timer saves the quest and shows the countdown."""
-    before = len(env.fake.provider_changes)
+    before = len(env.fake.view_changes)
     env.send({"action": "status", "status": "active", "targ": "a bat", "timer": 20, "room": "Cave"})
     assert env.plugin.quest["mobname"] == "a bat"
     assert env.plugin.quest["starttime"] == NOW
     assert env.plugin.quest["stimer"] == 20
-    assert len(env.fake.provider_changes) == before + 1
+    assert len(env.fake.view_changes) == before + 1
     assert [name for name, _ in env.fake.raised] == ["ev_plugins.aardwolf.quest_status"]
     text = _view_lines(env)
     assert "a bat" in text
@@ -576,7 +572,7 @@ def test_status_ready_ends_the_quest_and_shows_available(env: Env) -> None:
     assert env.plugin.quest["outcome_unknown"] == 1
     assert env.plugin.quest["finishtime"] == NOW
     assert env.plugin.quest["failed"] == 0
-    assert "You can quest again!" in view_text(env.fake.providers["current"][0]())
+    assert "You can quest again!" in view_text(env.plugin._api_view_get())
 
 
 def test_status_same_target_keeps_start_and_level(env: Env) -> None:
@@ -590,11 +586,11 @@ def test_status_same_target_keeps_start_and_level(env: Env) -> None:
 
 
 def test_status_killed_shows_target_killed(env: Env) -> None:
-    """A killed status sets killedtime and the view says the target is killed."""
+    """A killed status sets killedtime and the view says the quest is complete."""
     env.send(START)
     env.send({"action": "status", "target": "killed", "time": 8, "targ": "a rat"})
     assert env.plugin.quest["killedtime"] == NOW
-    assert "Target killed" in _view_lines(env)
+    assert "Quest Complete - Hand it in" in _view_lines(env)
 
 
 def test_status_missing_target_keeps_the_target(env: Env) -> None:
@@ -604,17 +600,17 @@ def test_status_missing_target_keeps_the_target(env: Env) -> None:
     assert env.plugin.quest["mobname"] == "a rat"
 
 
-def test_status_raises_one_provider_change_each(env: Env) -> None:
-    """Every status message raises one provider change, changed or not."""
+def test_status_raises_one_view_change_each(env: Env) -> None:
+    """Every status message raises one view change, changed or not."""
     for data in (
         {"action": "status", "targ": "a bat", "timer": 5},
         {"action": "status", "targ": "a bat"},
         {"action": "status", "status": "ready"},
         {"action": "status", "status": "ready"},
     ):
-        before = len(env.fake.provider_changes)
+        before = len(env.fake.view_changes)
         env.send(data)
-        assert len(env.fake.provider_changes) == before + 1
+        assert len(env.fake.view_changes) == before + 1
 
 
 def test_status_events_are_described() -> None:
@@ -654,7 +650,7 @@ def test_warning_refreshes_the_end(env: Env, monkeypatch: pytest.MonkeyPatch) ->
     assert quest["starttime"] + quest["stimer"] * 60 == later + 5 * 60
     assert quest["killedtime"] == -1
     assert "outcome_unknown" not in quest
-    current = env.fake.providers["current"][0]()
+    current = env.plugin._api_view_get()
     countdowns = [span["countdown"] for span in view_spans(current) if "countdown" in span]
     assert countdowns == [later + 5 * 60]
 
@@ -666,21 +662,21 @@ def test_warning_without_a_quest_changes_nothing(env: Env) -> None:
     assert dict(env.plugin.quest) == {}
 
 
-def test_warning_raises_one_provider_change_each(env: Env) -> None:
-    """Every warning raises one provider change, with or without a quest."""
+def test_warning_raises_one_view_change_each(env: Env) -> None:
+    """Every warning raises one view change, with or without a quest."""
     for data in (START, {"action": "warning", "time": 5}, {"action": "warning"}):
-        before = len(env.fake.provider_changes)
+        before = len(env.fake.view_changes)
         env.send(data)
-        assert len(env.fake.provider_changes) == before + 1
+        assert len(env.fake.view_changes) == before + 1
     env.send({"action": "fail"})
-    before = len(env.fake.provider_changes)
+    before = len(env.fake.view_changes)
     env.send({"action": "warning", "time": 1})
-    assert len(env.fake.provider_changes) == before + 1
+    assert len(env.fake.view_changes) == before + 1
 
 
 def current_view(env: Env) -> dict[str, Any] | None:
     """The view the provider gives now."""
-    view: dict[str, Any] | None = env.fake.providers["current"][0]()
+    view: dict[str, Any] | None = env.plugin._api_view_get()
     return view
 
 
@@ -1099,3 +1095,48 @@ def test_api_target_get_is_a_copy(env: Env) -> None:
     first["mob"] = "changed"
     first.clear()
     assert env.plugin._api_target_get()["mob"] == "a rat"
+
+
+def test_view_get_defaults_and_the_available_colour(env: Env) -> None:
+    """The available line uses the default colours, or the available_colour given."""
+    env.send({"action": "ready"})
+    assert "@x000@z001You can quest again!" in view_text(env.plugin._api_view_get())
+    given = env.plugin._api_view_get(available_colour="@G")
+    assert "@GYou can quest again!" in view_text(given)
+    assert "@x000" not in view_text(given)
+
+
+def test_view_get_available_colour_does_not_touch_the_quest_view(env: Env) -> None:
+    """The colour only applies to the available line."""
+    env.send(START)
+    assert env.plugin._api_view_get() == env.plugin._api_view_get(available_colour="@G")
+
+
+def test_view_changed_event_is_described_and_raised(env: Env) -> None:
+    """The event is added with a description, and an action raises it with no payload."""
+    assert VIEW_CHANGED in {name for name, _ in env.fake.events_added}
+    assert EVENTS[VIEW_CHANGED]["description"]
+    assert EVENTS[VIEW_CHANGED]["arg_descriptions"] == {}
+    env.send(START)
+    assert env.fake.view_changes == [VIEW_CHANGED]
+    assert VIEW_CHANGED not in [name for name, _ in env.fake.raised]
+
+
+@pytest.mark.parametrize(
+    ("steps", "expected"),
+    [
+        ([], {"status": "none", "nextquest": None}),
+        ([START], {"status": "active", "nextquest": None}),
+        ([START, {"action": "killed"}], {"status": "killed", "nextquest": None}),
+        ([START, {"action": "ready"}], {"status": "available", "nextquest": None}),
+        ([START, {**COMP, "wait": 10}], {"status": "waiting", "nextquest": NOW + 600}),
+        ([START, {"action": "fail"}], {"status": "waiting", "nextquest": None}),
+    ],
+)
+def test_status_get_reports_each_status(
+    env: Env, steps: list[dict[str, Any]], expected: dict[str, Any]
+) -> None:
+    """The status API gives the status and the time of the next quest."""
+    for data in steps:
+        env.send(data)
+    assert env.plugin._api_status_get() == expected

@@ -87,11 +87,12 @@ The plugin also raises the core setting event `ev_plugins.aardwolf.noexp_var_aut
 
 ## Campaign window
 
-The [cp](cp.md) campaign window reads both APIs and shows `** NOEXP is on **` while noexp is on,
-plus the `auto` setting with a link that switches it.
+The [cp](cp.md) campaign view reads both APIs, and the [events](events.md) window carries what it
+shows: the `NOEXP` badge while noexp is on, and the menu with the `auto` setting, which switches it.
 
 ## Changes from the old plugins
 
 1. The old plugins only displayed a `** NOEXP **` miniwindow. The new plugin can also send `noexp`,
    only when `auto` is on, and only when the state is known.
-2. The window lines now live in the cp campaign window instead of a separate miniwindow.
+2. The window lines now live in the menu and badge of the events window, from the cp campaign view,
+   instead of a separate miniwindow.

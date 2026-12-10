@@ -38,6 +38,7 @@ EVENT_FAILED = f"ev_{PLUGIN_ID}_failed"
 EVENT_MOBSLEFT = f"ev_{PLUGIN_ID}_mobsleft"
 EVENT_MOBSORIG = f"ev_{PLUGIN_ID}_mobsorig"
 EVENTS = {f"ev_{PLUGIN_ID}_{suffix}": info for suffix, info in SUFFIX_EVENTS.items()}
+VIEW_CHANGED = f"ev_{PLUGIN_ID}_view_changed"
 NOW = 1000.0
 GMCP: dict[str, Any] = {
     "char.status.level": 50,
@@ -128,13 +129,12 @@ class FakeApi:
         self.enabled: dict[str, bool] = {}
         self.toggles: list[tuple[str, bool]] = []
         self.add_ok = True
-        self.provider_ok = True
-        self.provider_titles: dict[str, str | None] = {}
-        self.hints: dict[str, dict[str, Any] | None] = {}
         self.providers: dict[
             str, tuple[Callable[[], Any], list[dict[str, str]] | None, str, Any]
         ] = {}
         self.provider_changes: list[tuple[str, str]] = []
+        # the view_changed events, kept apart so exact ``raised`` assertions stay
+        self.view_changes: list[str] = []
         self.questmasters = ["Commander Barcett", "A QuestoR"]
         self.record: dict[str, Any] = {}
         self.active = False
@@ -202,12 +202,8 @@ class FakeApi:
         title: str | None = None,
         hints: dict[str, Any] | None = None,
     ) -> str | None:
-        """Record a web.provider.add call; return the topic, or None when refused."""
-        if not self.provider_ok:
-            return None
-        self.hints[name] = hints
+        """Record a web.provider.add call; return the topic."""
         self.providers[name] = (snapshot, columns, kind, event)
-        self.provider_titles[name] = title
         return f"{owner}.{name}"
 
     def _provider_changed(self, owner: str, name: str) -> bool:
@@ -233,6 +229,9 @@ class FakeApi:
                     func()
 
     def _event_raise(self, name: str, event_args: dict[str, Any] | None = None) -> None:
+        if name == VIEW_CHANGED:
+            self.view_changes.append(name)
+            return
         self.raised.append((name, event_args or {}))
 
     def _trigger_add(self, name: str, regex: str, **kwargs: object) -> SimpleNamespace:
@@ -1316,17 +1315,17 @@ def test_without_promptfix_a_queued_check_closes_at_its_last_line(env: Env) -> N
     assert fake.shown == [PROMPT]
 
 
-def test_web_providers_are_registered(env: Env) -> None:
-    """Only the summary is registered, as a view with no event."""
-    providers = env.fake.providers
-    assert set(providers) == {"summary"}
-    _, columns, kind, event = providers["summary"]
-    assert (columns, kind, event) == (None, "view", None)
+def test_no_web_provider_is_registered(env: Env) -> None:
+    """The plugin offers no provider and tells the web plugin nothing; the view is an API."""
+    assert env.fake.providers == {}
+    env.fake.feed(NEW, *info_for(RAT), RAT, TIME)
+    assert env.fake.view_changes
+    assert not env.fake.provider_changes
 
 
 def test_web_snapshots_without_a_campaign(env: Env) -> None:
     """With no campaign there is no summary view."""
-    assert env.fake.providers["summary"][0]() is None
+    assert env.plugin._api_view_get() is None
 
 
 def test_web_snapshots_on_a_campaign(env: Env) -> None:
@@ -1334,7 +1333,7 @@ def test_web_snapshots_on_a_campaign(env: Env) -> None:
     env.take_cp(RAT, BAT)
     from bastproxy.libs.webview import validate_view
 
-    summary = env.fake.providers["summary"][0]()
+    summary = env.plugin._api_view_get()
     validate_view(summary)
     (table,) = summary["body"]
     assert summary["header"][0]["spans"][0]["text"].endswith("Campaign mobs left: @w2")
@@ -1346,19 +1345,19 @@ def test_web_snapshots_on_a_campaign(env: Env) -> None:
     assert spans[-1]["text"].endswith(f"Level: @w{LEVEL}")
 
 
-def changes(env: Env) -> list[tuple[str, str]]:
-    """Return the provider changes raised so far."""
-    return list(env.fake.provider_changes)
+def changes(env: Env) -> list[str]:
+    """Return the view changes raised so far."""
+    return list(env.fake.view_changes)
 
 
-SUMMARY_CHANGE = [(PLUGIN_ID, "summary")]
+SUMMARY_CHANGE = [VIEW_CHANGED]
 
 
 def test_taking_a_campaign_raises_the_summary_change(env: Env) -> None:
     """The info output, then the check output, each tell the web plugin."""
     env.fake.feed(NEW, *info_for(RAT))
     assert changes(env) == SUMMARY_CHANGE
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.fake.feed(RAT, TIME)
     assert changes(env) == SUMMARY_CHANGE
 
@@ -1366,7 +1365,7 @@ def test_taking_a_campaign_raises_the_summary_change(env: Env) -> None:
 def test_a_kill_raises_the_summary_change(env: Env) -> None:
     """A kill that removes a mob raises the summary change."""
     env.take_cp(RAT, BAT)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.fake.feed(DEAD)
     env.kill("A rat")
     assert changes(env) == SUMMARY_CHANGE
@@ -1375,7 +1374,7 @@ def test_a_kill_raises_the_summary_change(env: Env) -> None:
 def test_a_kill_without_a_dead_line_raises_nothing(env: Env) -> None:
     """A kill with no mob-dead line is not a campaign kill."""
     env.take_cp(RAT, BAT)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.kill("A rat")
     assert changes(env) == []
 
@@ -1383,14 +1382,14 @@ def test_a_kill_without_a_dead_line_raises_nothing(env: Env) -> None:
 def test_not_on_a_campaign_raises_the_summary_change(env: Env) -> None:
     """The not-on-a-campaign line of the check and of the info output raise the summary change."""
     env.take_cp(RAT)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.plugin._trigger_none()
     assert changes(env) == SUMMARY_CHANGE
-    summary = env.fake.providers["summary"][0]()
+    summary = env.plugin._api_view_get()
     assert summary["body"][0]["lines"][0]["spans"][0]["text"].endswith(
         "You may not take a campaign yet"
     )
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.plugin._trigger_info_none()
     assert changes(env) == SUMMARY_CHANGE
 
@@ -1398,28 +1397,13 @@ def test_not_on_a_campaign_raises_the_summary_change(env: Env) -> None:
 def test_completion_raises_the_summary_change(env: Env) -> None:
     """The completion line raises the summary change and the summary is off the campaign."""
     env.take_cp(RAT)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.fake.feed(COMPLETE)
     assert changes(env) == SUMMARY_CHANGE
-    summary = env.fake.providers["summary"][0]()
+    summary = env.plugin._api_view_get()
     assert summary["body"][0]["lines"][0]["spans"][0]["text"].endswith(
         "You may not take a campaign yet"
     )
-
-
-def test_a_refused_provider_raises_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """When the web plugin refuses the provider no change is raised."""
-    from aardwolf.cp.plugin import _cp
-
-    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
-    monkeypatch.setattr(_cp.CpPlugin, "_now", staticmethod(lambda: NOW))
-    fake = FakeApi()
-    fake.provider_ok = False
-    plugin = build(tmp_path, fake)
-    assert fake.providers == {}
-    fake.feed(NEW, *info_for(RAT), RAT, TIME)
-    assert plugin.cp["oncp"]
-    assert fake.provider_changes == []
 
 
 @pytest.mark.parametrize("command", ["cp c", "cp check", "camp ch", "Campaign CHECK", "  cp   c  "])
@@ -1485,25 +1469,12 @@ def test_other_commands_do_not_trigger_the_cp_watches(env: Env) -> None:
     assert not env.fake.group_on("cpinfo")
 
 
-def test_web_providers_register_with_titles(env: Env) -> None:
-    """The provider is offered with its title, so clients can label it."""
-    assert env.fake.provider_titles == {"summary": "Campaign"}
-
-
-def test_summary_registers_as_a_view_with_hints(env: Env) -> None:
-    """The summary provider is a view with the campaign hints."""
-    from aardwolf.cp.libs import SUMMARY_HINTS
-
-    assert env.fake.hints["summary"] == SUMMARY_HINTS
-    assert set(env.fake.hints) == {"summary"}
-
-
 def test_a_kill_updates_the_summary_table(env: Env) -> None:
     """Killing a target takes its row and the mobs-left count down."""
     env.take_cp(RAT, BAT)
     env.fake.feed(DEAD)
     env.kill("A rat")
-    summary = env.fake.providers["summary"][0]()
+    summary = env.plugin._api_view_get()
     assert summary["header"][0]["spans"][0]["text"].endswith("Campaign mobs left: @w1")
     assert len(summary["body"][0]["rows"]) == 1
 
@@ -1518,11 +1489,11 @@ def test_a_kill_updates_the_summary_table(env: Env) -> None:
 def test_info_limit_lines_raise_a_summary_change(env: Env, line: str, text: str) -> None:
     """Off a campaign, the info limit lines change the window line and raise a change."""
     env.plugin._trigger_none()
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.fake.type_watch("cp info")
     env.fake.feed(line)
-    assert changes(env) == [(PLUGIN_ID, "summary")]
-    summary = env.fake.providers["summary"][0]()
+    assert changes(env) == [VIEW_CHANGED]
+    summary = env.plugin._api_view_get()
     assert summary["body"][0]["lines"][0]["spans"][0]["text"].endswith(text)
 
 
@@ -1534,9 +1505,9 @@ def test_limit_triggers_raise_a_summary_change(env: Env) -> None:
         env.plugin._trigger_needtolevel,
         env.plugin._trigger_shnext,
     ):
-        env.fake.provider_changes.clear()
+        env.fake.view_changes.clear()
         callback()
-        assert changes(env) == [(PLUGIN_ID, "summary")]
+        assert changes(env) == [VIEW_CHANGED]
 
 
 def test_level_gain_raises_a_summary_change_on_a_campaign(env: Env) -> None:
@@ -1544,9 +1515,9 @@ def test_level_gain_raises_a_summary_change_on_a_campaign(env: Env) -> None:
     env.plugin._eventcb_level_gain()
     assert changes(env) == []
     env.take_cp(RAT)
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.plugin._eventcb_level_gain()
-    assert changes(env) == [(PLUGIN_ID, "summary")]
+    assert changes(env) == [VIEW_CHANGED]
 
 
 def _level_gain_to(env: Env, total_level: int | None, campaign_level: object = LEVEL) -> None:
@@ -1556,7 +1527,7 @@ def _level_gain_to(env: Env, total_level: int | None, campaign_level: object = L
         env.fake.gmcp.pop("char.status.level")
     else:
         env.fake.gmcp["char.status.level"] = total_level
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.plugin._eventcb_level_gain()
 
 
@@ -1567,8 +1538,8 @@ def test_level_gain_above_the_campaign_level_allows_another_campaign(env: Env) -
     assert not env.plugin.cp["cantake"]
     _level_gain_to(env, 51)
     assert env.plugin.cp["cantake"] is True
-    assert changes(env) == [(PLUGIN_ID, "summary")]
-    footer = env.fake.providers["summary"][0]()["footer"]
+    assert changes(env) == [VIEW_CHANGED]
+    footer = env.plugin._api_view_get()["footer"]
     assert footer[-1]["spans"][0]["text"].endswith("You may take a campaign at this level.")
 
 
@@ -1581,7 +1552,7 @@ def test_level_gain_at_or_below_the_campaign_level_keeps_cantake(
     env.plugin._trigger_info_needtolevel()
     _level_gain_to(env, total_level)
     assert env.plugin.cp["cantake"] is False
-    assert changes(env) == [(PLUGIN_ID, "summary")]
+    assert changes(env) == [VIEW_CHANGED]
 
 
 def test_level_gain_with_a_missing_level_keeps_cantake(env: Env) -> None:
@@ -1624,12 +1595,12 @@ def test_campaign_footer_follows_the_cantake_lines(env: Env) -> None:
     """On a campaign the footer gains a line when a cantake or needtolevel line arrives."""
     env.take_cp(RAT)
     assert env.plugin.cp["cantake"] is None
-    assert len(env.fake.providers["summary"][0]()["footer"]) == 1
+    assert len(env.plugin._api_view_get()["footer"]) == 1
     env.plugin._trigger_info_cantake()
-    footer = env.fake.providers["summary"][0]()["footer"]
+    footer = env.plugin._api_view_get()["footer"]
     assert footer[-1]["spans"][0]["text"].endswith("You may take a campaign at this level.")
     env.plugin._trigger_info_needtolevel()
-    footer = env.fake.providers["summary"][0]()["footer"]
+    footer = env.plugin._api_view_get()["footer"]
     expected = "You will have to level before you can go on another campaign."
     assert footer[-1]["spans"][0]["text"].endswith(expected)
 
@@ -1639,12 +1610,12 @@ NOEXP_APIS = {"plugins.aardwolf.noexp:state.get", "plugins.aardwolf.noexp:auto.g
 
 def _footer_lines(env: Env) -> list[list[dict[str, Any]]]:
     """Return the spans of each footer line of the summary."""
-    return [line["spans"] for line in env.fake.providers["summary"][0]()["footer"]]
+    return [line["spans"] for line in env.plugin._api_view_get()["footer"]]
 
 
 def _summary_view(env: Env) -> dict[str, Any]:
     """Return the summary view the provider gives."""
-    view: dict[str, Any] = env.fake.providers["summary"][0]()
+    view: dict[str, Any] = env.plugin._api_view_get()
     return view
 
 
@@ -1707,7 +1678,7 @@ def test_noexp_events_refresh_the_window(env: Env) -> None:
         "ev_plugins.aardwolf.noexp_changed",
         "ev_plugins.aardwolf.noexp_var_auto_modified",
     }
-    env.fake.provider_changes.clear()
+    env.fake.view_changes.clear()
     env.plugin._eventcb_noexp_changed()
     assert changes(env) == SUMMARY_CHANGE
 
@@ -1846,3 +1817,61 @@ def test_disconnect_with_a_tail_armed_unregisters_it(env: Env) -> None:
     env.plugin._eventcb_disconnect()
     assert env.plugin._tail_done is None
     assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+
+
+def test_view_changed_event_is_described(env: Env) -> None:
+    """The event is added with a description and no arguments."""
+    assert VIEW_CHANGED in env.fake.events_added
+    assert EVENTS[VIEW_CHANGED]["arg_descriptions"] == {}
+    assert EVENTS[VIEW_CHANGED]["description"]
+
+
+def test_view_changed_is_not_in_the_raised_events(env: Env) -> None:
+    """The fake keeps view changes apart, so the raised events carry none."""
+    env.take_cp(RAT, BAT)
+    assert env.fake.view_changes
+    assert VIEW_CHANGED not in [name for name, _ in env.fake.raised]
+
+
+def test_view_get_defaults_equal_the_old_view(env: Env) -> None:
+    """With no argument the table has no number column; the explicit defaults give the same view."""
+    env.take_cp(RAT, BAT)
+    view = env.plugin._api_view_get()
+    assert [column["id"] for column in view["body"][0]["columns"]] == ["mob", "location"]
+    assert view == env.plugin._api_view_get(
+        numbermobs=False, dead_colour="@D", notlevel_colour="@C"
+    )
+
+
+def test_view_get_numbermobs_adds_a_number_column(env: Env) -> None:
+    """With numbermobs the table has a leading # column with 1), 2), ..."""
+    from bastproxy.libs.webview import validate_view
+
+    env.take_cp(RAT, BAT)
+    view = env.plugin._api_view_get(numbermobs=True)
+    validate_view(view)
+    table = view["body"][0]
+    assert [column["id"] for column in table["columns"]] == ["number", "mob", "location"]
+    numbers = ["".join(span["text"] for span in row["cells"][0]) for row in table["rows"]]
+    assert [text.removeprefix("@w").removeprefix("@D") for text in numbers] == ["1)", "2)"]
+
+
+def test_view_get_dead_colour_is_honoured(env: Env) -> None:
+    """A dead mob row uses the dead_colour argument."""
+    env.take_cp(RAT, BAT)
+    env.fake.feed(DEAD)
+    env.plugin.cp["mobsleft"][0]["mobdead"] = True
+    default = env.plugin._api_view_get()["body"][0]["rows"][0]["cells"][0][0]["text"]
+    given = env.plugin._api_view_get(dead_colour="@R")["body"][0]["rows"][0]["cells"][0][0]["text"]
+    assert default.startswith("@D")
+    assert given.startswith("@R")
+
+
+def test_view_get_notlevel_colour_is_honoured(env: Env) -> None:
+    """A campaign level other than the current one uses the notlevel_colour argument."""
+    env.take_cp(RAT)
+    env.fake.gmcp["char.status.level"] = LEVEL + 5
+    default = env.plugin._api_view_get()["footer"][0]["spans"][-1]["text"]
+    given = env.plugin._api_view_get(notlevel_colour="@M")["footer"][0]["spans"][-1]["text"]
+    assert default.endswith(f"Level: @C{LEVEL}")
+    assert given.endswith(f"Level: @M{LEVEL}")

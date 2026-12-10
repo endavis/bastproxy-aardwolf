@@ -29,6 +29,8 @@ from ..libs import (
     CMD_REGEX,
     CMDTYPE,
     CMDTYPE_INFO,
+    DEFAULT_DEAD_COLOUR,
+    DEFAULT_NOTLEVEL_COLOUR,
     EVENT_CHAR_ACTIVE,
     EVENT_DISCONNECT,
     EVENT_LEVEL_GAIN,
@@ -46,20 +48,16 @@ from ..libs import (
     INFO_HIDE_START,
     MOBS_LEFT_COLUMNS,
     NEW_TRIGGER,
-    PROVIDER_SUMMARY,
-    PROVIDER_SUMMARY_TITLE,
     SUFFIX_COMP,
     SUFFIX_FAILED,
     SUFFIX_MOBSLEFT,
     SUFFIX_MOBSORIG,
-    SUMMARY_HINTS,
+    SUFFIX_VIEW_CHANGED,
     TRIGGERS,
     WATCH_CHECK_NAME,
     WATCH_CHECK_REGEX,
     WATCH_INFO_NAME,
     WATCH_INFO_REGEX,
-    WEB_PROVIDER_ADD,
-    WEB_PROVIDER_CHANGED,
     TriggerSpec,
     bonus_qp,
     build_summary_view,
@@ -100,8 +98,6 @@ class CpPlugin(BasePlugin):
         self._tail_done: Callable[[], None] | None = None
         self._tail_type: str | None = None
         self._tail_lead = False
-        # the web providers the web plugin accepted
-        self._web_providers: set[str] = set()
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -155,29 +151,36 @@ class CpPlugin(BasePlugin):
         if self.api("libs.api:character.is.active")():
             self._queue_info()
             self._queue_check()
-        self._add_web_providers()
 
-    def _add_web_providers(self) -> None:
-        """Offer the campaign summary as a web data provider."""
-        add = self.api(WEB_PROVIDER_ADD)
-        self._web_providers = set()
-        if add(
-            self.plugin_id,
-            PROVIDER_SUMMARY,
-            self._provider_summary,
-            kind="view",
-            title=PROVIDER_SUMMARY_TITLE,
-            hints=SUMMARY_HINTS,
-        ):
-            self._web_providers.add(PROVIDER_SUMMARY)
+    @AddAPI(
+        "view.get",
+        description="return the campaign view, or None when nothing is known about it",
+    )
+    def _api_view_get(
+        self,
+        numbermobs: bool = False,
+        dead_colour: str = DEFAULT_DEAD_COLOUR,
+        notlevel_colour: str = DEFAULT_NOTLEVEL_COLOUR,
+    ) -> dict[str, Any] | None:
+        """The campaign view, the can-take line off a campaign, else None.
 
-    def _provider_summary(self) -> dict[str, Any] | None:
-        """The campaign view, the can-take line off a campaign, else None (empty text)."""
+        ``numbermobs`` adds a leading ``#`` column to the table; ``dead_colour`` and
+        ``notlevel_colour`` are the colour codes of a dead mob and of a level that is not the
+        current one.
+        """
         builder = ViewBuilder(self.api("plugins.core.colors:colorcode.to.spans"))
         level = aardu.actual_level_from_gmcp(self._gmcp_value)
         noexp, auto_noexp = self._noexp_status()
         return build_summary_view(
-            builder, self.cp, self._now(), level, noexp=noexp, auto_noexp=auto_noexp
+            builder,
+            self.cp,
+            self._now(),
+            level,
+            noexp=noexp,
+            auto_noexp=auto_noexp,
+            numbermobs=numbermobs,
+            dead_colour=dead_colour,
+            notlevel_colour=notlevel_colour,
         )
 
     def _noexp_status(self) -> tuple[bool | None, bool | None]:
@@ -189,14 +192,13 @@ class CpPlugin(BasePlugin):
             return None, None
         return self.api(API_NOEXP_STATE)(), bool(self.api(API_NOEXP_AUTO)())
 
-    def _provider_changed(self, name: str) -> None:
-        """Tell the web plugin a provider changed, when it was accepted."""
-        if name in self._web_providers:
-            self.api(WEB_PROVIDER_CHANGED)(self.plugin_id, name)
+    def _view_changed(self) -> None:
+        """Raise the event that tells a window the campaign view changed."""
+        self._raise(SUFFIX_VIEW_CHANGED, {})
 
     def _targets_changed(self) -> None:
-        """The campaign changed: tell the web plugin the summary changed."""
-        self._provider_changed(PROVIDER_SUMMARY)
+        """The campaign changed: tell a window the view changed."""
+        self._view_changed()
 
     def _questmasters(self) -> list[str]:
         """Return the questmaster names from the config plugin."""
@@ -437,14 +439,14 @@ class CpPlugin(BasePlugin):
         """The info output says a campaign may be taken."""
         self.cp["cantake"] = True
         self.cp.sync()
-        self._provider_changed(PROVIDER_SUMMARY)
+        self._view_changed()
         self._finish_info()
 
     def _trigger_info_needtolevel(self) -> None:
         """The info output says the character has to level first."""
         self.cp["cantake"] = False
         self.cp.sync()
-        self._provider_changed(PROVIDER_SUMMARY)
+        self._view_changed()
         self._finish_info()
 
     def _set_off_campaign(self) -> None:
@@ -498,19 +500,19 @@ class CpPlugin(BasePlugin):
         """The character has to level before the next campaign."""
         self.cp["cantake"] = False
         self.cp.sync()
-        self._provider_changed(PROVIDER_SUMMARY)
+        self._view_changed()
 
     def _trigger_cantake(self) -> None:
         """The character may take a campaign."""
         self.cp["cantake"] = True
         self.cp.sync()
-        self._provider_changed(PROVIDER_SUMMARY)
+        self._view_changed()
 
     def _trigger_shnext(self) -> None:
         """The time until the next campaign can be taken."""
         self.cp["shtime"] = self._matches().get("time")
         self.cp.sync()
-        self._provider_changed(PROVIDER_SUMMARY)
+        self._view_changed()
 
     def _trigger_mobdead(self) -> None:
         """A campaign mob died: the next kill is its kill, or ask for the campaign."""
@@ -624,13 +626,13 @@ class CpPlugin(BasePlugin):
             if level_allows_campaign(self.cp.get("level"), level):
                 self.cp["cantake"] = True
                 self.cp.sync()
-            self._provider_changed(PROVIDER_SUMMARY)
+            self._view_changed()
 
     @RegisterToEvent(event_name=EVENT_NOEXP_CHANGED)
     @RegisterToEvent(event_name=EVENT_NOEXP_AUTO_MODIFIED)
     def _eventcb_noexp_changed(self) -> None:
         """The noexp state or the auto setting changed: refresh the window."""
-        self._provider_changed(PROVIDER_SUMMARY)
+        self._view_changed()
 
     @RegisterToEvent(event_name=EVENT_DISCONNECT)
     def _eventcb_disconnect(self) -> None:

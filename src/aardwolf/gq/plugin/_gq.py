@@ -20,6 +20,7 @@ from ..libs import (
     CMD,
     CMD_REGEX,
     CMDTYPE,
+    DEFAULT_AVAILABLE_COLOUR,
     EVENT_CHAR_ACTIVE,
     EVENT_DISCONNECT,
     EVENT_MOBK_KILL,
@@ -27,8 +28,6 @@ from ..libs import (
     GROUP_CHECK,
     GROUP_IN,
     GROUP_REW,
-    PROVIDER_SUMMARY,
-    PROVIDER_SUMMARY_TITLE,
     SUFFIX_AVAILABLE,
     SUFFIX_CANCELLED,
     SUFFIX_COMPLETED,
@@ -38,13 +37,11 @@ from ..libs import (
     SUFFIX_MOBSLEFT,
     SUFFIX_NOTAVAILABLE,
     SUFFIX_STARTED,
+    SUFFIX_VIEW_CHANGED,
     SUFFIX_WON,
-    SUMMARY_HINTS,
     TRIGGERS,
     WATCH_NAME,
     WATCH_REGEX,
-    WEB_PROVIDER_ADD,
-    WEB_PROVIDER_CHANGED,
     TriggerSpec,
     build_gq_view,
     count_down,
@@ -75,8 +72,6 @@ class GqPlugin(BasePlugin):
         self._groups_ready: set[str] = set()
         # True after a gquest mob died, until the mobk kill event for it arrives
         self._await_kill = False
-        # the web providers the web plugin accepted
-        self._web_providers: set[str] = set()
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -101,24 +96,21 @@ class GqPlugin(BasePlugin):
         for spec in TRIGGERS:
             self._add_trigger(spec, callbacks.get(spec.name))
         self._check_if_joined()
-        self._add_web_providers()
 
-    def _add_web_providers(self) -> None:
-        """Offer the gquest summary as a web data provider."""
-        add = self.api(WEB_PROVIDER_ADD)
-        self._web_providers = set()
-        if add(
-            self.plugin_id,
-            PROVIDER_SUMMARY,
-            self._provider_summary,
-            kind="view",
-            title=PROVIDER_SUMMARY_TITLE,
-            hints=SUMMARY_HINTS,
-        ):
-            self._web_providers.add(PROVIDER_SUMMARY)
+    @AddAPI(
+        "view.get",
+        description="return the global quest view, or None when nothing is declared or joined",
+    )
+    def _api_view_get(
+        self,
+        numbermobs: bool = False,
+        available_colour: str = DEFAULT_AVAILABLE_COLOUR,
+    ) -> dict[str, Any] | None:
+        """The global quest window as a view, or None when nothing is on.
 
-    def _provider_summary(self) -> dict[str, Any] | None:
-        """The global quest window as a view, or None (empty text) when nothing is on."""
+        ``numbermobs`` adds a leading ``#`` column to the table; ``available_colour`` is the
+        colour code of the ``GQuest Available`` line.
+        """
         joined = self._joined()
         started = joined != _NOT_JOINED and (
             joined in self._started or bool(self.gqinfo.get("starttime"))
@@ -130,16 +122,17 @@ class GqPlugin(BasePlugin):
             started=started,
             extended=bool(self.gqinfo.get("extended")),
             mobsleft=self._mobsleft(),
+            numbermobs=numbermobs,
+            available_colour=available_colour,
         )
 
-    def _provider_changed(self, name: str) -> None:
-        """Tell the web plugin a provider changed, when it was accepted."""
-        if name in self._web_providers:
-            self.api(WEB_PROVIDER_CHANGED)(self.plugin_id, name)
+    def _view_changed(self) -> None:
+        """Raise the event that tells a window the global quest view changed."""
+        self._raise(SUFFIX_VIEW_CHANGED)
 
     def _targets_changed(self) -> None:
-        """The gquest changed: tell the web plugin the summary changed."""
-        self._provider_changed(PROVIDER_SUMMARY)
+        """The gquest changed: tell a window the view changed."""
+        self._view_changed()
 
     def _trigger_callbacks(self) -> dict[str, Callable[[], None]]:
         """Return the callback of each trigger, by trigger name."""
@@ -299,7 +292,7 @@ class GqPlugin(BasePlugin):
         self._declared.discard(gqnum)
         self._levels.pop(gqnum, None)
         self._started.discard(gqnum)
-        self._provider_changed(PROVIDER_SUMMARY)
+        self._view_changed()
 
     def _reset_quietly(self) -> None:
         """Leave the gquest: new state, nothing joined, every group off, no events."""
@@ -345,7 +338,7 @@ class GqPlugin(BasePlugin):
         gqnum = int(matches["gqnum"])
         self._declared.add(gqnum)
         self._levels[gqnum] = (matches.get("lowlev"), matches.get("highlev"))
-        self._provider_changed(PROVIDER_SUMMARY)
+        self._view_changed()
         self._raise(
             SUFFIX_DECLARED,
             {
@@ -456,7 +449,7 @@ class GqPlugin(BasePlugin):
         if int(self._matches()["gqnum"]) == self._joined():
             self.gqinfo["extended"] = 1
             self.gqinfo.sync()
-            self._provider_changed(PROVIDER_SUMMARY)
+            self._view_changed()
 
     def _trigger_won(self) -> None:
         """The character was the first to complete the gquest: read the rewards."""
