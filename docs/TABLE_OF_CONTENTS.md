@@ -57,6 +57,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The skills Plugin](plugins/skills.md) - Keep the skills, spells and recoveries of an Aardwolf character up to date from slist and raise their changes as events
 - [The statdb Plugin](plugins/statdb.md) - Record Aardwolf character stats, quests, campaigns, global quests, levels and mob kills in a database, and report on them
 - [The statmn Plugin](plugins/statmn.md) - Show a report of recent Aardwolf stats and a message when a quest, campaign, global quest or level ends
+- [The statwin Plugin](plugins/statwin.md) - Show the Aardwolf character's stats and its recent levels, quests, campaigns, global quests and kills in a Stats web client window
 - [The su Plugin](plugins/su.md) - Cast the spellups of an Aardwolf character on itself again when they wear off
 - [The whois Plugin](plugins/whois.md) - Parse the output of the Aardwolf whois command into a saved state and raise it as an event
 - [Usage Guide](usage/basics.md) - Run bastproxy with the Aardwolf plugins and load them from a client
@@ -163,6 +164,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The skills Plugin](plugins/skills.md) - Keep the skills, spells and recoveries of an Aardwolf character up to date from slist and raise their changes as events
 - [The statdb Plugin](plugins/statdb.md) - Record Aardwolf character stats, quests, campaigns, global quests, levels and mob kills in a database, and report on them
 - [The statmn Plugin](plugins/statmn.md) - Show a report of recent Aardwolf stats and a message when a quest, campaign, global quest or level ends
+- [The statwin Plugin](plugins/statwin.md) - Show the Aardwolf character's stats and its recent levels, quests, campaigns, global quests and kills in a Stats web client window
 - [The su Plugin](plugins/su.md) - Cast the spellups of an Aardwolf character on itself again when they wear off
 - [The whois Plugin](plugins/whois.md) - Parse the output of the Aardwolf whois command into a saved state and raise it as an event
 - [Tooling Roles and Architectural Boundaries](development/tooling-roles.md) - What each tool is for, who uses it, and where runtime code ends and dev tooling begins
@@ -295,6 +297,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The skills Plugin](plugins/skills.md) - Keep the skills, spells and recoveries of an Aardwolf character up to date from slist and raise their changes as events
 - [The statdb Plugin](plugins/statdb.md) - Record Aardwolf character stats, quests, campaigns, global quests, levels and mob kills in a database, and report on them
 - [The statmn Plugin](plugins/statmn.md) - Show a report of recent Aardwolf stats and a message when a quest, campaign, global quest or level ends
+- [The statwin Plugin](plugins/statwin.md) - Show the Aardwolf character's stats and its recent levels, quests, campaigns, global quests and kills in a Stats web client window
 - [The su Plugin](plugins/su.md) - Cast the spellups of an Aardwolf character on itself again when they wear off
 - [The whois Plugin](plugins/whois.md) - Parse the output of the Aardwolf whois command into a saved state and raise it as an event
 - [Tooling Roles and Architectural Boundaries](development/tooling-roles.md) - What each tool is for, who uses it, and where runtime code ends and dev tooling begins

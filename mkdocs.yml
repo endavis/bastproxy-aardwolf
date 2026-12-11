@@ -136,6 +136,7 @@ nav:
       - move: plugins/move.md
       - mapper: plugins/mapper.md
       - minimap: plugins/minimap.md
+      - statwin: plugins/statwin.md
       - skills: plugins/skills.md
       - su: plugins/su.md
       - repop: plugins/repop.md
