@@ -166,7 +166,7 @@ def badge_text(
 
     The text is the quest status; while a global quest is on it is highlighted, black on
     ``background`` (the quest-available background colour), and with no quest text the highlight
-    says ``Events``. ``available_colour`` is the foreground and background of the available text.
+    says ``GQ``. ``available_colour`` is the foreground and background of the available text.
     """
     colour = f"{HIGHLIGHT_TEXT_COLOUR}{background}" if gq_present else PLAIN_COLOUR
     if status == STATUS_AVAILABLE:
@@ -174,10 +174,10 @@ def badge_text(
     if status == STATUS_ACTIVE:
         return f"{colour}Quest: On"
     if status == STATUS_KILLED:
-        return f"{colour}Event Q:C"
+        return f"{colour}Q: C"
     if status == STATUS_WAITING:
-        return f"{colour}Events Q:{_remaining(nextquest, now) or '-'}"
-    return f"{colour}Events" if gq_present else None
+        return f"{colour}Q: {_remaining(nextquest, now) or '-'}"
+    return f"{colour}GQ" if gq_present else None
 
 
 def tab_body(view: Mapping[str, Any]) -> list[dict[str, Any]]:

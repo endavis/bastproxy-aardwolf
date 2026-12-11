@@ -495,7 +495,7 @@ def test_timer_pushes_only_when_the_view_changed(env: Env) -> None:
     env.plugin._timer_refresh()
     assert len(env.fake.changes) == 2
     assert env.fake.changes[-1] == (PLUGIN_ID, "events")
-    assert env.badge() == "Events Q:4 m"
+    assert env.badge() == "Q: 4 m"
 
 
 def test_the_provider_is_not_told_when_it_was_refused(env: Env) -> None:

@@ -201,36 +201,36 @@ def test_badge_quest_on_during_a_gq() -> None:
 
 
 def test_badge_quest_killed() -> None:
-    """A killed target says ``Event Q:C``."""
+    """A killed target says ``Q: C``."""
     spans = badge_spans(badge_text("killed", None, NOW, False, AVAIL, BG))
-    assert visible(spans) == "Event Q:C"
+    assert visible(spans) == "Q: C"
     assert spans[0]["bg"] is None
 
 
 def test_badge_quest_killed_during_a_gq() -> None:
-    """With a global quest ``Event Q:C`` is highlighted."""
+    """With a global quest ``Q: C`` is highlighted."""
     spans = badge_spans(badge_text("killed", None, NOW, True, AVAIL, BG))
-    assert visible(spans) == "Event Q:C"
+    assert visible(spans) == "Q: C"
     assert spans[0]["bg"] == 1
 
 
 def test_badge_waiting() -> None:
-    """Waiting says ``Events Q:`` and the time to the next quest."""
+    """Waiting says ``Q: `` and the time to the next quest."""
     spans = badge_spans(badge_text("waiting", NOW + 1500, NOW, False, AVAIL, BG))
-    assert visible(spans) == "Events Q:25 m"
+    assert visible(spans) == "Q: 25 m"
     assert spans[0]["bg"] is None
 
 
 def test_badge_waiting_during_a_gq() -> None:
     """With a global quest the waiting badge is highlighted."""
     spans = badge_spans(badge_text("waiting", NOW + 1500, NOW, True, AVAIL, BG))
-    assert visible(spans) == "Events Q:25 m"
+    assert visible(spans) == "Q: 25 m"
     assert spans[0]["bg"] == 1
 
 
 def test_badge_waiting_without_a_time_shows_a_dash() -> None:
     """An unknown next quest time is a dash."""
-    assert badge_text("waiting", None, NOW, False, AVAIL, BG) == "@wEvents Q:-"
+    assert badge_text("waiting", None, NOW, False, AVAIL, BG) == "@wQ: -"
 
 
 def test_badge_highlight_while_gq_present_keeps_the_quest_text() -> None:
@@ -240,10 +240,10 @@ def test_badge_highlight_while_gq_present_keeps_the_quest_text() -> None:
     assert plain == lit == "Quest: On"
 
 
-def test_badge_highlight_without_quest_text_says_events() -> None:
-    """With no quest text a global quest still highlights, and the badge says ``Events``."""
+def test_badge_highlight_without_quest_text_says_gq() -> None:
+    """With no quest text a global quest still highlights, and the badge says ``GQ``."""
     spans = badge_spans(badge_text("none", None, NOW, True, AVAIL, BG))
-    assert visible(spans) == "Events"
+    assert visible(spans) == "GQ"
     assert spans[0]["bg"] == 1
 
 
@@ -492,3 +492,13 @@ def test_badge_highlight_follows_the_background_given() -> None:
     assert badge_text("active", None, NOW, True, AVAIL, "@z004") == "@x000@z004Quest: On"
     spans = badge_spans(badge_text("none", None, NOW, True, AVAIL, "@z004"))
     assert (spans[0]["fg"], spans[0]["bg"]) == (0, 4)
+
+
+@pytest.mark.parametrize("gq_present", [False, True])
+@pytest.mark.parametrize("status", ["available", "active", "killed", "waiting", "none"])
+def test_badge_never_says_event(status: str, gq_present: bool) -> None:
+    """No badge state contains ``Event`` or ``Events``."""
+    text = badge_text(status, NOW + 1500, NOW, gq_present, AVAIL, BG)
+    if text is not None:
+        assert "Event" not in visible(badge_spans(text))
+    assert "Event" not in (badge_text(status, None, NOW, gq_present, AVAIL, BG) or "")

@@ -52,9 +52,9 @@ and global quest state through `plugins.aardwolf.cp:status.get` and `plugins.aar
   from 6.5 days, days from 23.5 hours, hours from 59.5 minutes, minutes from 59.5 seconds, rounded half
   away from zero, with a `-` for a negative time.
 - **Title badge.** The status text the old plugin put in the tab bar is the badge of the window title:
-  `Quest: Now`, `Quest: On`, `Event Q:C` (the target is killed) and `Events Q:<time>` while waiting for
-  the next quest (`Events Q:-` when the time is not known). While a global quest is declared or joined
-  the badge is highlighted, black on the `quest_avail_bg_colour` background, and says `Events` when there is no quest text. When the
+  `Quest: Now`, `Quest: On`, `Q: C` (the target is killed) and `Q: <time>` while waiting for
+  the next quest (`Q: -` when the time is not known). While a global quest is declared or joined
+  the badge is highlighted, black on the `quest_avail_bg_colour` background, and says `GQ` when there is no quest text. When the
   [noexp](noexp.md) plugin is loaded the badge of the campaign view, `NOEXP`, follows it, and the
   campaign view's noexp menu (`Auto noexp` and the noexp state) is the window menu.
 - **Selection.** The plugin sends the tab a client should show, and a client applies it only when it
@@ -125,7 +125,7 @@ the global quest. These differences were approved on [#353](https://github.com/e
   that is declared but not joined, which has no GQ tab. The GQ tab goes as soon as the global
   quest is reset, and a campaign seen in `campaign info` that the plugin was not tracking also
   gets the CP tab, selected. A level gain on a campaign refreshes the CP tab. An unknown time to the next quest shows
-  the label `Quest` and the badge `Events Q:-`. The dead mob colour default is `@R`, as in the old
+  the label `Quest` and the badge `Q: -`. The dead mob colour default is `@R`, as in the old
   plugin, where the campaign view used a dim `@D`.
 - **A8 to A10, internal.** quest, cp and gq no longer register web providers; they raise
   `quest_view_changed`, `cp_view_changed` and `gq_view_changed` and offer `view.get`. They keep
