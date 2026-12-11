@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796991000048,
+  "lastUpdate": 1796996613564,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6535,6 +6535,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.726432251508316e-7",
             "extra": "mean: 6.133845509948924 usec\nrounds: 172147"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f7a559804d36bdb07d8d0a7fb6a9127c3341183f",
+          "message": "feat: drop the repeated Events word from the Events window badge (merges PR #360, addresses #359)\n\nThe badge repeated the window title. It now reads `Q: <time>` while\nwaiting, `Q: -` when the time is not known, `Q: C` when the target is\nkilled, and `GQ` (highlighted) when a global quest is on and there is no\nquest text. `Quest: Now` and `Quest: On` are unchanged. The docs and the\nbadge tests follow.\n\nAddresses #359\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-11T13:42:59Z",
+          "tree_id": "9a1231e86cde153754ee418d5e5f9738bac264b4",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/f7a559804d36bdb07d8d0a7fb6a9127c3341183f"
+        },
+        "date": 1796996612472,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4038449.944376432,
+            "unit": "iter/sec",
+            "range": "stddev: 7.742107092123795e-8",
+            "extra": "mean: 247.61975851465158 nsec\nrounds: 199681"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 212118.21925331108,
+            "unit": "iter/sec",
+            "range": "stddev: 7.7141067072031e-7",
+            "extra": "mean: 4.71435223018633 usec\nrounds: 110327"
           }
         ]
       }
