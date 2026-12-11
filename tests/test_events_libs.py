@@ -468,13 +468,15 @@ def test_gq_status_line(status: dict[str, Any] | None, text: str) -> None:
     assert gq_status_line(status) == text
 
 
-def test_status_view_has_the_three_lines() -> None:
-    """The Status tab view is one text node of three lines, and it validates."""
+def test_status_view_separates_the_three_lines() -> None:
+    """The Status tab is one text node: quest, cp, gq with one blank line between; it validates."""
     builder = make_builder()
     view = status_view(builder, "Quest: a", "Campaign: b", "GQ: c")
     assert [visible(line["spans"]) for line in view["body"][0]["lines"]] == [
         "Quest: a",
+        "",
         "Campaign: b",
+        "",
         "GQ: c",
     ]
     tabs = [{"id": TAB_STATUS, "label": "Status", "view": view}]
