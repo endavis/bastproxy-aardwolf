@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797014691296,
+  "lastUpdate": 1797026794297,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6649,6 +6649,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 3.968205058664326e-7",
             "extra": "mean: 3.853164978374041 usec\nrounds: 136036"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a788e36f459e3762af47afb6182c5589f6a24cf5",
+          "message": "feat: add a character Stats window (merges PR #391, addresses #376)\n\n* feat: add a character Stats window\n\nPort bastmush miniwin_stats as the statwin plugin: one web window with\nStats, Levels, Quests, CPs, GQs and Kills tabs. The Stats tab reads GMCP\nchar data and the other tabs read the stats database through statdb's\nstats.select API.\n\nDifferences from the original (hover hints and popups become expandable\nrows, a column key, colour codes, no window chrome or miniwin commands,\nand fixes for the Moves/Saves widths, Kills header alignment and BT hint\nspacing) are listed in docs/plugins/statwin.md.\n\nAddresses #376\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: show the Stats window hints as hover tooltips\n\nPut each column-header and row-cell hint of the Stats window on its\nspan as a tooltip, as the original showed them on mouseover, and drop\nthe Column key. Only the campaign and global quest rows with mobs stay\nclick-to-expand. Bump the core lock to 60024b2e, which validates the\ntooltip field.\n\nAddresses #376\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: build the Stats window tabs when it loads after the GMCP data\n\nLoading statwin mid-session, with the char GMCP already cached and no\nlater char event, showed only the Stats tab, because the database tabs\nwere built only on a char event. Build the tabs that are not built yet\nwhen the plugin loads, when the view is asked for, and when statdb\nloads after statwin.\n\nAddresses #376\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-11T22:05:52Z",
+          "tree_id": "f0815f3b8846253f48a7c4261b0becb738bfedbf",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/a788e36f459e3762af47afb6182c5589f6a24cf5"
+        },
+        "date": 1797026793635,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3014813.918938189,
+            "unit": "iter/sec",
+            "range": "stddev: 5.6896295912354004e-8",
+            "extra": "mean: 331.69543026131373 nsec\nrounds: 192790"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 163177.47177468214,
+            "unit": "iter/sec",
+            "range": "stddev: 9.318259118632163e-7",
+            "extra": "mean: 6.128296934155315 usec\nrounds: 172742"
           }
         ]
       }
