@@ -98,6 +98,9 @@ class FakeApi:
         self.batch_refused = False
         self.state: dict[str, Any] = {}
         self.state_refused: set[str] = set()
+        self.cleared: list[str] = []
+        self.ran: list[tuple[str, str, str]] = []
+        self.run_result: tuple[bool | None, list[str]] = (True, ["finding a path"])
 
     def _state_set(self, name: str, value: object) -> bool:
         if name in self.state_refused:
@@ -130,6 +133,17 @@ class FakeApi:
     def _walk_start(self, target: str, portals: bool = True, recalls: bool = True) -> bool:
         self.walk_starts.append((target, portals, recalls))
         return True
+
+    def _walk_clear(self, reason: str = "stopped") -> bool:
+        self.cleared.append(reason)
+        self.walk_state = {**self.walk_state, "state": "stopped"}
+        return True
+
+    def _command_run(
+        self, plugin_id: str, name: str, args: str = ""
+    ) -> tuple[bool | None, list[str]]:
+        self.ran.append((plugin_id, name, args))
+        return self.run_result
 
     def _refusal(self, kind: str, command: str = "") -> bool:
         self.refusals.append((kind, command))
@@ -198,6 +212,8 @@ class FakeApi:
             f"{MAPPER}:walk.step.unregister": lambda owner: self.callbacks.pop("step", None),
             f"{MAPPER}:walk.get": lambda: self.walk_state,
             f"{MAPPER}:walk.refusal.set": self._refusal,
+            f"{MAPPER}:walk.clear": self._walk_clear,
+            "plugins.core.commands:command.run": self._command_run,
             f"{MAPPER}:room.list": self._room_list,
             f"{MAPPER}:exit.list": lambda uid: self.exits.get(uid, []),
             f"{MAPPER}:exit.extra.register": self._register_extra_exit,

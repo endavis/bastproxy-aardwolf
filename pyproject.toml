@@ -354,6 +354,7 @@ pytest_add_cli_args_test_selection = [
     "tests/test_mapper_libs.py",
     "tests/test_mapper_mush.py",
     "tests/test_mapper_paths.py",
+    "tests/test_mapper_notready.py",
     "tests/test_mapper_plugin.py",
     "tests/test_mapper_cexitlearn.py",
     "tests/test_mapper_speedwalks.py",

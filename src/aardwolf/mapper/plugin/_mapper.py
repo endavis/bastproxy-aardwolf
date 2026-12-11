@@ -71,6 +71,7 @@ from ..libs import (
     EVENT_EQ_PORTALS_CARRIED_CHANGED,
     EVENT_GMCP_AREA,
     EVENT_GMCP_ROOM,
+    EVENT_GMCP_WRONGDIR,
     EVENT_MAP_CHANGED,
     EVENT_MOVE_ROOM,
     EVENT_ROOM_CHANGED,
@@ -96,12 +97,15 @@ from ..libs import (
     GRID_WATCHED_COMMANDS,
     GROUP_DOORS,
     GROUP_GRID,
+    GROUP_STOP,
     IMPORT_BATCH,
     IMPORT_SLICE,
     LEARN_KEEP,
     MAPPER,
     NOPORTAL_REGEX,
     NORECALL_REGEX,
+    NOT_READY_BY_NAME,
+    NOT_READY_LINES,
     PLACE_COLUMNS,
     PLACE_KINDS,
     PLACE_TEXT_COLUMNS,
@@ -112,6 +116,7 @@ from ..libs import (
     PORTAL_TEXT_COLUMNS,
     REFUSAL_BLOCKED,
     REFUSAL_CLOSED,
+    RESUME_CLAIM_TIMEOUT,
     SEARCHES,
     SETTING_AUTO_AREAS,
     SETTING_CEXIT_LEARN,
@@ -141,15 +146,20 @@ from ..libs import (
     STEP_DOOR,
     STEP_MOVE,
     STEP_OTHER,
+    STOP_REPLY_REGEX,
+    STOP_REPLY_TIMEOUT,
+    STOP_REPLY_TRIGGER,
     TERRAIN_COLORS,
     WEB_ROUTE_ADD,
     WEB_ROUTE_REMOVE,
+    WRONGDIR_LINE,
     AreasReader,
     Cell,
     CexitLearner,
     ContinentIndex,
     MushDbError,
     MushMap,
+    NotReadyLine,
     PortalStep,
     Sighting,
     Speedwalk,
@@ -189,6 +199,7 @@ from ..libs import (
     next_grid_move,
     noportals_arg,
     normalize_command,
+    not_ready_message,
     open_command,
     opposite_cell,
     parse_command,
@@ -285,6 +296,18 @@ class _SpeedwalkRun:
     retried: bool = False
 
 
+@dataclass
+class _StopFlight:
+    """A ``stop`` sent to the MUD and not yet answered.
+
+    ``resume`` is True when the reply should send ``action`` and run the core ``resume``.
+    """
+
+    token: int
+    action: str | None
+    resume: bool
+
+
 class MapperPlugin(BasePlugin):
     """Give the core mapper the rooms, areas and walking rules of Aardwolf."""
 
@@ -318,6 +341,16 @@ class MapperPlugin(BasePlugin):
         self._exits_seen = False
         # the steps a goto speedwalk asked about, to learn a door the run stopped at
         self._route: list[dict[str, Any]] = []
+        # the not-ready stop in flight, the once-per-run resume claim (see _resume_spent)
+        self._stop_flight: _StopFlight | None = None
+        self._stop_token = 0
+        self._stop_trigger = False
+        self._notready_triggers = False
+        self._walk_seen: int | None = None
+        self._resumed_id: int | None = None
+        self._resume_claim = False
+        self._resume_running = False
+        self._claim_token = 0
         self._grid: _GridWalk | None = None
         self._grid_token = 0
         self._grid_trigger = False
@@ -868,6 +901,7 @@ class MapperPlugin(BasePlugin):
         self._send_token += 1
         self._held_walk = None
         self._clear_walk_ids()
+        self._resume_claim = False
         self._assumed_token += 1
         self._restore_portal()
         self._doors(False)
@@ -969,9 +1003,119 @@ class MapperPlugin(BasePlugin):
                 "walk_refused", GRID_REFUSAL_REGEX, self._trigger_walk_refused, GROUP_DOORS
             )
             self._refusal_trigger = True
+        if flag and not self._notready_triggers:
+            for line in NOT_READY_LINES:
+                self._add_trigger(line.name, line.regex, self._trigger_not_ready, GROUP_DOORS)
+            self._notready_triggers = True
         self.api("plugins.core.triggers:group.toggle.enable")(
             f"{self.plugin_id}.{GROUP_DOORS}", flag
         )
+
+    def _resume_spent(self) -> bool:
+        """Return True when this run already auto-resumed once (or is about to)."""
+        if self._resume_claim:
+            return True
+        return self._walk_seen is not None and self._walk_seen == self._resumed_id
+
+    def _trigger_not_ready(self) -> None:
+        """The MUD says the character cannot move: stop the run, report, maybe wake or stand."""
+        entry: NotReadyLine | None = NOT_READY_BY_NAME.get(str(self._record().get("trigger_name")))
+        walking = self._walking()
+        if entry is None or not (walking or self._route) or self._stop_flight is not None:
+            return
+        if entry.no_exit and walking:
+            step = self._current_step()
+            if step is not None and step.get("assumed"):
+                return
+        spent = self._resume_spent()
+        self._halt_run(f"not ready: {entry.reason}")
+        self._stop_begin(entry.action, resume=entry.action is not None and not spent)
+        self._client([not_ready_message(entry.reason, entry.action, spent)])
+
+    def _halt_run(self, reason: str, *, clear_walk: bool = True) -> None:
+        """Stop our side of the run: clear the core walk, or drop the goto's queued commands.
+
+        ``clear_walk`` is False when the core's own stop command is about to clear the walk.
+        """
+        if self._walking():
+            if clear_walk:
+                self._mapper_api("walk.clear")(reason)
+            return
+        self._send_token += 1
+        self._held_walk = None
+        self._clear_walk_ids()
+        self._route = []
+        self._doors(self._walking())
+
+    @RegisterToEvent(event_name=EVENT_GMCP_WRONGDIR)
+    def _eventcb_wrongdir(self) -> None:
+        """The MUD says the last move went the wrong way: stop the run as the original does."""
+        if self._stop_flight is not None or not (self._walking() or self._route):
+            return
+        self._halt_run(f"not ready: {WRONGDIR_LINE.reason}")
+        self._stop_begin(None, resume=False)
+        self._client([not_ready_message(WRONGDIR_LINE.reason, None, False)])
+
+    def _stop_begin(self, action: str | None, *, resume: bool) -> None:
+        """Send one ``stop`` and wait for the MUD's answer before anything else is sent."""
+        self._stop_token += 1
+        self._stop_flight = _StopFlight(self._stop_token, action, resume)
+        if not self._stop_trigger:
+            self._add_trigger(
+                STOP_REPLY_TRIGGER, STOP_REPLY_REGEX, self._trigger_stop_reply, GROUP_STOP
+            )
+            self._stop_trigger = True
+        self.api("plugins.core.triggers:group.toggle.enable")(
+            f"{self.plugin_id}.{GROUP_STOP}", True
+        )
+        self._mud(["stop"])
+        self.api("libs.asynch:task.add")(
+            self._stop_timeout(self._stop_token), f"{self.plugin_id}:stop"
+        )
+
+    def _stop_end(self) -> _StopFlight | None:
+        """End the stop in flight and return it."""
+        flight, self._stop_flight = self._stop_flight, None
+        self._stop_token += 1
+        if flight is not None:
+            self.api("plugins.core.triggers:group.toggle.enable")(
+                f"{self.plugin_id}.{GROUP_STOP}", False
+            )
+        return flight
+
+    def _trigger_stop_reply(self) -> None:
+        """The MUD answered the stop: wake or stand, then resume, when the stop asked for it."""
+        flight = self._stop_end()
+        if flight is None or not flight.resume or flight.action is None:
+            return
+        self._mud([flight.action])
+        self._resume_claim = True
+        self._resume_running = True
+        try:
+            success, lines = self.api("plugins.core.commands:command.run")(MAPPER, "resume")
+        finally:
+            self._resume_running = False
+        if success is not True:
+            self._resume_claim = False
+        elif self._resume_claim:
+            self._claim_token += 1
+            self.api("libs.asynch:task.add")(
+                self._claim_timeout(self._claim_token), f"{self.plugin_id}:claim"
+            )
+        if lines:
+            self._client(list(lines))
+
+    async def _claim_timeout(self, token: int) -> None:
+        """End an auto-resume claim whose resume started no walk (already there, or no path)."""
+        await asyncio.sleep(RESUME_CLAIM_TIMEOUT)
+        if token == self._claim_token:
+            self._resume_claim = False
+
+    async def _stop_timeout(self, token: int) -> None:
+        """End a stop the MUD never answered, without resuming."""
+        await asyncio.sleep(STOP_REPLY_TIMEOUT)
+        if self._stop_flight is not None and self._stop_flight.token == token:
+            self._stop_end()
 
     def _walk_state(self) -> dict[str, Any]:
         """Return the state of the core walk."""
@@ -1110,10 +1254,16 @@ class MapperPlugin(BasePlugin):
         A door seen closed on a fresh exits line is remembered. Under pass door only a warded
         door is opened.
         """
+        walk_id = self._walk_of(step)
+        if walk_id is not None and walk_id != self._walk_seen:
+            self._walk_seen = walk_id
+            if self._resume_claim:
+                self._resumed_id = walk_id
+                self._resume_claim = False
+                self._claim_token += 1
         if not self._walking():
             self._record_route(step)
         commands = self._door_commands(step)
-        walk_id = self._walk_of(step)
         if self._walking() or walk_id is None:
             return commands
         if self._after_portal is not None and self._after_portal[0] != walk_id:
@@ -1249,6 +1399,9 @@ class MapperPlugin(BasePlugin):
         self._cexit_token += 1
         self._pending_cexit = None
         self._taken = None
+        self._resume_claim = False
+        self._resumed_id = None
+        self._stop_end()
         self._pending_walk = None
         self._assumed_token += 1
         self._grid_cancel()
@@ -1306,7 +1459,19 @@ class MapperPlugin(BasePlugin):
             return
         args = str(record.get("args") or "")
         self._pending_walk = None
+        # the core stop command takes no argument: with one (``-h``, a typo) it sends nothing
+        stop_typed = command == "stop" and not args.strip()
+        if stop_typed and self._stop_flight is None and (self._walking() or self._route):
+            # the original's `mapper stop` sends stop to clear the MUD's queue (L383-388, L2451)
+            self._halt_run("stopped", clear_walk=False)
+            self._stop_begin(None, resume=False)
         if command in GRID_CANCEL_COMMANDS:
+            if not self._resume_running:
+                self._resume_claim = False
+                self._resumed_id = None
+                if self._stop_flight is not None:
+                    # a typed command is the user's decision: no stand or resume behind it
+                    self._stop_flight.resume = False
             self._grid_cancel()
             self._speedwalk_cancel()
         if command in GRID_WATCHED_COMMANDS:

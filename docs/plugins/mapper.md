@@ -226,6 +226,29 @@ the assumed exits exist only inside the search, and the steps they give carry `a
   the map again. Removing a room or an area, and adding or removing an exit, raise no event, so
   the index can be stale until a reload; the core still reads the live map for stored rooms.
 
+### A walk that cannot move
+
+While a walk walks, or a goto route is read, nine MUD lines say the character cannot move: `The
+door is locked.`, regaining balance, `You fumble about drunkenly.`, `You must be standing first.`,
+the boat, fly or swim line, `You can't ... while sitting.`, `You dream about ...`, `There is no
+exit in that direction.` and `Alas, you cannot go that way.` The walk stops (the core keeps its
+target), one `stop` is sent to the MUD, and the client is told why. The group of these triggers is
+on only during a walk, and the triggers are added on the first step.
+
+- **Wake, stand, resume.** For the sleeping, standing and sitting lines, the proxy waits for the
+  MUD's `-- Input Cancelled --` or `There are no commands in your queue to cancel.` reply, sends
+  `wake` or `stand`, and runs `#bp.client.mapper.resume`. This happens once per run: a second stop
+  in the run only reports, and `#bp.client.mapper.resume` continues it. A typed `walkto`, `next`,
+  `goto`, `resume` or `stop` starts a new run. A resume that starts no walk (already there, or no
+  path) ends its claim after 60 seconds, so the next walk is not counted as the resumed one. Without a reply within 5 seconds the wait ends and
+  nothing resumes. The other lines stop only.
+- **Typed stop and `room.wrongdir`.** Like the original's `mapper stop` and its GMCP `room.wrongdir`
+  handler, `#bp.client.mapper.stop` sends `stop` to the MUD to clear its queue while a walk or goto
+  runs (only when typed with no argument, as the core command takes none), and a `room.wrongdir` message stops the run, sends `stop` and reports. Neither resumes.
+  Ctrl-click on the map has no equivalent here.
+- **Assumed continent steps.** `There is no exit in that direction.` and `Alas, you cannot go that
+  way.` on an assumed step are left to the refusal handling above, which reroutes.
+
 ### Walking across unvisited continent cells
 
 The assumed exits above let the core search find most of these routes. The grid fallback stays
@@ -402,6 +425,9 @@ with `noprompt` on or off.
 
 ### Limitations
 
+- The nine not-ready lines are taken from the original plugin, and their wording on the live MUD is
+  not verified. Only the bare `The door is locked.` line is matched by them; the door lines that say
+  `is locked and you do not have a key.` or `is locked from the other side.` keep their door handling.
 - Custom exit learning uses a timer only. The core flags a MUD line as a prompt (`is_prompt`)
   when an IAC GA or IAC EOR follows it, but with `noprompt` on Aardwolf's replies reach plugins
   with no line flagged (measured in #328), so there is no end-of-output marker to use. Any send in the window
@@ -652,6 +678,9 @@ For example, to quest when you reach the questor:
 
 ## Changes from the old plugin
 
+- **Not-ready lines.** The original stops the run on these lines silently and never resumes. This
+  plugin also tells the client the reason, and for the sleeping, standing and sitting lines it
+  wakes or stands up and resumes once per run (owner-approved difference, #361).
 - **Area list.** The old plugin used the MUSHclient `areaDB` plugin's `areas keywords` read with
   omit-from-output triggers. This one queues the command through `mudcmds` and reads the reply with
   a reader that stops at the end line, at a prompt or after 600 lines; it keeps stored names and
