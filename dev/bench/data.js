@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796996613564,
+  "lastUpdate": 1797007539196,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6573,6 +6573,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 7.7141067072031e-7",
             "extra": "mean: 4.71435223018633 usec\nrounds: 110327"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "2e1b6afb077a19967eadf800278c5c4528b1934b",
+          "message": "feat: stop a walk when the character cannot move, and wake or stand to continue (merges PR #362, addresses #361)\n\n* feat: stop a walk when the character cannot move, and wake or stand to continue\n\nWhile a goto or walk runs, nine MUD lines that say the character cannot\nmove (locked door, balance, drunk, must stand, water, sitting, asleep,\nno exit, Alas) stop it: one stop goes to the MUD, the core walk or goto\nroute is stopped and the client is told why. A typed mapper stop and the\nGMCP room.wrongdir message also send stop, as in the original plugin.\n\nFor the asleep, standing and sitting lines the proxy waits for the MUD's\nanswer to the stop, sends wake or stand, and resumes once per walk. A\nrepeat only reports. The other lines never resume.\n\nAddresses #361\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: end an unused auto-resume claim and send stop only for an accepted typed stop\n\nA core resume that starts no walk (already there, or no path) raises no\nevent, so the auto-resume claim now ends after 60 seconds and the next\nwalk is not counted as the resumed one. A typed mapper stop sends stop to\nthe MUD only when typed with no argument, as the core command takes\nnone, so help or a typo sends nothing.\n\nAddresses #361\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-11T16:45:07Z",
+          "tree_id": "fac4ed32a703896383ac09e5639e295a69f62d82",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/2e1b6afb077a19967eadf800278c5c4528b1934b"
+        },
+        "date": 1797007538515,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3910175.8062968226,
+            "unit": "iter/sec",
+            "range": "stddev: 3.2374345898849754e-8",
+            "extra": "mean: 255.7429766686275 nsec\nrounds: 190913"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 213479.02637294616,
+            "unit": "iter/sec",
+            "range": "stddev: 4.4469666981395445e-7",
+            "extra": "mean: 4.68430092168871 usec\nrounds: 110449"
           }
         ]
       }
