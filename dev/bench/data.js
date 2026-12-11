@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797026794297,
+  "lastUpdate": 1797028038302,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6687,6 +6687,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.318259118632163e-7",
             "extra": "mean: 6.128296934155315 usec\nrounds: 172742"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "656339ced4a004d76b448e02a71d1b57ba5b6294",
+          "message": "fix: register hunt's trigger callbacks as named functions (merges PR #394, addresses #392)\n\nfix: register hunt trigger callbacks as named functions\n\nThe done and door trigger callbacks were functools.partial objects. Core's\nEvent.register reads func.__name__, which a partial lacks, so initialize\nraised AttributeError and hunt did not load. Each callback is now a plain\nfunction named per trigger. A regression test registers every hunt callback\nthrough core's real Event.register.\n\nAddresses #392\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-11T22:26:44Z",
+          "tree_id": "e3ea8d3a7ebb8d175ce5943fc3c6f65b7b43f752",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/656339ced4a004d76b448e02a71d1b57ba5b6294"
+        },
+        "date": 1797028037394,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3688606.511296183,
+            "unit": "iter/sec",
+            "range": "stddev: 3.81072537490221e-8",
+            "extra": "mean: 271.1050899404822 nsec\nrounds: 194629"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 200762.88080901315,
+            "unit": "iter/sec",
+            "range": "stddev: 8.195848193215871e-7",
+            "extra": "mean: 4.981000451728453 usec\nrounds: 107366"
           }
         ]
       }
