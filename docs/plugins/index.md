@@ -49,6 +49,7 @@ lists every discovered plugin, loaded or not.
 | [idle](idle.md) | `plugins.aardwolf.idle` | Sends a command (default `look`) when Aardwolf warns that the character is idle, so it is not disconnected. |
 | [noexp](noexp.md) | `plugins.aardwolf.noexp` | Tracks whether noexp is on, and with the `auto` setting turns it on after a level and back off when a campaign is taken. |
 | [hunger](hunger.md) | `plugins.aardwolf.hunger` | Drinks from a chosen container when the character is hungry or thirsty, and fills it at a stored liquid source. |
+| [hunt](hunt.md) | `plugins.aardwolf.hunt` | Hunts a mob from room to room with `auto`, or finds the room it is in with the hunt trick, and stops itself on a fight, a typed command, a walk or a cap on commands. |
 | [daily](daily.md) | `plugins.aardwolf.daily` | Raises an event when the daily blessing can be received and when one is received (with its rows and rewards), shows when the next one is with `next` and what is active with `blessings`. |
 | [afk](afk.md) | `plugins.aardwolf.afk` | Sets an AFK title and keeps the tells while no client that can play is connected. |
 | [aflags](aflags.md) | `plugins.aardwolf.aflags` | Keeps the character's affect flags from the `aflags` command and raises the flags added and removed. |

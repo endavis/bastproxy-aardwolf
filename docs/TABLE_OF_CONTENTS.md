@@ -38,6 +38,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The events Plugin](plugins/events.md) - Show the Aardwolf quest, campaign and global quest as the tabs of one web client window
 - [The gq Plugin](plugins/gq.md) - Follow the global quests of an Aardwolf character and raise their declaration, mobs left and end as events
 - [The hunger Plugin](plugins/hunger.md) - Drink from a container when the Aardwolf character is hungry or thirsty
+- [The hunt Plugin](plugins/hunt.md) - Hunt a mob room by room, or find the room it is in with the hunt trick
 - [The iceage Plugin](plugins/iceage.md) - Raise events when an Aardwolf Ice Age approaches or the MUD is about to reboot
 - [The idle Plugin](plugins/idle.md) - Keep an idle Aardwolf character from being disconnected
 - [The itemid Plugin](plugins/itemid.md) - Identify an Aardwolf item with invdetails and identify, hand the result to eq and eqdb, and show it as an item box
@@ -143,6 +144,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The events Plugin](plugins/events.md) - Show the Aardwolf quest, campaign and global quest as the tabs of one web client window
 - [The gq Plugin](plugins/gq.md) - Follow the global quests of an Aardwolf character and raise their declaration, mobs left and end as events
 - [The hunger Plugin](plugins/hunger.md) - Drink from a container when the Aardwolf character is hungry or thirsty
+- [The hunt Plugin](plugins/hunt.md) - Hunt a mob room by room, or find the room it is in with the hunt trick
 - [The iceage Plugin](plugins/iceage.md) - Raise events when an Aardwolf Ice Age approaches or the MUD is about to reboot
 - [The idle Plugin](plugins/idle.md) - Keep an idle Aardwolf character from being disconnected
 - [The itemid Plugin](plugins/itemid.md) - Identify an Aardwolf item with invdetails and identify, hand the result to eq and eqdb, and show it as an item box
@@ -274,6 +276,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The events Plugin](plugins/events.md) - Show the Aardwolf quest, campaign and global quest as the tabs of one web client window
 - [The gq Plugin](plugins/gq.md) - Follow the global quests of an Aardwolf character and raise their declaration, mobs left and end as events
 - [The hunger Plugin](plugins/hunger.md) - Drink from a container when the Aardwolf character is hungry or thirsty
+- [The hunt Plugin](plugins/hunt.md) - Hunt a mob room by room, or find the room it is in with the hunt trick
 - [The iceage Plugin](plugins/iceage.md) - Raise events when an Aardwolf Ice Age approaches or the MUD is about to reboot
 - [The idle Plugin](plugins/idle.md) - Keep an idle Aardwolf character from being disconnected
 - [The itemid Plugin](plugins/itemid.md) - Identify an Aardwolf item with invdetails and identify, hand the result to eq and eqdb, and show it as an item box

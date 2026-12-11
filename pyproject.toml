@@ -337,6 +337,8 @@ pytest_add_cli_args_test_selection = [
     "tests/test_iceage_plugin.py",
     "tests/test_hunger_libs.py",
     "tests/test_hunger_plugin.py",
+    "tests/test_hunt_libs.py",
+    "tests/test_hunt_plugin.py",
     "tests/test_idle_libs.py",
     "tests/test_idle_plugin.py",
     "tests/test_itemid_libs.py",
