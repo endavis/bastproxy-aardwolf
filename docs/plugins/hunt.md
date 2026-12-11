@@ -174,6 +174,18 @@ them decided with the owner:
   count reset. `ha` alone restarts on the current mob. The original changed the mob silently and the
   running hunt then chased the new mob by accident. `trick` while a hunt runs keeps the original
   behaviour (below).
+- **`auto` during a hunt trick.** A bare `auto` during a hunt trick changes nothing: the trick keeps
+  running with its mob, and it is never turned into an auto hunt. `auto <mob>` during a hunt trick
+  keeps the original behaviour: the mob changes, the hunt stays a trick, and nothing is sent. The
+  original's bare `auto` there cleared the mob, which broke the trick; that is not kept.
+- **Only known values are sent.** The direction a hunt line names must be an exit name (`north`,
+  `south`, `east`, `west`, `up`, `down` or `n`, `s`, `e`, `w`, `u`, `d`, any case); otherwise
+  nothing is sent, the last direction stays and the plugin says
+  `Autohunt: ignored an unknown direction`. Every command the hunt sends is also checked: one that
+  holds the command separator, a control character or a line break, or starts with the command
+  prefix, is logged and not sent, and does not count against `maxsends`. A mob name like that is
+  not hunted. The room name of a `where` line goes to the mapper find as one quoted word after `--`.
+  The original sent whatever the line said.
 - **A room with no number.** A `room.info` with no usable room number is treated as the original's
   nil: it differs from the last room, so an auto hunt that saw a hunt line hunts again. A
   `char.status` with no state writes an error to the log.
@@ -222,7 +234,7 @@ Made-up lines of the kind the plugin reads:
 You are confident that a goblin scout passed through here, heading north.
 The trail of a goblin scout is confusing, but you're reasonably sure it headed east.
 You are certain that a goblin scout is up from here.
-You have no idea what you're doing, but maybe a goblin scout left northeast?
+You have no idea what you're doing, but maybe a goblin scout left west?
 a goblin scout is here!
 You couldn't find a path to goblin from here.
 No one in this area by the name 'goblin'.

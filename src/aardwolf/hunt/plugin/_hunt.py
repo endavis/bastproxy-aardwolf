@@ -58,6 +58,7 @@ from ..libs import (
     TriggerSpec,
     find_arguments,
     our_alias,
+    unsafe_send,
 )
 
 GROUP = "Hunt"
@@ -114,6 +115,11 @@ class HuntPlugin(BasePlugin):
         """Return the prefix of a command, such as ``#bp``."""
         return str(self.api("plugins.core.commands:command.prefix.get")())
 
+    def _separator(self) -> str:
+        """Return the command separator of the proxy, or an empty string when it has none."""
+        separator = getattr(self.api, "command_separator", "")
+        return separator if isinstance(separator, str) else ""
+
     def _add_trigger(self, spec: TriggerSpec, func: Callable[[], None]) -> None:
         """Add a trigger in its group and register its callback."""
         result = self.api("plugins.core.triggers:trigger.add")(
@@ -158,7 +164,14 @@ class HuntPlugin(BasePlugin):
         what it sent, so its own handler does not take a send for a typed line.
         """
         run = self.api(API_LINE_RUN)
+        prefix, separator = self._prefix(), self._separator()
         for command in commands:
+            # the final guard: nothing that holds a command character reaches the input path
+            if unsafe_send(command, prefix, separator):
+                get_logger(self.plugin_id).warning(
+                    "refused to send a command that holds a command character"
+                )
+                continue
             self._own_sends.append(command)
             run(command)
 
@@ -184,6 +197,8 @@ class HuntPlugin(BasePlugin):
         state.maxsends = (
             raw if isinstance(raw, int) and not isinstance(raw, bool) else MAXSENDS_DEFAULT
         )
+        state.prefix = self._prefix()
+        state.separator = self._separator()
         state.mapper_installed = bool(self.api(API_EXISTS)(API_ROOM_LIST))
         return state
 
@@ -212,6 +227,8 @@ class HuntPlugin(BasePlugin):
             self._listen(fx.where)
         for error in fx.errors:
             get_logger(self.plugin_id).error(error)
+        for warning in fx.warnings:
+            get_logger(self.plugin_id).warning(warning)
         if fx.notes:
             self._client(fx.notes)
         if fx.sends:

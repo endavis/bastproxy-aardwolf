@@ -41,7 +41,7 @@ CONFUSING_IS = "The trail of a goblin scout is confusing, but you're reasonably 
 ALMOST = "You are almost certain that a goblin scout is west from here."
 CERTAIN = "You are certain that a goblin scout is up from here."
 MAYBE_IS = "You have no idea what you're doing, but maybe a goblin scout is down?"
-MAYBE_LEFT = "You have no idea what you're doing, but maybe a goblin scout left northeast?"
+MAYBE_LEFT = "You have no idea what you're doing, but maybe a goblin scout left west?"
 TRACES = "Cold air. There are traces of a goblin scout having been here. Perhaps they lead north?"
 WHERE_LINE = "a goblin scout".ljust(29) + " The Quiet Glade"
 
@@ -63,6 +63,8 @@ class FakeApi:
         self.run_result: tuple[bool | None, list[str]] = (True, ["Rooms found"])
         # called with each line the plugin runs as typed input
         self.on_line: Callable[[str], None] | None = None
+        # the command prefix, as the core commands plugin reports it
+        self.prefix = "#bp"
 
     def _setting_add(
         self, pid: str, name: str, default: object, *rest: object, **kwargs: object
@@ -120,7 +122,7 @@ class FakeApi:
             "plugins.core.triggers:group.toggle.enable": self._group_toggle,
             "plugins.core.events:event.current.record.get": lambda: self.record,
             "plugins.core.commands:command.current.args.get": lambda: self.args,
-            "plugins.core.commands:command.prefix.get": lambda: "#bp",
+            "plugins.core.commands:command.prefix.get": lambda: self.prefix,
             "plugins.core.commands:command.run": self._command_run,
             "plugins.core.commands:command.line.run": self._line_run,
             "libs.net.protocols:gmcp.value.get": lambda path: self.gmcp.get(path),
@@ -195,6 +197,8 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Env:
     plugin.plugin_id = PLUGIN_ID
     plugin.is_reloading_f = False
     plugin.api = MagicMock(side_effect=fake)
+    # the command separator of the proxy is an attribute of the api object
+    plugin.api.command_separator = "^"
     built = Env(plugin, fake)
 
     def line_run(text: str) -> None:
@@ -310,7 +314,7 @@ def test_triggers_added_in_groups_and_all_off(env: Env) -> None:
         (4, ALMOST, "west"),
         (5, CERTAIN, "up"),
         (6, MAYBE_IS, "down"),
-        (7, MAYBE_LEFT, "northeast"),
+        (7, MAYBE_LEFT, "west"),
         (8, TRACES, "north"),
     ],
 )
@@ -1136,3 +1140,183 @@ def test_unload_resets(env: Env) -> None:
     assert env.plugin._state.htype == ""
     assert not env.fake.callbacks[ALL_LINES_ID]
     assert not env.mud
+
+
+# values the MUD or a command could carry that must never be sent
+
+
+def assert_untouched(env: Env) -> None:
+    """The refused value sent nothing and changed no part of the hunt."""
+    state = env.plugin._state
+    assert env.mud == []
+    assert state.lastdir == ""
+    assert state.sends == 1
+    assert state.seenhunt is False
+    assert state.htype == "auto"
+
+
+BAD_DIRECTIONS = [
+    "#bp.core.plugins.load x",
+    "north;quit",
+    "north^quit",
+    "sideways",
+    "north\x07",
+    "north\r\nquit",
+    "northeast",
+]
+# a line break can not be in a line the MUD sent, only in lastdir
+LINE_DIRECTIONS = [d for d in BAD_DIRECTIONS if "\n" not in d]
+
+
+def bad_lines(direction: str) -> list[str]:
+    """The same bad direction in a prefixed (chat) hunt_next8 line and in a hunt_next1 line."""
+    return [
+        "[Chat] Bob: There are traces of a goblin scout having been here. "
+        f"Perhaps they lead {direction}?",
+        f"You are confident that a goblin scout passed through here, heading {direction}.",
+    ]
+
+
+@pytest.mark.parametrize("direction", LINE_DIRECTIONS)
+def test_huntnext_refuses_a_direction_that_is_not_an_exit(env: Env, direction: str) -> None:
+    """A direction that is not an exit name sends nothing and changes nothing."""
+    for line in bad_lines(direction):
+        env.auto("goblin")
+        env.plugin._state.sends = 1
+        env.feed(line)
+        assert_untouched(env)
+        assert env.notices == ["Autohunt: ignored an unknown direction"]
+        env.clear()
+
+
+def test_huntnext8_prefixed_line_still_matches_and_is_checked(env: Env) -> None:
+    """The unanchored trace line matches after a chat prefix; the exit check is the guard."""
+    env.auto("goblin")
+    env.feed(bad_lines("sideways")[0])
+    assert env.enabled("hunt_next8")
+    assert env.mud == []
+    env.clear()
+    env.feed("[Chat] Bob: " + TRACES)
+    assert env.mud == ["north"]
+
+
+@pytest.mark.parametrize(
+    ("said", "sent"),
+    [("north", "north"), ("N", "N"), ("Up", "Up"), ("d", "d"), (" west ", "west"), ("e", "e")],
+)
+def test_huntnext_valid_directions_and_abbreviations_still_send(
+    env: Env, said: str, sent: str
+) -> None:
+    """Exit names and their abbreviations, in any case, are sent (surrounding space dropped)."""
+    env.auto("goblin")
+    env.feed(f"You are confident that a goblin scout passed through here, heading {said}.")
+    assert env.mud == [sent]
+    assert env.plugin._state.lastdir == sent
+
+
+@pytest.mark.parametrize("direction", BAD_DIRECTIONS)
+def test_opendoor_refuses_a_lastdir_that_is_not_an_exit(env: Env, direction: str) -> None:
+    """A last direction that is not an exit name is never put in an open or a move."""
+    env.auto("goblin")
+    env.plugin._state.lastdir = direction
+    for door in ("Magical wards around the gate bounce you back.", "You open the oak door."):
+        env.feed(door)
+    assert env.mud == []
+    assert env.plugin._state.sends == 1
+    assert env.plugin._state.opening is False
+
+
+def test_opendoor_valid_abbreviation_still_sends(env: Env) -> None:
+    """A valid last direction opens the door and goes through it."""
+    env.auto("goblin")
+    env.feed("You are confident that a goblin scout passed through here, heading u.")
+    env.clear()
+    env.feed("The oak door is closed.")
+    env.feed("You open the oak door.")
+    assert env.mud == ["open u", "u"]
+
+
+def test_mud_guard_refuses_the_separator_from_the_api(env: Env) -> None:
+    """The send function refuses a command that holds the separator the API reports."""
+    env.plugin.api.command_separator = "%%"
+    env.plugin._mud(["hunt a%%quit", "hunt b"])
+    assert env.mud == ["hunt b"]
+
+
+def test_mud_guard_refuses_the_prefix_from_the_api(env: Env) -> None:
+    """The send function refuses a command that starts with the prefix the API reports."""
+    env.fake.prefix = "!!"
+    env.plugin._mud(["!!anything", "  !!anything", "#bp is not the prefix now"])
+    assert env.mud == ["#bp is not the prefix now"]
+
+
+@pytest.mark.parametrize("command", ["hunt a\nquit", "hunt a\rquit", "hunt a\x1bquit", "hunt \x00"])
+def test_mud_guard_refuses_control_characters(env: Env, command: str) -> None:
+    """A newline, carriage return or control character is never sent."""
+    env.plugin._mud([command])
+    assert env.mud == []
+
+
+def test_auto_refuses_a_mob_with_the_separator_and_starts_nothing(env: Env) -> None:
+    """A mob name with the separator is not hunted: no state change, nothing sent."""
+    env.command(env.plugin._command_auto, mob="gob^quit", rest=[])
+    assert env.mud == []
+    assert env.plugin._state.htype == ""
+    assert env.notices == ["Autohunt: that mob name can't be hunted"]
+    assert not env.enabled("hunt_next1")
+
+
+def test_trick_refuses_a_mob_with_a_control_character(env: Env) -> None:
+    """A trick mob with a control character is not hunted."""
+    env.command(env.plugin._command_trick, mob="gob\nquit", rest=[])
+    assert env.mud == []
+    assert env.plugin._state.htype == ""
+
+
+def test_a_refused_send_does_not_count_against_maxsends(env: Env) -> None:
+    """The state counts a send only when it was allowed."""
+    env.auto("goblin")
+    before = env.plugin._state.sends
+    env.plugin._state.mob = "gob^quit"
+    env.plugin._state.seenhunt = False
+    env.event(env.plugin._eventcb_room_info)
+    assert env.plugin._state.sends == before
+
+
+def test_where_room_with_a_control_character_is_not_passed_to_find(env: Env) -> None:
+    """A where line whose room name has a control character does not reach the mapper."""
+    trick_found_with_where(env)
+    env.fake.ran.clear()
+    env.feed("a goblin scout".ljust(29) + " The Quiet\x07Glade")
+    assert env.fake.ran == []
+
+
+def test_ishere_stays_on_during_a_trick_hunt(env: Env) -> None:
+    """The ishere trigger is on during a trick hunt, which uses it to go on to the next mob (A)."""
+    env.trick("goblin")
+    assert env.enabled("hunt_ishere")
+    env.feed("a goblin scout is here!")
+    assert env.mud == ["hunt 2.goblin"]
+
+
+def test_bare_auto_during_a_trick_keeps_it_a_trick(env: Env) -> None:
+    """A bare auto during a hunt trick changes nothing and says nothing (B)."""
+    env.trick("goblin")
+    env.plugin._state.mobinterrupted = "orc"
+    env.command(env.plugin._command_auto, mob=None, rest=[])
+    state = env.plugin._state
+    assert (state.htype, state.mob, state.mobinterrupted) == ("trick", "goblin", "orc")
+    assert env.mud == []
+    assert env.notices == []
+    assert not env.enabled("hunt_nopass")
+
+
+def test_auto_with_a_mob_during_a_trick_keeps_the_original_clobber(env: Env) -> None:
+    """auto <mob> during a trick changes the mob only; it stays a trick, nothing is sent (B)."""
+    env.trick("goblin")
+    env.command(env.plugin._command_auto, mob="orc", rest=[])
+    state = env.plugin._state
+    assert (state.htype, state.mob) == ("trick", "orc")
+    assert env.mud == []
+    assert env.notices == []
+    assert not env.enabled("hunt_nopass")

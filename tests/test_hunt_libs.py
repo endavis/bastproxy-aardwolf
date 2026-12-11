@@ -4,15 +4,19 @@ import pytest
 
 from aardwolf.hunt.libs import (
     ALIAS_GROUP,
+    EXIT_NAMES,
     GROUP_DOOR,
     GROUP_HUNT,
     MAXSENDS_DEFAULT,
+    Effects,
     HuntState,
+    clean_direction,
     find_arguments,
     name_matches,
     our_alias,
     strip_mobnum,
     to_num,
+    unsafe_send,
     where_room,
 )
 
@@ -782,3 +786,165 @@ def test_maxsends_resets_with_huntreset() -> None:
     assert state.sends == 1
     state.stop()
     assert state.sends == 0
+
+
+# values the MUD or a command could carry that must never be sent
+
+
+def guarded_state(mob: str = "goblin") -> HuntState:
+    """An auto hunt of a mob, with the prefix and separator the plugin would give."""
+    state = HuntState()
+    state.prefix = "~~"
+    state.separator = "^"
+    state.auto(mob)
+    return state
+
+
+@pytest.mark.parametrize("name", sorted(EXIT_NAMES))
+def test_clean_direction_accepts_exit_names(name: str) -> None:
+    """Every exit name and abbreviation is a direction, in any case, trimmed."""
+    assert clean_direction(f" {name.upper()}\t") == name.upper()
+    assert clean_direction(name) == name
+
+
+@pytest.mark.parametrize(
+    "text", ["", "ne", "northeast", "sideways", "north;quit", "#bp.x", "n\no", "n o", None, 3]
+)
+def test_clean_direction_rejects_everything_else(text: object) -> None:
+    """Anything that is not an exit name is not a direction."""
+    assert clean_direction(text) is None
+
+
+def test_exit_names_are_the_six_exits_and_their_letters() -> None:
+    """The set is the mapper's six exit names and their first letters, nothing more."""
+    assert {"north", "south", "east", "west", "up", "down"} <= EXIT_NAMES
+    assert len(EXIT_NAMES) == 12
+
+
+@pytest.mark.parametrize(
+    ("command", "unsafe"),
+    [
+        ("hunt goblin", False),
+        ("open north", False),
+        ("hunt a^b", True),
+        ("~~x", True),
+        ("  ~~x", True),
+        ("hunt a\nb", True),
+        ("hunt a\rb", True),
+        ("hunt a\x00b", True),
+    ],
+)
+def test_unsafe_send_reads_the_given_prefix_and_separator(command: str, unsafe: bool) -> None:
+    """The check uses the prefix and separator it is given, not fixed ones."""
+    assert unsafe_send(command, "~~", "^") is unsafe
+
+
+def test_unsafe_send_with_no_prefix_or_separator() -> None:
+    """An empty prefix or separator refuses nothing by itself."""
+    assert not unsafe_send("hunt a^b", "", "")
+
+
+@pytest.mark.parametrize("direction", ["north;quit", "#bp.x.y", "sideways", "north\x07", "ne"])
+def test_huntnext_refuses_a_bad_direction_and_changes_nothing(direction: str) -> None:
+    """A bad direction: nothing sent, lastdir, seenhunt and the count stay, one short note."""
+    state = guarded_state()
+    state.lastdir = "south"
+    state.seenhunt = False
+    fx = state.huntnext("a goblin scout", direction)
+    assert not fx.sends
+    assert fx.notes == ["Autohunt: ignored an unknown direction"]
+    assert len(fx.warnings) == 1
+    assert fx.warnings == ["huntnext: ignored a direction that is not an exit name"]
+    assert (state.lastdir, state.seenhunt, state.sends) == ("south", False, 1)
+
+
+def test_huntnext_bad_direction_of_another_mob_is_not_looked_at() -> None:
+    """A line about another mob is not for this hunt, so it is neither sent nor noted."""
+    state = guarded_state()
+    fx = state.huntnext("a rat", "sideways")
+    assert not fx.sends
+    assert not fx.notes
+    assert state.seenhunt is True
+
+
+def test_huntnext_trick_does_not_use_the_direction() -> None:
+    """The trick asks for the next mob and never sends the direction."""
+    state = HuntState()
+    state.trick("goblin")
+    fx = state.huntnext("a goblin scout", "sideways")
+    assert fx.sends == ["hunt 2.goblin"]
+
+
+def test_refused_send_does_not_count_and_sends_nothing() -> None:
+    """A command with the separator is refused before the cap counts it."""
+    state = guarded_state()
+    state.sends = 4
+    fx = Effects()
+    state._send(fx, "hunt a^b")
+    state._send(fx, "~~hunt")
+    assert not fx.sends
+    assert state.sends == 4
+    assert len(fx.warnings) == 2
+
+
+def test_auto_refuses_a_mob_with_the_separator() -> None:
+    """A mob name that would split into two commands starts no hunt."""
+    state = HuntState()
+    state.separator = "^"
+    fx = state.auto("gob^quit")
+    assert not fx.sends
+    assert not fx.groups
+    assert state.htype == ""
+    assert state.mob == ""
+
+
+def test_trick_refuses_a_mob_with_a_control_character() -> None:
+    """A trick mob with a control character starts no hunt."""
+    state = HuntState()
+    fx = state.trick("gob\x07")
+    assert not fx.sends
+    assert state.htype == ""
+
+
+def test_opendoor_lastdir_not_an_exit_is_not_sent() -> None:
+    """A last direction that is not an exit name sends neither open nor a move."""
+    state = guarded_state()
+    state.lastdir = "north;quit"
+    for name in ("nopass", "doorclose", "dooropen"):
+        fx = state.opendoor(name)
+        assert not fx.sends
+        assert fx.warnings
+    assert state.opening is False
+    assert state.sends == 1
+
+
+def test_bare_auto_during_a_trick_changes_nothing() -> None:
+    """A bare auto during a hunt trick is not a restart as an auto hunt (B)."""
+    state = trick_state("goblin")
+    state.mobinterrupted = "orc"
+    before = state.sends
+    fx = state.auto(None)
+    assert fx == Effects()
+    assert (state.htype, state.mob, state.mobinterrupted, state.sends) == (
+        "trick",
+        "goblin",
+        "orc",
+        before,
+    )
+
+
+def test_auto_mob_during_a_trick_changes_only_the_mob() -> None:
+    """auto <mob> during a hunt trick keeps the original's mob change: still a trick (B)."""
+    state = trick_state("goblin")
+    fx = state.auto("orc")
+    assert fx == Effects()
+    assert (state.htype, state.mob) == ("trick", "orc")
+
+
+def test_where_room_with_a_control_character_is_not_found() -> None:
+    """A where line with a control character in the room name asks for no mapper find."""
+    state = trick_state("goblin")
+    state.hmob = "goblin"
+    fx = state.where("a goblin scout".ljust(29) + " The Quiet\x07Glade")
+    assert fx.find_room is None
+    assert fx.warnings

@@ -62,6 +62,12 @@ ALIAS_TAILS: Mapping[str, str] = {
 # the Aardwolf character state while fighting
 STATE_FIGHTING = 8
 
+# The exits of Aardwolf: the six names the mapper plugin uses, and their one-letter abbreviations.
+# Only these are sent to the MUD as a direction.
+EXIT_NAMES: frozenset[str] = frozenset(
+    {"north", "south", "east", "west", "up", "down", "n", "s", "e", "w", "u", "d"}
+)
+
 # the column the room name starts in on a line of the where command
 WHERE_ROOM_COLUMN = 29
 
@@ -182,6 +188,31 @@ def find_arguments(room: str) -> str:
     return f"--area= -- {shlex.quote(room)}"
 
 
+def clean_direction(text: object) -> str | None:
+    """Return a direction the MUD named when it is a known exit name, else None.
+
+    Only surrounding whitespace is removed; the exit name is compared without regard to case.
+    """
+    if not isinstance(text, str):
+        return None
+    direction = text.strip()
+    return direction if direction.lower() in EXIT_NAMES else None
+
+
+def unsafe_send(command: str, prefix: str, separator: str) -> bool:
+    """Return True when a command must not be sent to the MUD by the hunt.
+
+    A command is refused when it holds a control character or a line break, holds the command
+    separator, or starts with the command prefix: such a line would be read by the proxy as
+    more than the one MUD command the hunt means to send.
+    """
+    if not command.isprintable():
+        return True
+    if separator and separator in command:
+        return True
+    return bool(prefix) and command.lstrip().startswith(prefix)
+
+
 def to_num(value: object) -> float | None:
     """Return a value as a number, or None when it is not one (Lua ``tonumber``)."""
     if isinstance(value, bool):
@@ -219,6 +250,8 @@ class Effects:
     find_room: str | None = None
     # errors to log: a mirror of a run time error of the original
     errors: list[str] = field(default_factory=list)
+    # refusals to log as warnings: text from the MUD or a command that was not used
+    warnings: list[str] = field(default_factory=list)
 
 
 class _CapReachedError(Exception):
@@ -234,6 +267,9 @@ class HuntState:
         self.automapper = False
         self.mapper_installed = False
         self.maxsends = MAXSENDS_DEFAULT
+        # the command prefix and separator of the proxy, set by the plugin before each call
+        self.prefix = ""
+        self.separator = ""
         # the state of the original
         self.htype = ""
         self.mob: Mob = ""
@@ -263,11 +299,26 @@ class HuntState:
         return fx
 
     def _send(self, fx: Effects, command: str) -> None:
-        """Send a command to the MUD, counted against the cap."""
+        """Send a command to the MUD, counted against the cap.
+
+        A command that holds the separator or a control character, or starts with the command
+        prefix, is logged and not sent, and does not count against the cap.
+        """
+        if unsafe_send(command, self.prefix, self.separator):
+            fx.warnings.append("refused to send a command that holds a command character")
+            return
         if self.sends >= self.maxsends:
             raise _CapReachedError
         self.sends += 1
         fx.sends.append(command)
+
+    def _refuses_mob(self, fx: Effects, mob: str) -> bool:
+        """Return True, with a note, when the hunt of this mob could not be sent as one command."""
+        if not unsafe_send(f"hunt {mob}", self.prefix, self.separator):
+            return False
+        fx.warnings.append("refused a mob name that holds a command character")
+        fx.notes.append("Autohunt: that mob name can't be hunted")
+        return True
 
     def _where(self, fx: Effects, flag: bool) -> None:
         """Turn the where catch-all on or off."""
@@ -336,9 +387,16 @@ class HuntState:
                 fx.errors.append("huntnext: there is no mob to hunt")
                 return
             wanted = strip_mobnum(str(self.mob))
+            auto_match = name_matches(mobname, wanted) and self.htype == "auto"
+            clean = clean_direction(direction) if auto_match else None
+            if auto_match and clean is None:
+                # not a known exit name: nothing is sent and nothing changes
+                fx.warnings.append("huntnext: ignored a direction that is not an exit name")
+                fx.notes.append("Autohunt: ignored an unknown direction")
+                return
             self.seenhunt = True
-            if name_matches(mobname, wanted) and self.htype == "auto":
-                self.lastdir = direction
+            if auto_match and clean is not None:
+                self.lastdir = clean
                 self._send(fx, self.lastdir)
             elif self.htype == "trick":
                 self.mobnum += 1
@@ -354,11 +412,16 @@ class HuntState:
                 self.opening = False
                 fx.notes.append("Could not open door")
                 self._huntdone(fx, None)
-            elif name in ("nopass", "doorclose"):
-                self.opening = True
-                self._send(fx, f"open {self.lastdir}")
-            elif name == "dooropen":
-                self._send(fx, self.lastdir)
+            elif name in ("nopass", "doorclose", "dooropen"):
+                # lastdir is empty before a first step, or an exit name; anything else is refused
+                if self.lastdir != "" and clean_direction(self.lastdir) is None:
+                    fx.warnings.append("opendoor: the last direction is not an exit name")
+                    return
+                if name == "dooropen":
+                    self._send(fx, self.lastdir)
+                else:
+                    self.opening = True
+                    self._send(fx, f"open {self.lastdir}")
 
         return self._run(action)
 
@@ -367,7 +430,11 @@ class HuntState:
         fx = Effects()
         if line != "" and self.hmob.lower() in line.lower():
             self._where(fx, False)
-            fx.find_room = where_room(line)
+            room = where_room(line)
+            if room.isprintable():
+                fx.find_room = room
+            else:
+                fx.warnings.append("where: the room name holds a control character")
         return fx
 
     # the commands
@@ -384,6 +451,14 @@ class HuntState:
                     "(optional) argument 1 is the mob to hunt",
                     "  if no mob is specified, the plugin will hunt the last mob that was tried",
                 )
+                return
+            if arg is not None and self._refuses_mob(fx, arg):
+                return
+            if self.htype == "trick":
+                # a hunt trick keeps running as a trick: a mob is remembered as the original did
+                # (the mob changes, nothing is sent), a bare auto changes nothing
+                if arg is not None:
+                    self.mob = arg
                 return
             running = self.htype != ""
             current = self.mob
@@ -421,6 +496,8 @@ class HuntState:
                     "(optional) argument 1 is the mob to find",
                     "  if no mob is specified, the plugin will find the last mob that was tried",
                 )
+                return
+            if self._refuses_mob(fx, arg):
                 return
             self.mob = arg
             if self.htype != "":
