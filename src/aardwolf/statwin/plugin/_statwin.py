@@ -135,6 +135,11 @@ class StatwinPlugin(BasePlugin):
         for tab_id, events in TAB_EVENTS.items():
             for event in events:
                 register(event, callbacks[tab_id], prio=CALLBACK_PRIORITY)
+        # statdb may load after this plugin; its tabs can be built then
+        register(f"ev_{SELECT_API.split(':')[0]}_loaded", self._eventcb_statdb_loaded)
+        # character data cached before this plugin loaded: build the tabs now
+        if have_all(self._char()):
+            self._refresh()
 
     # helpers
 
@@ -222,8 +227,21 @@ class StatwinPlugin(BasePlugin):
         self._stats_tab = build_stats_tab(builder, lines)
         return self._stats_tab
 
+    def _build_missing(self) -> None:
+        """Build the database tabs not built yet, once the character data is there.
+
+        This covers loading mid-session with cached GMCP and no new char event, and statdb
+        loading after this plugin.
+        """
+        if self._disconnected or not have_all(self._char()):
+            return
+        for tab_id, _ in DB_TABS:
+            if tab_id not in self._tabs:
+                self._build_tab(tab_id)
+
     def _build(self) -> dict[str, Any]:
         """Build the view: the placeholder until there is something to show."""
+        self._build_missing()
         builder = self._builder()
         stats = self._stats_node(builder)
         if stats is None and not self._tabs:
@@ -250,10 +268,10 @@ class StatwinPlugin(BasePlugin):
     def _eventcb_char(self) -> None:
         """The character data changed: build the Stats tab, and the tabs not built yet."""
         self._disconnected = False
-        if have_all(self._char()):
-            for tab_id, _ in DB_TABS:
-                if tab_id not in self._tabs:
-                    self._build_tab(tab_id)
+        self._refresh()
+
+    def _eventcb_statdb_loaded(self) -> None:
+        """The statdb plugin loaded: build the tabs that need it."""
         self._refresh()
 
     def _eventcb_disconnect(self) -> None:

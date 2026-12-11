@@ -310,7 +310,7 @@ def test_registers_the_settings_and_disconnect_events(env: Env) -> None:
     assert events[f"ev_{PLUGIN_ID}_var_maxitems_modified"] == env.plugin._eventcb_maxitems
     assert events[f"ev_{PLUGIN_ID}_var_showwhichgqs_modified"] == env.plugin._eventcb_showwhichgqs
     assert events[EVENT_DISCONNECT] == env.plugin._eventcb_disconnect
-    assert len(env.fake.registered) == 6 + 2 + 1 + len(DB_EVENTS)
+    assert len(env.fake.registered) == 6 + 2 + 1 + len(DB_EVENTS) + 1
 
 
 # the window
@@ -359,6 +359,70 @@ def test_a_later_char_event_builds_a_tab_that_has_data_now(env: Env) -> None:
     env.kill()
     env.callback("ev_libs.net.mud_gmcp_char.vitals")()
     assert env.tab_ids() == ["stats", "kills"]
+
+
+def _second_plugin(env: Env) -> "StatwinPlugin":
+    """A new plugin on the fake API of env, not loaded yet."""
+    plugin = type(env.plugin).__new__(type(env.plugin))
+    plugin.plugin_id = PLUGIN_ID
+    plugin.api = MagicMock(side_effect=env.fake)
+    plugin._phook_init_plugin()
+    return plugin
+
+
+def _tab_ids_of(plugin: "StatwinPlugin") -> list[str]:
+    assert plugin._pushed is not None
+    return [tab["id"] for tab in plugin._pushed["body"][0]["tabs"]]
+
+
+def test_char_data_cached_before_the_load_shows_every_tab_without_a_char_event(env: Env) -> None:
+    """Loading mid-session: cached GMCP and no later char event still builds the database tabs."""
+    env.kill()
+    env.quest()
+    env.fill()
+    plugin = _second_plugin(env)
+    plugin._phook_initialize()
+    assert _tab_ids_of(plugin) == ["stats", "quests", "kills"]
+    assert (PLUGIN_ID, "stats") in env.fake.changes
+
+
+def test_the_view_builds_the_missing_tabs_when_it_is_asked_for(env: Env) -> None:
+    """Data that arrived with no event is read when the web plugin asks for the view."""
+    env.fill()
+    env.callback("ev_libs.net.mud_gmcp_char.stats")()
+    assert env.tab_ids() == ["stats"]
+    env.kill()
+    ids = [tab["id"] for tab in env.plugin._provider_stats()["body"][0]["tabs"]]
+    assert ids == ["stats", "kills"]
+
+
+def test_statdb_loading_after_statwin_builds_the_tabs(env: Env) -> None:
+    """Statdb absent at load and loaded later: its loaded event builds the tabs and pushes."""
+    env.kill()
+    env.quest()
+    env.fill()
+    env.fake.select = None
+    plugin = _second_plugin(env)
+    plugin._phook_initialize()
+    assert _tab_ids_of(plugin) == ["stats"]
+    env.fake.select = env.db.select
+    loaded = [
+        cb for name, cb, _ in env.fake.registered if name == "ev_plugins.aardwolf.statdb_loaded"
+    ]
+    assert len(loaded) == 2  # the fixture's plugin and this one
+    before = len(env.fake.changes)
+    loaded[1]()
+    assert _tab_ids_of(plugin) == ["stats", "quests", "kills"]
+    assert len(env.fake.changes) == before + 1
+
+
+def test_no_database_tabs_are_built_without_character_data(env: Env) -> None:
+    """Cached data is what triggers the build: with none, the placeholder stays."""
+    env.kill()
+    plugin = _second_plugin(env)
+    plugin._phook_initialize()
+    assert plugin._provider_stats()["body"][0]["type"] == "text"
+    assert plugin._tabs == {}
 
 
 def test_without_statdb_only_the_stats_tab(env: Env) -> None:

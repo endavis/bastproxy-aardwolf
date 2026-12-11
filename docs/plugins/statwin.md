@@ -98,8 +98,10 @@ the list of the mobs (name and where) is under it, in place of the old popup win
   When the MUD link drops, the Stats tab shows those lines again and the other tabs stay. The web
   plugin is told only when the view differs from the last one.
 - **The database tabs** are built again when statdb saves their event, in this table, and on each
-  GMCP `char` event for a tab that is not built yet. A tab is built only when the database has the
-  rows it needs; otherwise the tab it has stays.
+  GMCP `char` event, on load and whenever the view is asked for, for a tab that is not built yet. So
+  loading the plugin mid-session, with the GMCP data already cached, shows every tab at once, and so
+  does statdb loading after this plugin (its `ev_plugins.aardwolf.statdb_loaded` event). A tab is
+  built only when the database has the rows it needs; otherwise the tab it has stays.
 
 | Tab | Events |
 | :--- | :--- |
