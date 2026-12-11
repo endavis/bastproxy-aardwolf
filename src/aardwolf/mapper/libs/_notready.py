@@ -15,6 +15,9 @@ STOP_REPLY_REGEX = r"^(-- Input Cancelled --|There are no commands in your queue
 STOP_REPLY_TIMEOUT = 5.0
 # GMCP room.wrongdir: the MUD says the last move went the wrong way (original L5523)
 EVENT_GMCP_WRONGDIR = "ev_libs.net.mud_gmcp_room.wrongdir"
+# seconds an auto-resume may wait for its first step. A core resume that starts no walk (already
+# there, or no path) raises no event, so the claim ends here and the next walk is not counted as it
+RESUME_CLAIM_TIMEOUT = 60.0
 ACTION_WAKE = "wake"
 ACTION_STAND = "stand"
 

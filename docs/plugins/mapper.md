@@ -239,11 +239,12 @@ on only during a walk, and the triggers are added on the first step.
   MUD's `-- Input Cancelled --` or `There are no commands in your queue to cancel.` reply, sends
   `wake` or `stand`, and runs `#bp.client.mapper.resume`. This happens once per run: a second stop
   in the run only reports, and `#bp.client.mapper.resume` continues it. A typed `walkto`, `next`,
-  `goto`, `resume` or `stop` starts a new run. Without a reply within 5 seconds the wait ends and
+  `goto`, `resume` or `stop` starts a new run. A resume that starts no walk (already there, or no
+  path) ends its claim after 60 seconds, so the next walk is not counted as the resumed one. Without a reply within 5 seconds the wait ends and
   nothing resumes. The other lines stop only.
 - **Typed stop and `room.wrongdir`.** Like the original's `mapper stop` and its GMCP `room.wrongdir`
   handler, `#bp.client.mapper.stop` sends `stop` to the MUD to clear its queue while a walk or goto
-  runs, and a `room.wrongdir` message stops the run, sends `stop` and reports. Neither resumes.
+  runs (only when typed with no argument, as the core command takes none), and a `room.wrongdir` message stops the run, sends `stop` and reports. Neither resumes.
   Ctrl-click on the map has no equivalent here.
 - **Assumed continent steps.** `There is no exit in that direction.` and `Alas, you cannot go that
   way.` on an assumed step are left to the refusal handling above, which reroutes.

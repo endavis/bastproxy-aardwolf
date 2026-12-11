@@ -73,6 +73,11 @@ def pre_step(env: Env, walk_id: int) -> None:
     env.fake.callbacks["step"]({"dir": "e", "fromuid": "1", "touid": "2", "walk_id": walk_id})
 
 
+def claim(env: Env) -> bool:
+    """Return the auto-resume claim, read through a call so a test's own checks do not narrow it."""
+    return env.plugin._resume_claim
+
+
 def held_walk(env: Env) -> object:
     """Return the held walk chunks, read through a call so a test's own set does not narrow it."""
     return env.plugin._held_walk
@@ -513,3 +518,47 @@ def test_typed_command_cancels_a_pending_auto_resume(run: Env) -> None:
     reply(run)
     assert run.fake.mud == [["stop"]]
     assert run.fake.ran == []
+
+
+CLAIM_TIMEOUT = "aardwolf.mapper.plugin._mapper.RESUME_CLAIM_TIMEOUT"
+
+
+def test_resume_that_starts_no_walk_ends_the_claim(
+    run: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A resume that raises no step (already there, no path) does not mark the next walk."""
+    monkeypatch.setattr(CLAIM_TIMEOUT, 0)
+    monkeypatch.setattr(TIMEOUT, 0)
+    line(run, "notready_sitting")
+    reply(run)
+    assert claim(run) is True
+    run.run_tasks()
+    assert claim(run) is False
+    pre_step(run, 9)
+    assert run.plugin._resumed_id is None
+    walking(run, assumed=False)
+    line(run, "notready_sitting")
+    assert "standing up and resuming" in last_message(run)
+
+
+def test_claim_timeout_after_a_step_does_nothing(run: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """When the resumed walk gave its first step, the timeout leaves the resumed id alone."""
+    monkeypatch.setattr(CLAIM_TIMEOUT, 0)
+    monkeypatch.setattr(TIMEOUT, 0)
+    line(run, "notready_sitting")
+    reply(run)
+    pre_step(run, 9)
+    run.run_tasks()
+    assert run.plugin._resumed_id == 9
+    walking(run, assumed=False)
+    line(run, "notready_sitting")
+    assert "not resuming twice" in last_message(run)
+
+
+@pytest.mark.parametrize("args", ["-h", "--bogus", "extra"])
+def test_typed_stop_with_arguments_sends_nothing(run: Env, args: str) -> None:
+    """The core stop command takes no argument, so help or a typo sends no stop."""
+    run.fake.record = {"plugin_id": MAPPER, "command": "stop", "args": args}
+    run.plugin._eventcb_args_modify()
+    assert run.fake.mud == []
+    assert run.plugin._stop_flight is None

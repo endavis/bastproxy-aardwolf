@@ -116,6 +116,7 @@ from ..libs import (
     PORTAL_TEXT_COLUMNS,
     REFUSAL_BLOCKED,
     REFUSAL_CLOSED,
+    RESUME_CLAIM_TIMEOUT,
     SEARCHES,
     SETTING_AUTO_AREAS,
     SETTING_CEXIT_LEARN,
@@ -349,6 +350,7 @@ class MapperPlugin(BasePlugin):
         self._resumed_id: int | None = None
         self._resume_claim = False
         self._resume_running = False
+        self._claim_token = 0
         self._grid: _GridWalk | None = None
         self._grid_token = 0
         self._grid_trigger = False
@@ -1095,8 +1097,19 @@ class MapperPlugin(BasePlugin):
             self._resume_running = False
         if success is not True:
             self._resume_claim = False
+        elif self._resume_claim:
+            self._claim_token += 1
+            self.api("libs.asynch:task.add")(
+                self._claim_timeout(self._claim_token), f"{self.plugin_id}:claim"
+            )
         if lines:
             self._client(list(lines))
+
+    async def _claim_timeout(self, token: int) -> None:
+        """End an auto-resume claim whose resume started no walk (already there, or no path)."""
+        await asyncio.sleep(RESUME_CLAIM_TIMEOUT)
+        if token == self._claim_token:
+            self._resume_claim = False
 
     async def _stop_timeout(self, token: int) -> None:
         """End a stop the MUD never answered, without resuming."""
@@ -1247,6 +1260,7 @@ class MapperPlugin(BasePlugin):
             if self._resume_claim:
                 self._resumed_id = walk_id
                 self._resume_claim = False
+                self._claim_token += 1
         if not self._walking():
             self._record_route(step)
         commands = self._door_commands(step)
@@ -1445,7 +1459,9 @@ class MapperPlugin(BasePlugin):
             return
         args = str(record.get("args") or "")
         self._pending_walk = None
-        if command == "stop" and self._stop_flight is None and (self._walking() or self._route):
+        # the core stop command takes no argument: with one (``-h``, a typo) it sends nothing
+        stop_typed = command == "stop" and not args.strip()
+        if stop_typed and self._stop_flight is None and (self._walking() or self._route):
             # the original's `mapper stop` sends stop to clear the MUD's queue (L383-388, L2451)
             self._halt_run("stopped", clear_walk=False)
             self._stop_begin(None, resume=False)
