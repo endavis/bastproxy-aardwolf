@@ -67,6 +67,7 @@ lists every discovered plugin, loaded or not.
 | [move](move.md) | `plugins.aardwolf.move` | Raises an event when the character moves to another room, with the rooms and the direction. |
 | [mapper](mapper.md) | `plugins.aardwolf.mapper` | Feeds the core mapper with Aardwolf rooms, areas, room flags and walking rules. |
 | [minimap](minimap.md) | `plugins.aardwolf.minimap` | Captures the map block and shows it in a web client window. |
+| [statwin](statwin.md) | `plugins.aardwolf.statwin` | Shows the character's stats, vitals, worth and current foe from GMCP in a web client window. |
 | [skills](skills.md) | `plugins.aardwolf.skills` | Keeps the character's skills, spells and recoveries up to date from `slist` and raises events when an affect or recovery turns on or off. |
 | [su](su.md) | `plugins.aardwolf.su` | Casts the spellups on the character again when they wear off, one at a time, while a cast can work. |
 | [repop](repop.md) | `plugins.aardwolf.repop` | Sends a message to a channel when an area repops, from GMCP `comm.repop`. |

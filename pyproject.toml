@@ -273,6 +273,9 @@ ignore_names = [
     # A keyword of the `_ViewBuilder` protocol in the minimap plugin; a protocol
     # signature never reads its parameters.
     "header_rows",
+    # A keyword of the `_ViewBuilder` protocol in the statwin plugin; a protocol
+    # signature never reads its parameters.
+    "align",
     "test_*",         # Pytest test functions
     "fixture_*",      # Pytest fixtures
     "*_fixture",      # Pytest fixtures
@@ -390,6 +393,8 @@ pytest_add_cli_args_test_selection = [
     "tests/test_stateu.py",
     "tests/test_statmn_libs.py",
     "tests/test_statmn_plugin.py",
+    "tests/test_statwin_libs.py",
+    "tests/test_statwin_plugin.py",
     "tests/test_su_libs.py",
     "tests/test_su_plugin.py",
     "tests/test_table_column_names.py",
