@@ -614,9 +614,60 @@ def test_alias_kept_on_reload(env: Env) -> None:
 def test_alias_none_without_the_aliases_plugin(env: Env) -> None:
     """Without the aliases plugin nothing is added and nothing fails."""
     env.fake.apis.discard(API_ALIAS_ADD)
+    env.fake.aliases.clear()  # the env fixture's initialize already added them (#396)
     env.plugin._eventcb_add_aliases()
     env.plugin._phook_uninitialize()
     assert not env.fake.aliases
+
+
+def test_alias_added_when_hunt_loads_after_aliases(env: Env) -> None:
+    """Loading the hunt plugin after aliases adds ht and ha with no event raised (#396)."""
+    env.fake.aliases.clear()  # the env fixture already ran initialize
+    env.fake.aliases["ht"] = {"expansion": "look", "group": ""}
+    env.plugin._phook_initialize()
+    assert env.fake.aliases["ht"]["expansion"] == "look"
+    assert env.fake.aliases["ha"] == {"expansion": "#bp.aardwolf.hunt.auto", "group": ALIAS_GROUP}
+
+
+def test_alias_added_on_initialize_without_a_user_alias(env: Env) -> None:
+    """Initialize alone adds both aliases when the aliases plugin is loaded (#396)."""
+    env.fake.aliases.clear()  # the env fixture already ran initialize
+    env.plugin._phook_initialize()
+    assert env.fake.aliases == {
+        "ht": {"expansion": "#bp.aardwolf.hunt.trick", "group": ALIAS_GROUP},
+        "ha": {"expansion": "#bp.aardwolf.hunt.auto", "group": ALIAS_GROUP},
+    }
+
+
+def test_alias_added_when_aliases_load_after_hunt(env: Env) -> None:
+    """Aliases loaded after the hunt: initialize adds none, the event adds both (#396)."""
+    env.fake.aliases.clear()  # the env fixture already ran initialize
+    env.fake.apis.discard(API_ALIAS_ADD)
+    env.plugin._phook_initialize()
+    assert not env.fake.aliases
+    env.fake.apis.add(API_ALIAS_ADD)
+    env.plugin._eventcb_add_aliases()
+    assert set(env.fake.aliases) == {"ht", "ha"}
+
+
+def test_alias_startup_leaves_one_pair(env: Env) -> None:
+    """Initialize then the post-startup event leaves exactly one ht and ha pair (#396)."""
+    env.fake.aliases.clear()  # the env fixture already ran initialize
+    env.plugin._phook_initialize()
+    env.plugin._eventcb_add_aliases()
+    assert list(env.fake.aliases) == ["ht", "ha"]
+    assert env.fake.aliases["ht"]["expansion"] == "#bp.aardwolf.hunt.trick"
+
+
+def test_alias_event_registrations_remain() -> None:
+    """The alias callback stays registered for the aliases-loaded and post-startup events."""
+    path = Path(aardwolf.__file__).resolve().parent / "hunt" / "plugin" / "_hunt.py"
+    source = path.read_text(encoding="utf-8")
+    assert (
+        "@RegisterToEvent(event_name=EVENT_ALIASES_LOADED)\n"
+        "    @RegisterToEvent(event_name=EVENT_POST_STARTUP)\n"
+        "    def _eventcb_add_aliases"
+    ) in source
 
 
 # the commands

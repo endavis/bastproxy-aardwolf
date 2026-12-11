@@ -80,7 +80,7 @@ class HuntPlugin(BasePlugin):
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
-        """Add the settings and the triggers; every trigger but ``ishere`` starts off."""
+        """Add the settings, triggers and aliases; every trigger but ``ishere`` starts off."""
         add = self.api("plugins.core.settings:setting.add")
         add(self.plugin_id, SETTING_AUTOMAPPER, False, bool, AUTOMAPPER_HELP)
         add(
@@ -108,6 +108,8 @@ class HuntPlugin(BasePlugin):
                     f"_trigger_door_{spec.name}", self._trigger_door, DOOR_NAMES[spec.name]
                 ),
             )
+        # aliases may already be loaded, so no later event would add them
+        self._add_aliases()
 
     @RegisterPluginHook("uninitialize", priority=10)
     def _phook_uninitialize(self) -> None:
