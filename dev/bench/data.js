@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797007539196,
+  "lastUpdate": 1797014691296,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6611,6 +6611,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.4469666981395445e-7",
             "extra": "mean: 4.68430092168871 usec\nrounds: 110449"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3cdf482113d7c96215148fcd241da9be1b15bce9",
+          "message": "feat: port bast_hunt as the hunt plugin (merges PR #389, addresses #366)\n\n* feat: port bast_hunt as a plugin for the hunt trick and auto hunt\n\nAdd the hunt plugin: the hunt trick finds the room a mob is in, and auto\nhunt follows the hunt output toward a mob. The branches of the original\nare ported one by one; the owner-approved differences are listed in\ndocs/plugins/hunt.md.\n\nAuto hunt starts only on a user command and stops on its own when the mob\nis found or not found, after two wrong directions, on a locked door, on a\ndisconnect, on a typed command, or when a mapper walk or goto starts. A\nnew maxsends setting (default 200, range 10-1000) caps the commands one\nhunt sends. The goto stop uses the mapper_goto_started event, so uv.lock\nis refreshed to the bastproxy that raises it.\n\nAddresses #366\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: apply the review decisions to the hunt plugin\n\n- ishere starts off and is on only while a hunt runs, so an idle \"X is\n  here!\" line prints nothing\n- room.info without a number acts as the original's nil room; a\n  char.status without a state is logged; the automapper help names the\n  mapper find\n- hunt commands go through the normal command line path, so other plugins\n  see them; the hunt's own sends do not trip its typed-command stop\n- a typed ha restarts a running auto hunt instead of stopping it\n- a room name starting with a dash reaches the mapper find safely\n\nAddresses #366\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: validate hunt directions before sending\n\nThe hunt plugin now sends only known exit names (north, south, east,\nwest, up, down and their abbreviations) as a direction, and refuses any\nhunt command that holds a control character or the command separator, or\nstarts with the command prefix. Both are read from the core, not\nhard-coded. A refused send is logged and not counted against maxsends.\n\nA bare auto typed during a trick hunt now leaves the trick hunt as it is.\n\nAddresses #366\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-11T18:44:13Z",
+          "tree_id": "cd012df04f2f53526aecf82e8957fc6f44946b43",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/3cdf482113d7c96215148fcd241da9be1b15bce9"
+        },
+        "date": 1797014690377,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5073871.090753886,
+            "unit": "iter/sec",
+            "range": "stddev: 3.6254213621588054e-8",
+            "extra": "mean: 197.08817628857375 nsec\nrounds: 51790"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 259526.90985527958,
+            "unit": "iter/sec",
+            "range": "stddev: 3.968205058664326e-7",
+            "extra": "mean: 3.853164978374041 usec\nrounds: 136036"
           }
         ]
       }
