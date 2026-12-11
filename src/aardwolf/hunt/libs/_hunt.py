@@ -26,6 +26,7 @@ EVENT_ALIASES_LOADED = "ev_plugins.client.aliases_loaded"
 
 # the APIs of other plugins and of the framework
 API_EXISTS = "libs.api:api.exists"
+API_LINE_RUN = "plugins.core.commands:command.line.run"
 API_ROOM_LIST = "plugins.client.mapper:room.list"
 API_ALIAS_ADD = "plugins.client.aliases:alias.add"
 API_ALIAS_GET = "plugins.client.aliases:alias.get"
@@ -40,7 +41,7 @@ ALL_LINES_ID = "t_plugins.core.triggers_all"
 
 SETTING_AUTOMAPPER = "automapper"
 SETTING_MAXSENDS = "maxsends"
-AUTOMAPPER_HELP = "do an automatic 'mapper area (room)' when using hunttrick"
+AUTOMAPPER_HELP = "after a hunttrick finds the mob, run the mapper find of the room it is in"
 MAXSENDS_DEFAULT = 200
 MAXSENDS_MIN = 10
 MAXSENDS_MAX = 1000
@@ -117,9 +118,10 @@ NEXT_TRIGGERS: tuple[TriggerSpec, ...] = (
     ),
 )
 
-# the huntdone triggers: the trigger name maps to the name huntdone is given; ishere starts on
+# the huntdone triggers: the trigger name maps to the name huntdone is given; every one is in the
+# hunt group, so ishere is on only while a hunt runs
 DONE_TRIGGERS: tuple[TriggerSpec, ...] = (
-    TriggerSpec("hunt_ishere", r"^(.*?) is here\!$", GROUP_HUNT, True),
+    TriggerSpec("hunt_ishere", r"^(.*?) is here\!$", GROUP_HUNT),
     TriggerSpec("hunt_nopath", r"^You couldn't find a path to (.*?) from here\.$", GROUP_HUNT),
     TriggerSpec(
         "hunt_cpmob", r".*?You seem unable to hunt that target for some reason\.$", GROUP_HUNT
@@ -172,8 +174,12 @@ def where_room(line: str) -> str:
 
 
 def find_arguments(room: str) -> str:
-    """Return the arguments of the mapper find command for a room name, in the current area."""
-    return f"{shlex.quote(room)} -a"
+    """Return the arguments of the mapper find command for a room name, in the current area.
+
+    ``--area=`` is the area flag with its empty value, which the command reads as the current
+    area; ``--`` then ends the options, so a room name that starts with ``-`` is text.
+    """
+    return f"--area= -- {shlex.quote(room)}"
 
 
 def to_num(value: object) -> float | None:
@@ -379,16 +385,21 @@ class HuntState:
                     "  if no mob is specified, the plugin will hunt the last mob that was tried",
                 )
                 return
+            running = self.htype != ""
+            current = self.mob
             self.mob = False
-            if arg is None and self.mobinterrupted is not None and self.mobinterrupted is not False:
+            if running:
+                # a new auto while a hunt runs restarts it, a difference from the original
+                self._reset(fx)
+            if arg is None and running and isinstance(current, str) and current != "":
+                self.mob = current
+            elif arg is None and self.mobinterrupted not in (None, False):
                 self.mob = self.mobinterrupted
                 self.mobinterrupted = None
             elif arg is not None:
                 self.mob = arg
             else:
                 fx.notes.append("I don't have a mob to hunt!")
-            if self.htype != "":
-                return
             if self.mob is not False:
                 fx.notes.append(f"Hunting {self.mob}")
                 fx.groups.append((GROUP_HUNT, True))
@@ -431,6 +442,7 @@ class HuntState:
         """The character state changed: a fight pauses the hunt."""
         fx = Effects()
         if state is None:
+            fx.errors.append("char.status: there is no state in the status")
             return fx
         if to_num(state) == STATE_FIGHTING and self.htype != "":
             fx.notes.append(
@@ -444,8 +456,7 @@ class HuntState:
         """A room arrived: hunt again from it when a hunt line was seen."""
 
         def action(fx: Effects) -> None:
-            if num is None:
-                return
+            # a room with no usable number is nil, which differs from any lastroom
             room = to_num(num)
             if room != self.lastroom and self.seenhunt:
                 if self.htype == "auto":

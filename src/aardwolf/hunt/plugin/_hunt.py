@@ -10,7 +10,6 @@ from bastproxy.libs.records import (
     NetworkData,
     NetworkDataLine,
     SendDataDirectlyToClient,
-    SendDataDirectlyToMud,
 )
 from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.commands import AddArgument, AddCommand, AddParser, CommandResult
@@ -26,6 +25,7 @@ from ..libs import (
     API_ALIAS_GET,
     API_ALIAS_REMOVE,
     API_EXISTS,
+    API_LINE_RUN,
     API_ROOM_LIST,
     AUTOMAPPER_HELP,
     DONE_NAMES,
@@ -43,6 +43,7 @@ from ..libs import (
     EVENT_WALK_STARTED,
     GMCP_ROOM_NUM,
     GMCP_STATE,
+    GROUP_HUNT,
     MAPPER,
     MAPPER_FIND,
     MAXSENDS_DEFAULT,
@@ -73,6 +74,8 @@ class HuntPlugin(BasePlugin):
         # the line a hunt trigger already took, so one line starts one action only
         self._claimed: object | None = None
         self._groups_ready = False
+        # the commands the hunt sent that the to-MUD handler has not seen yet
+        self._own_sends: list[str] = []
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -148,8 +151,30 @@ class HuntPlugin(BasePlugin):
         SendDataDirectlyToClient(data)()
 
     def _mud(self, commands: list[str]) -> None:
-        """Send commands straight to the MUD; they are not shown to the clients."""
-        SendDataDirectlyToMud(NetworkData(commands, owner_id=f"{self.plugin_id}:hunt"))()
+        """Send commands through the normal input path, so other plugins see them.
+
+        Each line runs as if typed (``command.line.run``), so it reaches the to-MUD handlers of
+        the other plugins: the mapper's can't-move stop and cexit learning. The hunt remembers
+        what it sent, so its own handler does not take a send for a typed line.
+        """
+        run = self.api(API_LINE_RUN)
+        for command in commands:
+            self._own_sends.append(command)
+            run(command)
+
+    def _own_line(self, line: object) -> bool:
+        """Return True when a line going to the MUD is one the hunt itself sent or typed."""
+        owner = str(getattr(getattr(line, "parent", None), "owner_id", ""))
+        if owner == self.plugin_id or owner.startswith(f"{self.plugin_id}:"):
+            return True
+        text = getattr(line, "line", None)
+        if not isinstance(text, str):
+            return False
+        if text in self._own_sends:
+            self._own_sends.remove(text)
+            return True
+        # the hunt's own aliases and commands, such as ``#bp.aardwolf.hunt.auto goblin``
+        return text == self._state.command or text.startswith(f"{self._state.command}.")
 
     def _sync(self) -> HuntState:
         """Give the state what it needs from the settings and the mapper, and return it."""
@@ -180,6 +205,8 @@ class HuntPlugin(BasePlugin):
     def _apply(self, fx: Effects) -> None:
         """Carry out what a state change asks for."""
         for group, flag in fx.groups:
+            if group == GROUP_HUNT and not flag:
+                self._own_sends.clear()
             self._toggle(group, flag)
         if fx.where is not None:
             self._listen(fx.where)
@@ -267,12 +294,13 @@ class HuntPlugin(BasePlugin):
     def _eventcb_mud_sent(self) -> None:
         """A line goes to the MUD: one a client typed stops an auto hunt.
 
-        The hunt's own commands are not from a client, so they never stop it.
+        The hunt's own sends go through the input path as client lines, and the hunt's own
+        aliases and commands are client lines too: none of them stop it.
         """
         line = self._record().get("line")
         if line is None or not getattr(line, "is_io", False):
             return
-        if getattr(line, "fromclient", False) is True:
+        if getattr(line, "fromclient", False) is True and not self._own_line(line):
             self._apply(self._sync().user_command())
 
     @RegisterToEvent(event_name=EVENT_WALK_STARTED)

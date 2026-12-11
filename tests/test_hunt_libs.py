@@ -68,8 +68,18 @@ def test_where_room_column_and_trim() -> None:
 
 def test_find_arguments_quotes_the_room() -> None:
     """The room name is one quoted word, then the bare area flag."""
-    assert find_arguments("The Quiet Glade") == "'The Quiet Glade' -a"
-    assert find_arguments("Glade") == "Glade -a"
+    assert find_arguments("The Quiet Glade") == "--area= -- 'The Quiet Glade'"
+    assert find_arguments("Glade") == "--area= -- Glade"
+
+
+def test_find_arguments_dash_room_is_text_not_an_option() -> None:
+    """A room name that starts with a dash follows ``--``, so it is read as text (owner D5)."""
+    assert find_arguments("-Dark Cave-") == "--area= -- '-Dark Cave-'"
+    assert find_arguments("-Cave") == "--area= -- -Cave"
+    # the area flag with its empty value comes first: after ``--`` nothing is an option
+    assert find_arguments("-Dark Cave-").index("--area=") < find_arguments("-Dark Cave-").index(
+        " -- "
+    )
 
 
 @pytest.mark.parametrize(
@@ -185,22 +195,50 @@ def test_auto_false_paused_mob_is_no_mob() -> None:
     assert state.auto(None).notes == ["I don't have a mob to hunt!"]
 
 
-def test_auto_while_active_clobbers_mob_silently() -> None:
-    """auto with a mob while a hunt runs changes the mob and says nothing (C6, C4)."""
+def test_auto_while_active_restarts_on_the_new_mob() -> None:
+    """auto with a mob while a hunt runs resets and starts again, not a silent clobber (C6).
+
+    An approved owner difference from the original, which only changed the mob.
+    """
     state = auto_state("goblin")
+    state.count = 1
+    state.lastroom = 9
+    state.sends = 5
     fx = state.auto("orc")
-    assert not fx.notes
-    assert not fx.sends
+    assert fx.notes == ["Hunting orc"]
+    assert fx.sends == ["hunt orc"]
+    assert fx.groups == [
+        (GROUP_HUNT, False),
+        (GROUP_DOOR, False),
+        (GROUP_HUNT, True),
+        (GROUP_DOOR, True),
+    ]
     assert state.mob == "orc"
     assert state.htype == "auto"
+    assert state.count == 0
+    assert state.lastroom == -1
+    assert state.sends == 1
 
 
-def test_auto_while_active_no_arg_sets_false_and_prints() -> None:
-    """auto with no mob while a hunt runs prints the message and sets the mob false (C5, C6)."""
+def test_auto_while_active_no_arg_restarts_on_the_current_mob() -> None:
+    """A bare auto while a hunt runs restarts on the mob it hunts (C5, C6)."""
     state = auto_state("goblin")
+    state.sends = 5
     fx = state.auto(None)
-    assert fx.notes == ["I don't have a mob to hunt!"]
-    assert state.mob is False
+    assert fx.notes == ["Hunting goblin"]
+    assert fx.sends == ["hunt goblin"]
+    assert state.mob == "goblin"
+    assert state.sends == 1
+
+
+def test_auto_while_active_restart_resets_the_cap() -> None:
+    """The restart counts its sends from zero, so a hunt near the cap goes on."""
+    state = auto_state("goblin")
+    state.maxsends = 10
+    state.sends = 10
+    fx = state.auto("orc")
+    assert fx.sends == ["hunt orc"]
+    assert not fx.errors
 
 
 def test_trick_while_active_clobbers_mob() -> None:
@@ -380,7 +418,7 @@ def test_huntnext_idle_nothing() -> None:
 def test_mob_false_huntnext_aborts_before_seenhunt() -> None:
     """With no mob (false) the original errors before it marks the hunt seen (L1)."""
     state = auto_state("goblin")
-    state.auto(None)
+    state.mob = False
     fx = state.huntnext("a goblin scout", "north")
     assert not fx.sends
     assert state.seenhunt is False
@@ -502,15 +540,45 @@ def test_char_status_string_state() -> None:
     ]
 
 
-def test_missing_gmcp_noop() -> None:
-    """A missing GMCP value does nothing; the original would stop with an error (L2)."""
+def test_missing_char_status_state_logs_an_error() -> None:
+    """A char.status with no state is the original's Lua error: nothing changes, an error logs."""
     state = auto_state()
-    state.seenhunt = True
-    assert state.char_status(None) == HuntState().char_status(None)
-    assert not state.room_info(None).sends
-    assert state.seenhunt is True
-    assert state.lastroom == -1
+    fx = state.char_status(None)
+    assert len(fx.errors) == 1
+    assert not fx.notes
+    assert not fx.groups
     assert state.htype == "auto"
+
+
+def test_room_info_without_a_number_is_nil() -> None:
+    """A room with no number is nil, which differs from the last room: hunt again (owner D2)."""
+    state = auto_state("goblin")
+    state.huntnext("a goblin scout", "north")
+    state.count = 1
+    fx = state.room_info(None)
+    assert fx.sends == ["hunt goblin"]
+    assert state.seenhunt is False
+    assert state.count == 0
+    assert state.lastroom is None
+
+
+def test_room_info_without_a_number_and_no_hunt_line_only_forgets_the_room() -> None:
+    """With no hunt line seen the nil room sends nothing and leaves the count alone."""
+    state = auto_state("goblin")
+    state.count = 1
+    fx = state.room_info(None)
+    assert not fx.sends
+    assert state.count == 1
+    assert state.lastroom is None
+    assert state.htype == "auto"
+
+
+def test_room_info_nil_twice_is_the_same_room() -> None:
+    """nil ~= nil is false, so a second room without a number sends nothing."""
+    state = auto_state("goblin")
+    state.room_info(None)
+    state.huntnext("a goblin scout", "north")
+    assert not state.room_info(None).sends
 
 
 def test_room_info_auto_seenhunt_resends() -> None:
@@ -571,7 +639,7 @@ def test_mob_false_room_info_aborts_before_count() -> None:
     state.seenhunt = True
     state.count = 1
     state.lastroom = 9
-    state.auto(None)
+    state.mob = False
     fx = state.room_info(10)
     assert not fx.sends
     assert len(fx.errors) == 1

@@ -111,7 +111,7 @@ See Safety limits below.
 
 | Setting | Default | Meaning |
 | :--- | :--- | :--- |
-| `automapper` | `False` | Do an automatic mapper find of the room after the hunt trick found a mob. |
+| `automapper` | `False` | After a hunt trick finds a mob, run the mapper find of the room the mob is in (needs the mapper). |
 | `maxsends` | `200` | The most commands one hunt sends to the MUD, 10 to 1000. |
 
 ```text
@@ -162,8 +162,21 @@ them decided with the owner:
   (`half-orc` matches `A Half-Orc scout`), not as a Lua pattern. The same holds for the where line.
 - **Only the first word is the mob.** `#bp.aardwolf.hunt.auto big goblin` hunts `big`; quote
   `"big goblin"` for the whole name.
-- **The sends.** The hunt's commands go straight to the MUD and are not shown to your client.
-- **Mapper.** The old `mapper area "<room>"` is `#bp.client.mapper.find <room> -a`.
+- **The sends.** The hunt's commands go through the normal input path, as if you had typed them, so
+  other plugins see them (the mapper's can't-move stop and exit learning). They are not shown to
+  your client. The hunt knows its own sends and its own `ht`, `ha` and `#bp.aardwolf.hunt` lines, so
+  they never count as a command you typed.
+- **Mapper.** The old `mapper area "<room>"` is the mapper find of the room's name in the current
+  area (`#bp.client.mapper.find --area= -- <room>`; the `--` keeps a room name that starts with `-`
+  from being read as an option).
+- **`auto` while a hunt runs restarts it.** `ha orc` (or `#bp.aardwolf.hunt.auto orc`) while a hunt
+  runs resets the hunt and starts an auto hunt on the new mob, with the counters and the `maxsends`
+  count reset. `ha` alone restarts on the current mob. The original changed the mob silently and the
+  running hunt then chased the new mob by accident. `trick` while a hunt runs keeps the original
+  behaviour (below).
+- **A room with no number.** A `room.info` with no usable room number is treated as the original's
+  nil: it differs from the last room, so an auto hunt that saw a hunt line hunts again. A
+  `char.status` with no state writes an error to the log.
 - **One trigger per line.** When two hunt triggers match a line, only the first one acts, as in the
   original; the where reader and a hunt trigger both see the line.
 - **Fighting.** The `paused (Fighting)` message names `#bp.aardwolf.hunt.<auto|trick>` as the command
@@ -171,17 +184,18 @@ them decided with the owner:
 - **GMCP errors.** Where the original stopped with a script error, the plugin does nothing when a
   GMCP value is missing. When the mob is `false` (see below), it stops the same step the error
   stopped and writes an error to the log.
+- **The `is here!` trigger.** The original had it on from the load, so an idle `<name> is here!`
+  line printed `Autohunt: off`. Here it is on only while a hunt runs (auto or trick, the hunt trick
+  uses it to go on to the next mob) and off after every reset, a stop, a disconnect, an unload and
+  the `maxsends` cap. An idle `is here!` line prints nothing.
 - **Safety rules.** The disconnect reset, the stop on a typed command, a walk or a goto, and the
   `maxsends` cap are new. The original did nothing on a disconnect and had no limit.
 
 Kept from the original, because they are how the plugin behaved:
 
 - `auto` with no mob and no interrupted hunt sets the mob to nothing and prints
-  `I don't have a mob to hunt!`, even when a hunt is under way. The hunt goes on without a mob and
-  its next hunt line ends in an error in the log.
-- `auto` or `trick` with a mob while a hunt is under way changes the mob and says nothing.
-- The `is here!` trigger is on as soon as the plugin loads, until the first reset: any
-  `<name> is here!` line prints `Autohunt: off` once.
+  `I don't have a mob to hunt!` when no hunt is under way.
+- `trick` with a mob while a hunt is under way changes the mob and says nothing.
 - Wrong ways are counted even while no hunt runs, and a new hunt may end on the first one.
 - A reset keeps the last direction, the interrupted mob and whether a hunt line was seen.
 
@@ -197,7 +211,7 @@ Kept from the original, because they are how the plugin behaved:
 ## APIs used
 
 The mapper `room.list` (only to see that the mapper is loaded) and the mapper `find` command, run
-with `command.run`. The aliases `alias.add`, `alias.get` and `alias.remove`, when that plugin exists.
+with `command.run`. The commands `command.line.run`, which sends each hunt command as typed input. The aliases `alias.add`, `alias.get` and `alias.remove`, when that plugin exists.
 GMCP `char.status.state` and `room.info.num`.
 
 ## MUD output
