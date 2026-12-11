@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797028038302,
+  "lastUpdate": 1797031130481,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6725,6 +6725,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 8.195848193215871e-7",
             "extra": "mean: 4.981000451728453 usec\nrounds: 107366"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "299aaded00b40493c8e21073b20ea40654e13ad3",
+          "message": "fix: return hunt command output inside the command block (merges PR #398, addresses #395)\n\nThe hunt commands sent their messages straight to the client and returned\nan empty result, so the text appeared above an empty command block and a\nbare trick printed the original's custom help.\n\nThe command's notes are now the lines of its CommandResult. A missing mob\nfor trick, or auto help, returns the standard proxy usage (the same text as\n-h) in place of the custom help. Trigger-time notices stay direct client\nnotices. The dropped help text is an owner-approved difference from the\noriginal, recorded in docs/plugins/hunt.md.\n\nAddresses #395\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-11T23:18:16Z",
+          "tree_id": "dfb296617f9a6a2a181415a3f7779e4ac7b23fdb",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/299aaded00b40493c8e21073b20ea40654e13ad3"
+        },
+        "date": 1797031129963,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 6026178.137560267,
+            "unit": "iter/sec",
+            "range": "stddev: 1.1451940146259045e-8",
+            "extra": "mean: 165.94265505812874 nsec\nrounds: 61219"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 302713.3017833445,
+            "unit": "iter/sec",
+            "range": "stddev: 3.341598651647978e-7",
+            "extra": "mean: 3.3034557586627358 usec\nrounds: 155861"
           }
         ]
       }
