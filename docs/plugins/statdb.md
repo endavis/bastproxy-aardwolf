@@ -316,6 +316,8 @@ The plugin adds `mobkills.rooms.get` and `mobkills.summary.get`, and `database.a
 | `plugins.aardwolf.statdb:mobkills.rooms.get(name, exact=False)` | The rooms a mob was killed in. |
 | `plugins.aardwolf.statdb:mobkills.summary.get(name, exact=False)` | A summary of the kills of each matching mob. |
 
+The [statwin plugin](statwin.md) reads the rows of its tabs through `stats.select`.
+
 `mobkills.rooms.get` returns a list of `{"name", "room_id", "kills"}` rows, one for each mob name
 and room, with the most kills first, then by name and room. `name` is a literal part of the mob name,
 ignoring case; with `exact=True` it is the whole name. `%`, `_` and `\` match themselves. An empty
