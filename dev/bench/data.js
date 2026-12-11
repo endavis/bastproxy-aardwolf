@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797031130481,
+  "lastUpdate": 1797031544581,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6763,6 +6763,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 3.341598651647978e-7",
             "extra": "mean: 3.3034557586627358 usec\nrounds: 155861"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1b12608d1991c3f4633fc4567fedbdbe57d9f5e8",
+          "message": "fix: add hunt's ht and ha aliases when it loads after startup (merges PR #400, addresses #396)\n\nfix: add hunt's ht and ha aliases when hunt loads after startup (addresses #396)\n\nThe aliases were added only from the aliases-loaded and post-startup events,\nso a plugin loaded with #bp.core.pluginm.load while the aliases plugin was\nalready loaded never saw either event and got no ht or ha.\n\nAdd the aliases when hunt initializes, if the aliases plugin is loaded. The\ntwo event registrations stay for the other load orders, and an alias the user\nmade under the same name is still left alone.\n\nAddresses #396\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-11T23:25:13Z",
+          "tree_id": "9f39b7a45f33280e7900feb77b95ba040905a273",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/1b12608d1991c3f4633fc4567fedbdbe57d9f5e8"
+        },
+        "date": 1797031544007,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4324496.365947723,
+            "unit": "iter/sec",
+            "range": "stddev: 1.62779680215673e-8",
+            "extra": "mean: 231.24080017138544 nsec\nrounds: 44378"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 212164.9865685557,
+            "unit": "iter/sec",
+            "range": "stddev: 4.821671522661996e-7",
+            "extra": "mean: 4.713313050251463 usec\nrounds: 109722"
           }
         ]
       }
