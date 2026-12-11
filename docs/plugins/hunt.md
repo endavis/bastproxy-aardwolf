@@ -101,8 +101,8 @@ See Safety limits below.
 
 | Command | Meaning |
 | :--- | :--- |
-| `#bp.aardwolf.hunt.auto [mob]` | Hunt a mob room by room. With no mob, hunts the one a fight paused. `help` shows the usage. |
-| `#bp.aardwolf.hunt.trick <mob>` | Use the hunt trick to find the room of a mob. No mob, or `help`, shows the usage. |
+| `#bp.aardwolf.hunt.auto [mob]` | Hunt a mob room by room. With no mob, hunts the one a fight paused. `help` shows the standard usage. |
+| `#bp.aardwolf.hunt.trick <mob>` | Use the hunt trick to find the room of a mob. No mob, or `help`, shows the standard usage. |
 | `#bp.aardwolf.hunt.stop` | Stop the hunt. |
 | `#bp.aardwolf.hunt.off` | The same as `stop`. |
 | `#bp.aardwolf.hunt.set <setting> <value>` | Change a setting (core command). |
@@ -125,7 +125,7 @@ When the aliases plugin is loaded, the hunt plugin adds two aliases. They run th
 
 | Alias | Runs |
 | :--- | :--- |
-| `ht` | `#bp.aardwolf.hunt.trick` (`ht goblin`; `ht` alone shows the usage) |
+| `ht` | `#bp.aardwolf.hunt.trick` (`ht goblin`; `ht` alone shows the standard usage) |
 | `ha` | `#bp.aardwolf.hunt.auto` (`ha goblin`; `ha` alone hunts the mob a fight paused) |
 
 An alias with one of those names that you made yourself is left alone. The plugin removes its own
@@ -154,8 +154,13 @@ The plugin follows the plugin it was ported from line by line; these are the dif
 them decided with the owner:
 
 - **Commands.** The old `bh auto|trick|stop|off` become the commands above, with the core help,
-  `set` and `reset`, and the core's matching of a shortened command name. The header of `auto help`
-  says `hunt trick`, as the original's did, and the help has no colour.
+  `set` and `reset`, and the core's matching of a shortened command name. The original's own help
+  text is dropped: `auto help`, and `trick` with no mob, show the standard usage of the proxy, the
+  same text as `-h`, inside the command block.
+- **Where the messages appear.** What a command says (`Hunting goblin`, `Using hunttrick to hunt
+  goblin`, `Autohunt: off`, `I don't have a mob to hunt!`) is the command's output, inside the
+  `Begin Command` and `End Command` block. A message a hunt line or an event raises, such as
+  `Found at 1.goblin` or `Autohunt: paused (Fighting)`, is still sent straight to your client.
 - **Aliases.** `ht` and `ha` are optional aliases from the aliases plugin and run at once; they are
   not added without that plugin.
 - **The mob name.** A hunt line matches the mob you gave as a case insensitive piece of the name
