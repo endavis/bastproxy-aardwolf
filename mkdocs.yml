@@ -118,6 +118,7 @@ nav:
       - idle: plugins/idle.md
       - noexp: plugins/noexp.md
       - hunger: plugins/hunger.md
+      - hunt: plugins/hunt.md
       - daily: plugins/daily.md
       - afk: plugins/afk.md
       - aflags: plugins/aflags.md

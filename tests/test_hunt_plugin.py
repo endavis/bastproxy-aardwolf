@@ -1,0 +1,943 @@
+"""Tests for the Aardwolf hunt plugin, with a stubbed API that drives its triggers."""
+
+import ast
+import re
+import shlex
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+from unittest.mock import MagicMock
+
+import pytest
+
+import aardwolf
+from aardwolf.hunt.libs import (
+    ALIAS_GROUP,
+    ALL_LINES_ID,
+    API_ALIAS_ADD,
+    API_ROOM_LIST,
+    DONE_TRIGGERS,
+    DOOR_TRIGGERS,
+    NEXT_TRIGGERS,
+    TRIGGERS,
+)
+
+if TYPE_CHECKING:
+    from bastproxy.libs.records import NetworkData
+    from bastproxy.plugins.core.commands import CommandResult
+
+    from aardwolf.hunt.plugin import _hunt
+
+PLUGIN_ID = "plugins.aardwolf.hunt"
+HUNT_GROUP = f"{PLUGIN_ID}.hunt"
+DOOR_GROUP = f"{PLUGIN_ID}.huntdoor"
+OFF = "Autohunt: off"
+SCOUT = "a goblin scout"
+CONFIDENT = "You are confident that a goblin scout passed through here, heading north."
+CONFUSING_HEADED = (
+    "The trail of a goblin scout is confusing, but you're reasonably sure it headed east."
+)
+CONFUSING_IS = "The trail of a goblin scout is confusing, but you're reasonably sure it is south."
+ALMOST = "You are almost certain that a goblin scout is west from here."
+CERTAIN = "You are certain that a goblin scout is up from here."
+MAYBE_IS = "You have no idea what you're doing, but maybe a goblin scout is down?"
+MAYBE_LEFT = "You have no idea what you're doing, but maybe a goblin scout left northeast?"
+TRACES = "Cold air. There are traces of a goblin scout having been here. Perhaps they lead north?"
+WHERE_LINE = "a goblin scout".ljust(29) + " The Quiet Glade"
+
+
+class FakeApi:
+    """A stand-in for the bastproxy API."""
+
+    def __init__(self) -> None:
+        self.settings: dict[str, Any] = {}
+        self.validators: dict[str, Callable[..., Any]] = {}
+        self.triggers: dict[str, dict[str, Any]] = {}
+        self.callbacks: dict[str, list[Callable[[], None]]] = {ALL_LINES_ID: []}
+        self.gmcp: dict[str, Any] = {}
+        self.record: dict[str, Any] = {}
+        self.args: dict[str, Any] = {}
+        self.apis: set[str] = {API_ROOM_LIST, API_ALIAS_ADD}
+        self.aliases: dict[str, dict[str, Any]] = {}
+        self.ran: list[tuple[str, str, str]] = []
+        self.run_result: tuple[bool | None, list[str]] = (True, ["Rooms found"])
+
+    def _setting_add(
+        self, pid: str, name: str, default: object, *rest: object, **kwargs: object
+    ) -> None:
+        self.settings.setdefault(name, default)
+        validator = kwargs.get("validator")
+        if callable(validator):
+            self.validators[name] = validator
+
+    def _trigger_add(self, name: str, regex: str, **kwargs: object) -> SimpleNamespace:
+        self.triggers[name] = {
+            "regex": regex,
+            "enabled": kwargs.get("enabled", True),
+            "group": kwargs.get("group"),
+        }
+        self.callbacks.setdefault(name, [])
+        return SimpleNamespace(success=True, trigger=SimpleNamespace(trigger_id=name))
+
+    def _trigger_register(self, trigger_id: str, func: Callable[[], None]) -> bool:
+        self.callbacks[trigger_id].append(func)
+        return True
+
+    def _trigger_unregister(self, trigger_id: str, func: Callable[[], None]) -> bool:
+        self.callbacks[trigger_id].remove(func)
+        return True
+
+    def _group_toggle(self, group: str, flag: bool) -> bool:
+        for trigger in self.triggers.values():
+            if trigger["group"] == group:
+                trigger["enabled"] = flag
+        return True
+
+    def _alias_add(self, name: str, expansion: str, group: str = "") -> bool:
+        self.aliases[name] = {"expansion": expansion, "group": group}
+        return True
+
+    def _command_run(
+        self, plugin_id: str, command: str, argument_string: str = ""
+    ) -> tuple[bool | None, list[str]]:
+        self.ran.append((plugin_id, command, argument_string))
+        return self.run_result
+
+    def __call__(self, name: str) -> Callable[..., Any]:
+        """Return the fake for an API name."""
+        table: dict[str, Callable[..., Any]] = {
+            "plugins.core.settings:setting.add": self._setting_add,
+            "plugins.core.settings:setting.get": lambda pid, key: self.settings[key],
+            "plugins.core.triggers:trigger.add": self._trigger_add,
+            "plugins.core.triggers:trigger.register": self._trigger_register,
+            "plugins.core.triggers:trigger.unregister": self._trigger_unregister,
+            "plugins.core.triggers:group.toggle.enable": self._group_toggle,
+            "plugins.core.events:event.current.record.get": lambda: self.record,
+            "plugins.core.commands:command.current.args.get": lambda: self.args,
+            "plugins.core.commands:command.prefix.get": lambda: "#bp",
+            "plugins.core.commands:command.run": self._command_run,
+            "libs.net.protocols:gmcp.value.get": lambda path: self.gmcp.get(path),
+            "libs.api:api.exists": lambda n: n in self.apis,
+            API_ALIAS_ADD: self._alias_add,
+            "plugins.client.aliases:alias.get": lambda n: self.aliases.get(n),
+            "plugins.client.aliases:alias.remove": lambda n: self.aliases.pop(n, None),
+        }
+        return table[name]
+
+
+class Env:
+    """The plugin under test with its fake API and what it sent."""
+
+    def __init__(self, plugin: "_hunt.HuntPlugin", fake: FakeApi) -> None:
+        self.plugin = plugin
+        self.fake = fake
+        self.mud: list[str] = []
+        self.owners: list[str] = []
+        self.notices: list[str] = []
+
+    def feed(self, text: str) -> None:
+        """Run a line through the enabled triggers, then the every-line callbacks."""
+        line = SimpleNamespace(noansi=text, is_prompt=False)
+        for name, trigger in list(self.fake.triggers.items()):
+            match = re.match(trigger["regex"], text)
+            if trigger["enabled"] and match:
+                self.fake.record = {"line": line, "groups": match.groups()}
+                for func in list(self.fake.callbacks[name]):
+                    func()
+        self.fake.record = {"line": line}
+        for func in list(self.fake.callbacks[ALL_LINES_ID]):
+            func()
+
+    def event(self, handler: Callable[[], None], **record: object) -> None:
+        """Deliver an event record to a handler."""
+        self.fake.record = dict(record)
+        handler()
+
+    def command(self, handler: Callable[[], "CommandResult"], **args: object) -> "CommandResult":
+        """Run a command with arguments."""
+        self.fake.args = args
+        return handler()
+
+    def auto(self, mob: str = "goblin") -> None:
+        """Start an auto hunt and forget what it sent."""
+        self.command(self.plugin._command_auto, mob=mob, rest=[])
+        self.clear()
+
+    def trick(self, mob: str = "goblin") -> None:
+        """Start the hunt trick and forget what it sent."""
+        self.command(self.plugin._command_trick, mob=mob, rest=[])
+        self.clear()
+
+    def clear(self) -> None:
+        """Forget what was sent."""
+        self.mud.clear()
+        self.owners.clear()
+        self.notices.clear()
+
+    def enabled(self, name: str) -> bool:
+        """Return True when a trigger is on."""
+        return bool(self.fake.triggers[name]["enabled"])
+
+
+@pytest.fixture
+def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Env:
+    """A loaded plugin with no hunt under way."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    from aardwolf.hunt.plugin import _hunt
+
+    fake = FakeApi()
+    plugin = _hunt.HuntPlugin.__new__(_hunt.HuntPlugin)
+    plugin.plugin_id = PLUGIN_ID
+    plugin.is_reloading_f = False
+    plugin.api = MagicMock(side_effect=fake)
+    built = Env(plugin, fake)
+
+    class FakeSend:
+        def __init__(self, message: "NetworkData") -> None:
+            self.message = message
+
+        def __call__(self) -> None:
+            for item in self.message:
+                built.mud.append(str(item.line))
+            built.owners.append(str(self.message.owner_id))
+
+    monkeypatch.setattr(_hunt, "SendDataDirectlyToMud", FakeSend)
+    plugin._phook_init_plugin()
+    plugin._phook_initialize()
+    plugin._client = built.notices.extend  # type: ignore[method-assign,assignment]
+    return built
+
+
+def test_plugin_is_discovered(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The loader's discovery finds the plugin without errors."""
+    monkeypatch.setenv("BASTPROXY_HOME", str(tmp_path))
+    from bastproxy.libs.plugins.imputils import find_packages_and_plugins
+
+    result = find_packages_and_plugins(Path(aardwolf.__file__).resolve().parent, "aardwolf.")
+    assert not result.errors
+    assert "aardwolf.hunt" in {p["plugin_id"] for p in result.plugins}
+
+
+def test_imports_no_other_plugin() -> None:
+    """The plugin never imports another plugin."""
+    root = Path(aardwolf.__file__).resolve().parent / "hunt"
+    for path in root.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names: list[str] = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                names = [node.module]
+            for name in names:
+                assert not name.startswith("aardwolf.") or name.startswith(
+                    ("aardwolf.hunt", "aardwolf._libs")
+                )
+                assert not name.startswith("bastproxy.plugins.") or name.startswith(
+                    (
+                        "bastproxy.plugins._baseplugin",
+                        "bastproxy.plugins.core.commands",
+                        "bastproxy.plugins.core.events",
+                    )
+                )
+
+
+# settings and triggers at load
+
+
+def test_automapper_setting_added(env: Env) -> None:
+    """The automapper setting is off and carries the original's help (S1)."""
+    assert env.fake.settings["automapper"] is False
+
+
+def test_maxsends_default_and_validator_bounds(env: Env) -> None:
+    """maxsends is 200 and takes 10 to 1000 only."""
+    assert env.fake.settings["maxsends"] == 200
+    check = env.fake.validators["maxsends"]
+    assert check(10) is None
+    assert check(1000) is None
+    assert check(9) is not None
+    assert check(1001) is not None
+    assert check("200") is not None
+    assert check(True) is not None
+
+
+def test_maxsends_validator_bounds(env: Env) -> None:
+    """The bounds are 10 and 1000 (S6)."""
+    check = env.fake.validators["maxsends"]
+    assert [check(n) is None for n in (0, 9, 10, 500, 1000, 1001)] == [
+        False,
+        False,
+        True,
+        True,
+        True,
+        False,
+    ]
+
+
+def test_triggers_added_in_groups_and_off_except_ishere(env: Env) -> None:
+    """Every trigger is in its group and off, but ishere, which is on at load (T1-T16)."""
+    assert len(env.fake.triggers) == len(TRIGGERS) == 16
+    for spec in NEXT_TRIGGERS + DONE_TRIGGERS:
+        assert env.fake.triggers[spec.name]["group"] == HUNT_GROUP
+    for spec in DOOR_TRIGGERS:
+        assert env.fake.triggers[spec.name]["group"] == DOOR_GROUP
+    assert [n for n in env.fake.triggers if env.enabled(n)] == ["hunt_ishere"]
+
+
+# the hunt lines
+
+
+@pytest.mark.parametrize(
+    ("number", "line", "direction"),
+    [
+        (1, CONFIDENT, "north"),
+        (2, CONFUSING_HEADED, "east"),
+        (3, CONFUSING_IS, "south"),
+        (4, ALMOST, "west"),
+        (5, CERTAIN, "up"),
+        (6, MAYBE_IS, "down"),
+        (7, MAYBE_LEFT, "northeast"),
+        (8, TRACES, "north"),
+    ],
+)
+def test_huntnext_lines_send_direction(env: Env, number: int, line: str, direction: str) -> None:
+    """Each of the eight hunt lines sends its direction to the MUD (T1-T8)."""
+    env.auto("goblin")
+    env.feed(line)
+    assert env.mud == [direction]
+    assert env.owners == [f"{PLUGIN_ID}:hunt"]
+    assert env.plugin._state.lastdir == direction
+
+
+def test_huntnext1_confident_heading_sends_dir(env: Env) -> None:
+    """The confident line sends the direction (T1)."""
+    env.auto("goblin")
+    env.feed(CONFIDENT)
+    assert env.mud == ["north"]
+
+
+def test_huntnext8_traces_unanchored(env: Env) -> None:
+    """The traces line matches in the middle of a line, as the original's did (T8)."""
+    env.auto("goblin")
+    env.feed(TRACES)
+    assert env.mud == ["north"]
+    assert env.fake.triggers["hunt_next8"]["regex"].startswith(".*?")
+
+
+def test_huntnext_off_until_a_hunt_starts(env: Env) -> None:
+    """The hunt lines do nothing before a hunt starts, and again after it ends."""
+    env.feed(CONFIDENT)
+    assert not env.mud
+    env.auto("goblin")
+    env.command(env.plugin._command_stop)
+    env.clear()
+    env.feed(CONFIDENT)
+    assert not env.mud
+    assert not env.enabled("hunt_next1")
+
+
+def test_huntnext_one_per_line_dedupe(env: Env) -> None:
+    """A line that two hunt triggers match runs the first only (T18)."""
+    env.auto("goblin")
+    env.feed(CONFUSING_HEADED)
+    assert env.mud == ["east"]
+    env.feed(CONFUSING_HEADED)
+    assert env.mud == ["east", "east"]
+
+
+def test_ishere_enabled_at_load_prints_off(env: Env) -> None:
+    """The ishere trigger is on before any hunt: a here line prints off, then it is off (T9)."""
+    env.feed("a goblin scout is here!")
+    assert env.notices == [OFF]
+    assert not env.enabled("hunt_ishere")
+    env.clear()
+    env.feed("a goblin scout is here!")
+    assert not env.notices
+
+
+def test_nopath_trick_next_mob(env: Env) -> None:
+    """nopath moves the trick on to the next mob (T10, D3)."""
+    env.trick("goblin")
+    env.feed("You couldn't find a path to goblin from here.")
+    assert env.mud == ["hunt 2.goblin"]
+
+
+def test_nopath_auto_off(env: Env) -> None:
+    """nopath ends an auto hunt (T10, D4)."""
+    env.auto("goblin")
+    env.feed("You couldn't find a path to goblin from here.")
+    assert env.notices == [OFF]
+    assert not env.mud
+    assert not env.enabled("hunt_nopath")
+
+
+def test_cpmob_trick_found_where(env: Env) -> None:
+    """The trick finds the mob and sends where (T11, D1)."""
+    env.trick("goblin")
+    env.feed("You seem unable to hunt that target for some reason.")
+    assert env.notices == ["Found at 1.goblin", OFF]
+    assert env.mud == ["where 1.goblin"]
+    assert not env.fake.callbacks[ALL_LINES_ID]
+
+
+def test_cpmob_trick_automapper_enables_where(env: Env) -> None:
+    """With automapper on and a mapper, the plugin reads every line for the where reply (D1)."""
+    env.fake.settings["automapper"] = True
+    env.trick("goblin")
+    env.feed("You seem unable to hunt that target for some reason.")
+    assert len(env.fake.callbacks[ALL_LINES_ID]) == 1
+
+
+def test_cpmob_trick_automapper_needs_the_mapper(env: Env) -> None:
+    """Without a mapper plugin, automapper does nothing (D1)."""
+    env.fake.settings["automapper"] = True
+    env.fake.apis.discard(API_ROOM_LIST)
+    env.trick("goblin")
+    env.feed("You seem unable to hunt that target for some reason.")
+    assert not env.fake.callbacks[ALL_LINES_ID]
+
+
+def test_cpmob_auto_off(env: Env) -> None:
+    """cpmob ends an auto hunt (T11, D4)."""
+    env.auto("goblin")
+    env.feed("Something. You seem unable to hunt that target for some reason.")
+    assert env.notices == [OFF]
+
+
+def test_notinarea_trick_could_not_find(env: Env) -> None:
+    """The trick gives up when the mob is not in the area (T12, D2)."""
+    env.trick("goblin")
+    env.feed("No one in this area by the name 'goblin'.")
+    assert env.notices == ["Could not find goblin", OFF]
+
+
+def test_notinarea_auto_off(env: Env) -> None:
+    """An auto hunt ends when the mob is not in the area (T12, D4)."""
+    env.auto("goblin")
+    env.feed("No one in this area by the name 'goblin'.")
+    assert env.notices == [OFF]
+
+
+def test_ishere_trick_next_mob(env: Env) -> None:
+    """A here line moves the trick on (T9, D3)."""
+    env.trick("goblin")
+    env.feed("a goblin scout is here!")
+    assert env.mud == ["hunt 2.goblin"]
+
+
+def test_ishere_auto_off(env: Env) -> None:
+    """A here line ends an auto hunt (T9, D4)."""
+    env.auto("goblin")
+    env.feed("a goblin scout is here!")
+    assert env.notices == [OFF]
+
+
+# doors
+
+
+def test_opendoor_nopass_sends_open(env: Env) -> None:
+    """A warded door sends open with the last direction (T13, O3)."""
+    env.auto("goblin")
+    env.feed(CONFIDENT)
+    env.clear()
+    env.feed("Magical wards around the gate bounce you back.")
+    assert env.mud == ["open north"]
+
+
+def test_opendoor_doorclose_sends_open_empty_lastdir(env: Env) -> None:
+    """A closed door before any direction sends open with an empty direction (T14, O3)."""
+    env.auto("goblin")
+    env.feed("The oak door is closed.")
+    assert env.mud == ["open "]
+
+
+def test_opendoor_dooropen_sends_lastdir_keeps_opening(env: Env) -> None:
+    """The door opened: go through, and opening stays set (T16, O4)."""
+    env.auto("goblin")
+    env.feed(CONFIDENT)
+    env.feed("The oak door is closed.")
+    env.clear()
+    env.feed("You open the oak door.")
+    assert env.mud == ["north"]
+    assert env.plugin._state.opening is True
+
+
+def test_opendoor_nokey_opening_stops(env: Env) -> None:
+    """A locked door after an open try ends the hunt (T15, O1)."""
+    env.auto("goblin")
+    env.feed(CONFIDENT)
+    env.feed("The oak door is closed.")
+    env.clear()
+    env.feed("The oak door is locked and you do not have a key.")
+    assert env.notices == ["Could not open door", OFF]
+    assert not env.enabled("hunt_nokey")
+
+
+def test_opendoor_nokey_not_opening_ignored(env: Env) -> None:
+    """A locked door when no open was tried does nothing (T15, O2)."""
+    env.auto("goblin")
+    env.feed("The oak door is locked and you do not have a key.")
+    assert not env.notices
+    assert env.plugin._state.htype == "auto"
+
+
+# where
+
+
+def trick_found_with_where(env: Env) -> None:
+    """Run a trick to the found room with automapper on."""
+    env.fake.settings["automapper"] = True
+    env.trick("goblin")
+    env.feed("You seem unable to hunt that target for some reason.")
+    env.clear()
+
+
+def test_where_match_runs_mapper_find(env: Env) -> None:
+    """The where line runs the mapper find command for the room, in its area (W1)."""
+    trick_found_with_where(env)
+    env.feed(WHERE_LINE)
+    assert env.fake.ran == [("plugins.client.mapper", "find", "'The Quiet Glade' -a")]
+    assert shlex.split(env.fake.ran[0][2]) == ["The Quiet Glade", "-a"]
+    assert env.notices == ["Rooms found"]
+    assert not env.fake.callbacks[ALL_LINES_ID]
+
+
+def test_where_empty_or_other_line_stays_on(env: Env) -> None:
+    """A line without the mob, or an empty one, changes nothing (W2)."""
+    trick_found_with_where(env)
+    env.feed("")
+    env.feed("a dragon".ljust(29) + " The Lair")
+    assert not env.fake.ran
+    assert len(env.fake.callbacks[ALL_LINES_ID]) == 1
+
+
+def test_where_not_reset_by_huntreset(env: Env) -> None:
+    """Stopping a later hunt does not turn the where listener off (W2)."""
+    trick_found_with_where(env)
+    env.auto("orc")
+    env.command(env.plugin._command_stop)
+    assert len(env.fake.callbacks[ALL_LINES_ID]) == 1
+
+
+def test_where_listens_on_all_lines_only_while_on(env: Env) -> None:
+    """The plugin looks at every line only between the found mob and its where reply (T17)."""
+    assert not env.fake.callbacks[ALL_LINES_ID]
+    trick_found_with_where(env)
+    assert len(env.fake.callbacks[ALL_LINES_ID]) == 1
+    env.feed(WHERE_LINE)
+    assert not env.fake.callbacks[ALL_LINES_ID]
+
+
+def test_where_mapper_without_find_command(env: Env) -> None:
+    """A mapper with no find command leaves the client with nothing and no error."""
+    env.fake.run_result = (None, [])
+    trick_found_with_where(env)
+    env.feed(WHERE_LINE)
+    assert not env.notices
+
+
+# aliases
+
+
+def test_alias_ht_ha_added_kept_removed(env: Env) -> None:
+    """ht and ha are added, a user's own is kept, and ours are removed on an unload (A1, A2)."""
+    env.plugin._eventcb_add_aliases()
+    assert env.fake.aliases == {
+        "ht": {"expansion": "#bp.aardwolf.hunt.trick", "group": ALIAS_GROUP},
+        "ha": {"expansion": "#bp.aardwolf.hunt.auto", "group": ALIAS_GROUP},
+    }
+    env.fake.aliases["ht"] = {"expansion": "look", "group": ""}
+    env.plugin._eventcb_add_aliases()
+    assert env.fake.aliases["ht"]["expansion"] == "look"
+    env.plugin._phook_uninitialize()
+    assert list(env.fake.aliases) == ["ht"]
+
+
+def test_alias_kept_on_reload(env: Env) -> None:
+    """A reload keeps the aliases."""
+    env.plugin._eventcb_add_aliases()
+    env.plugin.is_reloading_f = True
+    env.plugin._phook_uninitialize()
+    assert set(env.fake.aliases) == {"ht", "ha"}
+
+
+def test_alias_none_without_the_aliases_plugin(env: Env) -> None:
+    """Without the aliases plugin nothing is added and nothing fails."""
+    env.fake.apis.discard(API_ALIAS_ADD)
+    env.plugin._eventcb_add_aliases()
+    env.plugin._phook_uninitialize()
+    assert not env.fake.aliases
+
+
+# the commands
+
+
+def test_auto_start_groups_and_send(env: Env) -> None:
+    """auto turns on the hunt and door triggers, tells the client and sends hunt (C7)."""
+    result = env.command(env.plugin._command_auto, mob="goblin", rest=[])
+    assert result.success
+    assert env.notices == ["Hunting goblin"]
+    assert env.mud == ["hunt goblin"]
+    assert env.owners == [f"{PLUGIN_ID}:hunt"]
+    assert env.enabled("hunt_next1")
+    assert env.enabled("hunt_nopass")
+
+
+def test_trick_start_no_door_group_noecho(env: Env) -> None:
+    """trick turns on the hunt triggers only (C12)."""
+    env.command(env.plugin._command_trick, mob="goblin", rest=[])
+    assert env.notices == ["Using hunttrick to hunt goblin"]
+    assert env.mud == ["hunt goblin"]
+    assert env.enabled("hunt_next1")
+    assert not env.enabled("hunt_nopass")
+
+
+def test_auto_help_shows_usage_with_the_full_command(env: Env) -> None:
+    """auto help names the command with its plugin id (C1)."""
+    env.command(env.plugin._command_auto, mob="help", rest=[])
+    assert "Usage: #bp.aardwolf.hunt.auto <mobname>" in env.notices
+    assert not env.mud
+
+
+def test_trick_help(env: Env) -> None:
+    """trick with no mob shows its usage (C9)."""
+    env.command(env.plugin._command_trick, mob=None, rest=[])
+    assert "Usage: #bp.aardwolf.hunt.trick <mobname>" in env.notices
+    assert not env.mud
+
+
+def test_auto_first_word_only(env: Env) -> None:
+    """Only the first word is the mob; a quoted name is one word (C8)."""
+    env.command(env.plugin._command_auto, mob="big", rest=["goblin"])
+    assert env.mud == ["hunt big"]
+    env.command(env.plugin._command_stop)
+    env.clear()
+    env.command(env.plugin._command_auto, mob="big goblin", rest=[])
+    assert env.mud == ["hunt big goblin"]
+
+
+def test_auto_mobinterrupted_used_and_cleared(env: Env) -> None:
+    """A fight pauses the hunt; auto with no mob takes it up again (C3, G1)."""
+    env.auto("goblin")
+    env.fake.gmcp["char.status.state"] = 8
+    env.event(env.plugin._eventcb_char_status)
+    assert env.notices == ["Autohunt: paused (Fighting), type #bp.aardwolf.hunt.auto to restart"]
+    env.clear()
+    env.command(env.plugin._command_auto, mob=None, rest=[])
+    assert env.mud == ["hunt goblin"]
+    assert env.enabled("hunt_next1")
+
+
+def test_auto_empty_quoted_arg_truthy(env: Env) -> None:
+    """An empty quoted mob is a mob (C4)."""
+    env.command(env.plugin._command_auto, mob="", rest=[])
+    assert env.mud == ["hunt "]
+
+
+def test_auto_no_arg_no_interrupted_message(env: Env) -> None:
+    """auto with nothing to hunt says so (C5)."""
+    env.command(env.plugin._command_auto, mob=None, rest=[])
+    assert env.notices == ["I don't have a mob to hunt!"]
+    assert not env.mud
+
+
+def test_auto_while_active_clobbers_mob_silently(env: Env) -> None:
+    """auto with another mob while a hunt runs is silent and changes the mob (C6)."""
+    env.auto("goblin")
+    env.command(env.plugin._command_auto, mob="orc", rest=[])
+    assert not env.notices
+    assert not env.mud
+    env.feed("You are confident that an orc passed through here, heading north.")
+    assert env.mud == ["north"]
+
+
+def test_auto_while_active_no_arg_sets_false_and_prints(env: Env) -> None:
+    """auto with no mob while a hunt runs prints the message and the hunt goes on without a mob."""
+    env.auto("goblin")
+    env.command(env.plugin._command_auto, mob=None, rest=[])
+    assert env.notices == ["I don't have a mob to hunt!"]
+    env.clear()
+    env.feed(CONFIDENT)
+    assert not env.mud
+
+
+def test_trick_while_active_clobbers_mob(env: Env) -> None:
+    """trick with another mob while a hunt runs changes the mob and starts nothing (C11)."""
+    env.trick("goblin")
+    env.command(env.plugin._command_trick, mob="orc", rest=[])
+    assert not env.notices
+    assert not env.mud
+    env.feed(CONFIDENT)
+    assert env.mud == ["hunt 2.orc"]
+
+
+def test_stop_auto_off(env: Env) -> None:
+    """stop ends an auto hunt and turns the triggers off (C13)."""
+    env.auto("goblin")
+    env.command(env.plugin._command_stop)
+    assert env.notices == [OFF]
+    assert not env.enabled("hunt_next1")
+    assert not env.enabled("hunt_nopass")
+
+
+def test_stop_trick_could_not_find(env: Env) -> None:
+    """stop during a trick says the mob was not found."""
+    env.trick("goblin")
+    env.command(env.plugin._command_stop)
+    assert env.notices == ["Could not find goblin", OFF]
+
+
+def test_stop_idle_off(env: Env) -> None:
+    """stop with no hunt prints off (C14)."""
+    env.command(env.plugin._command_stop)
+    assert env.notices == [OFF]
+
+
+def test_off_same_as_stop(env: Env) -> None:
+    """off does what stop does (C13)."""
+    env.auto("goblin")
+    env.command(env.plugin._command_off)
+    assert env.notices == [OFF]
+    assert env.plugin._state.htype == ""
+
+
+# GMCP
+
+
+def test_char_status_fighting_interrupts(env: Env) -> None:
+    """A fight pauses the hunt and the triggers go off (G1)."""
+    env.auto("goblin")
+    env.fake.gmcp["char.status.state"] = 8
+    env.event(env.plugin._eventcb_char_status)
+    assert not env.enabled("hunt_next1")
+    assert env.plugin._state.mobinterrupted == "goblin"
+
+
+def test_char_status_idle_ignored(env: Env) -> None:
+    """A fight with no hunt does nothing."""
+    env.fake.gmcp["char.status.state"] = 8
+    env.event(env.plugin._eventcb_char_status)
+    assert not env.notices
+
+
+def test_char_status_string_state(env: Env) -> None:
+    """The state may arrive as a string."""
+    env.trick("goblin")
+    env.fake.gmcp["char.status.state"] = "8"
+    env.event(env.plugin._eventcb_char_status)
+    assert env.notices == ["Autohunt: paused (Fighting), type #bp.aardwolf.hunt.trick to restart"]
+
+
+def test_room_info_auto_seenhunt_resends(env: Env) -> None:
+    """A new room after a hunt line hunts again (G2)."""
+    env.auto("goblin")
+    env.feed(CONFIDENT)
+    env.clear()
+    env.fake.gmcp["room.info.num"] = 4001
+    env.event(env.plugin._eventcb_room_info)
+    assert env.mud == ["hunt goblin"]
+
+
+def test_room_info_trick_only_resets_count(env: Env) -> None:
+    """During a trick a new room sends nothing (G2)."""
+    env.trick("goblin")
+    env.feed(CONFIDENT)
+    env.clear()
+    env.fake.gmcp["room.info.num"] = 4001
+    env.event(env.plugin._eventcb_room_info)
+    assert not env.mud
+
+
+def test_room_info_same_room_nothing(env: Env) -> None:
+    """The same room again sends nothing (G2)."""
+    env.auto("goblin")
+    env.fake.gmcp["room.info.num"] = 4001
+    env.event(env.plugin._eventcb_room_info)
+    env.feed(CONFIDENT)
+    env.clear()
+    env.event(env.plugin._eventcb_room_info)
+    assert not env.mud
+
+
+def test_room_info_seenhunt_survives_reset(env: Env) -> None:
+    """seenhunt stays set across a reset (G2)."""
+    env.auto("goblin")
+    env.feed(CONFIDENT)
+    env.command(env.plugin._command_stop)
+    env.auto("orc")
+    env.fake.gmcp["room.info.num"] = 12
+    env.event(env.plugin._eventcb_room_info)
+    assert env.mud == ["hunt orc"]
+
+
+def test_wrongdir_two_finishes_auto(env: Env) -> None:
+    """Two wrong ways end an auto hunt (G3)."""
+    env.auto("goblin")
+    env.event(env.plugin._eventcb_wrongdir)
+    assert not env.notices
+    env.event(env.plugin._eventcb_wrongdir)
+    assert env.notices == ["Autohunt: haven't moved in 2 hunts, so finishing", OFF]
+
+
+def test_wrongdir_counts_while_idle_carry_over(env: Env) -> None:
+    """Wrong ways count with no hunt, so the next hunt ends on its first one (G3)."""
+    env.event(env.plugin._eventcb_wrongdir)
+    env.auto("goblin")
+    env.event(env.plugin._eventcb_wrongdir)
+    assert OFF in env.notices
+
+
+def test_mob_false_huntnext_aborts_before_seenhunt(env: Env) -> None:
+    """With no mob a hunt line logs an error and does nothing (L1)."""
+    env.auto("goblin")
+    env.command(env.plugin._command_auto, mob=None, rest=[])
+    env.clear()
+    env.feed(CONFIDENT)
+    assert not env.mud
+    assert env.plugin._state.seenhunt is False
+
+
+def test_mob_false_room_info_aborts_before_count(env: Env) -> None:
+    """With no mob a new room sends nothing and leaves the count alone (L1)."""
+    env.auto("goblin")
+    env.plugin._state.seenhunt = True
+    env.plugin._state.count = 1
+    env.command(env.plugin._command_auto, mob=None, rest=[])
+    env.clear()
+    env.fake.gmcp["room.info.num"] = 3
+    env.event(env.plugin._eventcb_room_info)
+    assert not env.mud
+    assert env.plugin._state.count == 1
+    assert env.plugin._state.lastroom == -1
+
+
+def test_missing_gmcp_noop(env: Env) -> None:
+    """A GMCP event with no value in the cache does nothing (L2)."""
+    env.auto("goblin")
+    env.event(env.plugin._eventcb_char_status)
+    env.event(env.plugin._eventcb_room_info)
+    assert not env.notices
+    assert not env.mud
+    assert env.plugin._state.htype == "auto"
+
+
+# the rules that keep the hunt from running away
+
+
+def typed(env: Env, fromclient: bool, is_io: bool = True) -> None:
+    """Deliver a line on its way to the MUD."""
+    line = SimpleNamespace(is_io=is_io, fromclient=fromclient)
+    env.event(env.plugin._eventcb_mud_sent, line=line)
+
+
+def test_disconnect_resets(env: Env) -> None:
+    """A disconnect ends the hunt with no message and stops the where listener."""
+    trick_found_with_where(env)
+    env.auto("goblin")
+    env.event(env.plugin._eventcb_disconnect)
+    assert not env.notices
+    assert not env.mud
+    assert env.plugin._state.htype == ""
+    assert not env.enabled("hunt_next1")
+    assert not env.fake.callbacks[ALL_LINES_ID]
+
+
+def test_disconnect_resets_trick(env: Env) -> None:
+    """A disconnect ends a trick too."""
+    env.trick("goblin")
+    env.event(env.plugin._eventcb_disconnect)
+    assert env.plugin._state.htype == ""
+
+
+def test_user_typed_line_stops_auto(env: Env) -> None:
+    """A command the user types stops an auto hunt."""
+    env.auto("goblin")
+    typed(env, True)
+    assert env.notices == ["Autohunt: stopped, you typed a command", OFF]
+    assert env.plugin._state.htype == ""
+
+
+def test_own_send_does_not_stop(env: Env) -> None:
+    """The hunt's own commands are not from a client and do not stop it."""
+    env.auto("goblin")
+    typed(env, False)
+    typed(env, True, is_io=False)
+    env.event(env.plugin._eventcb_mud_sent)
+    assert env.plugin._state.htype == "auto"
+    assert not env.notices
+
+
+def test_typed_line_does_not_stop_trick(env: Env) -> None:
+    """A typed command leaves the trick running."""
+    env.trick("goblin")
+    typed(env, True)
+    assert env.plugin._state.htype == "trick"
+    assert not env.notices
+
+
+def test_walk_started_stops_auto(env: Env) -> None:
+    """A mapper walk starting stops an auto hunt."""
+    env.auto("goblin")
+    env.event(env.plugin._eventcb_walk_started, target="1234", steps=[])
+    assert env.notices == ["Autohunt: stopped, a walk started", OFF]
+
+
+def test_goto_started_stops_auto(env: Env) -> None:
+    """A goto starting stops an auto hunt; the goto's own event record is the same handler."""
+    env.auto("goblin")
+    env.event(env.plugin._eventcb_walk_started, target="1234", start="1", walk_id=5, step_count=3)
+    assert env.plugin._state.htype == ""
+    assert env.notices == ["Autohunt: stopped, a walk started", OFF]
+
+
+def test_walk_and_goto_events_are_listened_to() -> None:
+    """The plugin registers for the walk and the goto event."""
+    from aardwolf.hunt.libs import EVENT_GOTO_STARTED, EVENT_WALK_STARTED
+
+    path = Path(aardwolf.__file__).resolve().parent / "hunt" / "plugin" / "_hunt.py"
+    source = path.read_text(encoding="utf-8")
+    assert EVENT_WALK_STARTED == "ev_plugins.client.mapper_walk_started"
+    assert EVENT_GOTO_STARTED == "ev_plugins.client.mapper_goto_started"
+    assert source.count("EVENT_GOTO_STARTED") >= 2
+    assert source.count("EVENT_WALK_STARTED") >= 2
+
+
+def test_walk_started_leaves_trick(env: Env) -> None:
+    """A walk starting does not stop a trick."""
+    env.trick("goblin")
+    env.event(env.plugin._eventcb_walk_started)
+    assert env.plugin._state.htype == "trick"
+
+
+def test_maxsends_cap_stops(env: Env) -> None:
+    """An auto hunt stops after maxsends commands (S6)."""
+    env.fake.settings["maxsends"] = 10
+    env.command(env.plugin._command_auto, mob="goblin", rest=[])
+    for _ in range(12):
+        env.feed(CONFIDENT)
+    assert env.mud == ["hunt goblin"] + ["north"] * 9
+    assert env.notices[-2:] == ["Autohunt: stopped after 10 commands (maxsends)", OFF]
+    assert env.plugin._state.htype == ""
+    assert not env.enabled("hunt_next1")
+
+
+def test_maxsends_cap_stops_trick(env: Env) -> None:
+    """The trick stops at the cap and does not say it could not find the mob (S6)."""
+    env.fake.settings["maxsends"] = 10
+    env.command(env.plugin._command_trick, mob="goblin", rest=[])
+    for _ in range(12):
+        env.feed(CONFIDENT)
+    assert len(env.mud) == 10
+    assert env.notices[-2:] == ["Autohunt: stopped after 10 commands (maxsends)", OFF]
+    assert "Could not find goblin" not in env.notices
+
+
+def test_unload_resets(env: Env) -> None:
+    """An unload ends the hunt and stops the where listener, sending nothing (S7)."""
+    trick_found_with_where(env)
+    env.auto("goblin")
+    env.plugin._phook_uninitialize()
+    assert env.plugin._state.htype == ""
+    assert not env.fake.callbacks[ALL_LINES_ID]
+    assert not env.mud

@@ -1,0 +1,217 @@
+---
+title: The hunt Plugin
+description: Hunt a mob room by room, or find the room it is in with the hunt trick
+audience:
+  - users
+  - contributors
+tags:
+  - aardwolf
+  - plugin
+  - hunt
+---
+
+# The hunt Plugin
+
+The `hunt` plugin uses Aardwolf's `hunt` command for you. `auto` follows the trail of a mob from
+room to room until it reaches it. `trick` uses the hunt trick (`hunt 2.goblin`, `hunt 3.goblin`, ...)
+to find which room a mob is in without walking there, and can hand that room to the mapper.
+
+## Loading
+
+The plugin id is `plugins.aardwolf.hunt`:
+
+```text
+#bp.core.pluginm.load plugins.aardwolf.hunt
+```
+
+It depends on the events, triggers, settings and commands core plugins and on the
+[connect plugin](connect.md) (which turns the GMCP on). It never imports another plugin. The
+mapper and the aliases plugin are optional and are found with `api.exists`. It is not required, so
+it does not load until asked.
+
+## I want to hunt a mob
+
+```text
+#bp.aardwolf.hunt.auto goblin
+```
+
+The plugin sends `hunt goblin`, reads the direction from the answer, goes that way and hunts again
+in each new room. It stops when the mob is here, when the hunt finds no path or no such mob in the
+area, after two wrong ways in a row, or at a locked door it cannot open. To stop it yourself:
+
+```text
+#bp.aardwolf.hunt.stop
+```
+
+Only the first word is the mob. For a name with spaces, quote it:
+
+```text
+#bp.aardwolf.hunt.auto "big goblin"
+```
+
+With `ha` (see the aliases below) it is shorter: `ha goblin`.
+
+## I want to hunt the mob a fight interrupted
+
+A fight (GMCP `char.status` state 8) pauses a hunt and keeps its mob. The plugin tells you:
+
+```text
+Autohunt: paused (Fighting), type #bp.aardwolf.hunt.auto to restart
+```
+
+When the fight is over, run `auto` without a mob. It is never restarted by itself:
+
+```text
+#bp.aardwolf.hunt.auto
+```
+
+## I want to find which room a mob is in
+
+```text
+#bp.aardwolf.hunt.trick goblin
+```
+
+The plugin sends `hunt goblin`, then `hunt 2.goblin`, `hunt 3.goblin`, and so on, each time the
+MUD answers with a trail or says the mob is here or unreachable. When the MUD says
+`You seem unable to hunt that target for some reason.`, the plugin takes the number it tried last as
+the mob found, tells you `Found at 3.goblin` and sends `where 3.goblin`. When no mob is found it says `Could not find goblin`.
+
+## I want the mapper to show the room the trick found
+
+Turn on `automapper` and have the mapper plugin loaded:
+
+```text
+#bp.aardwolf.hunt.set automapper True
+#bp.aardwolf.hunt.trick goblin
+```
+
+After `where 3.goblin`, the plugin reads the reply, takes the room name from the line that holds the
+mob, and runs `#bp.client.mapper.find "<room>" -a` for you, which lists the matching rooms of the
+current area. The mapper's output goes to your client.
+
+## I want to set a limit on the commands a hunt sends
+
+```text
+#bp.aardwolf.hunt.set maxsends 100
+```
+
+See Safety limits below.
+
+## Commands
+
+| Command | Meaning |
+| :--- | :--- |
+| `#bp.aardwolf.hunt.auto [mob]` | Hunt a mob room by room. With no mob, hunts the one a fight paused. `help` shows the usage. |
+| `#bp.aardwolf.hunt.trick <mob>` | Use the hunt trick to find the room of a mob. No mob, or `help`, shows the usage. |
+| `#bp.aardwolf.hunt.stop` | Stop the hunt. |
+| `#bp.aardwolf.hunt.off` | The same as `stop`. |
+| `#bp.aardwolf.hunt.set <setting> <value>` | Change a setting (core command). |
+
+## Settings
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `automapper` | `False` | Do an automatic mapper find of the room after the hunt trick found a mob. |
+| `maxsends` | `200` | The most commands one hunt sends to the MUD, 10 to 1000. |
+
+```text
+#bp.aardwolf.hunt.set automapper True
+#bp.aardwolf.hunt.set maxsends 100
+```
+
+## Aliases
+
+When the aliases plugin is loaded, the hunt plugin adds two aliases. They run the command at once:
+
+| Alias | Runs |
+| :--- | :--- |
+| `ht` | `#bp.aardwolf.hunt.trick` (`ht goblin`; `ht` alone shows the usage) |
+| `ha` | `#bp.aardwolf.hunt.auto` (`ha goblin`; `ha` alone hunts the mob a fight paused) |
+
+An alias with one of those names that you made yourself is left alone. The plugin removes its own
+aliases when it is unloaded, but not when it is reloaded.
+
+## Safety limits
+
+The hunt sends commands to the MUD on its own, so it is kept on a short leash:
+
+- **It starts only on your command**: `auto`, `trick`, `ha` or `ht`. After a fight it never
+  restarts itself.
+- **It stops on its own** when the mob is found or cannot be found, after two wrong ways in a row,
+  at a locked door, or when the connection drops.
+- **An auto hunt stops when you type a command** (`Autohunt: stopped, you typed a command`), and
+  when a mapper walk or a goto starts (`Autohunt: stopped, a walk started`). The hunt trick does not
+  stop on a typed command.
+- **`maxsends` caps the hunt.** Every command one hunt sends counts: `hunt`, each direction,
+  `open` and `where`. At the cap the plugin sends nothing more, says
+  `Autohunt: stopped after 200 commands (maxsends)` and `Autohunt: off`, and resets. The trick does
+  not add `Could not find`. The count starts again with each hunt.
+- **Unloading the plugin** ends the hunt and sends nothing.
+
+## Changes in the port
+
+The plugin follows the plugin it was ported from line by line; these are the differences, each of
+them decided with the owner:
+
+- **Commands.** The old `bh auto|trick|stop|off` become the commands above, with the core help,
+  `set` and `reset`, and the core's matching of a shortened command name. The header of `auto help`
+  says `hunt trick`, as the original's did, and the help has no colour.
+- **Aliases.** `ht` and `ha` are optional aliases from the aliases plugin and run at once; they are
+  not added without that plugin.
+- **The mob name.** A hunt line matches the mob you gave as a case insensitive piece of the name
+  (`half-orc` matches `A Half-Orc scout`), not as a Lua pattern. The same holds for the where line.
+- **Only the first word is the mob.** `#bp.aardwolf.hunt.auto big goblin` hunts `big`; quote
+  `"big goblin"` for the whole name.
+- **The sends.** The hunt's commands go straight to the MUD and are not shown to your client.
+- **Mapper.** The old `mapper area "<room>"` is `#bp.client.mapper.find <room> -a`.
+- **One trigger per line.** When two hunt triggers match a line, only the first one acts, as in the
+  original; the where reader and a hunt trigger both see the line.
+- **Fighting.** The `paused (Fighting)` message names `#bp.aardwolf.hunt.<auto|trick>` as the command
+  to restart, and reads the state from the GMCP `char.status` event.
+- **GMCP errors.** Where the original stopped with a script error, the plugin does nothing when a
+  GMCP value is missing. When the mob is `false` (see below), it stops the same step the error
+  stopped and writes an error to the log.
+- **Safety rules.** The disconnect reset, the stop on a typed command, a walk or a goto, and the
+  `maxsends` cap are new. The original did nothing on a disconnect and had no limit.
+
+Kept from the original, because they are how the plugin behaved:
+
+- `auto` with no mob and no interrupted hunt sets the mob to nothing and prints
+  `I don't have a mob to hunt!`, even when a hunt is under way. The hunt goes on without a mob and
+  its next hunt line ends in an error in the log.
+- `auto` or `trick` with a mob while a hunt is under way changes the mob and says nothing.
+- The `is here!` trigger is on as soon as the plugin loads, until the first reset: any
+  `<name> is here!` line prints `Autohunt: off` once.
+- Wrong ways are counted even while no hunt runs, and a new hunt may end on the first one.
+- A reset keeps the last direction, the interrupted mob and whether a hunt line was seen.
+
+## Events used
+
+- `ev_libs.net.mud_gmcp_char.status`, `ev_libs.net.mud_gmcp_room.info` and
+  `ev_libs.net.mud_gmcp_room.wrongdir`.
+- `ev_libs.net.mud_muddisconnect`.
+- `ev_to_mud_data_read`, for the lines a client typed.
+- mapper: `walk_started` and `goto_started`.
+- aliases: `aliases_loaded`, and the post startup event.
+
+## APIs used
+
+The mapper `room.list` (only to see that the mapper is loaded) and the mapper `find` command, run
+with `command.run`. The aliases `alias.add`, `alias.get` and `alias.remove`, when that plugin exists.
+GMCP `char.status.state` and `room.info.num`.
+
+## MUD output
+
+Made-up lines of the kind the plugin reads:
+
+```text
+You are confident that a goblin scout passed through here, heading north.
+The trail of a goblin scout is confusing, but you're reasonably sure it headed east.
+You are certain that a goblin scout is up from here.
+You have no idea what you're doing, but maybe a goblin scout left northeast?
+a goblin scout is here!
+You couldn't find a path to goblin from here.
+No one in this area by the name 'goblin'.
+The oak door is closed.
+You open the oak door.
+```
