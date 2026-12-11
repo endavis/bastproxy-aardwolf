@@ -30,6 +30,7 @@ from aardwolf.mapper.libs import (
     area_link,
     closed_directions,
     detail_matches,
+    direction_letter,
     door_direction,
     door_flags,
     exit_directions,
@@ -1008,3 +1009,30 @@ def test_step_portal_serial() -> None:
     assert step_portal_serial({"fromuid": "*", "dir": marker}) == 9
     assert step_portal_serial({"fromuid": "1", "dir": marker}) is None
     assert step_portal_serial({"fromuid": "*", "dir": "n"}) is None
+
+
+@pytest.mark.parametrize(
+    ("command", "letter"),
+    [
+        ("n", "n"),
+        ("down", "d"),
+        (" Down ", "d"),
+        ("NORTH", "n"),
+        ("up", "u"),
+        ("dow", None),
+        ("enter gate", None),
+        ("", None),
+        (5, None),
+    ],
+)
+def test_direction_letter(command: object, letter: str | None) -> None:
+    """A letter or a direction word is its plain direction; anything else is not."""
+    assert direction_letter(command) == letter
+
+
+def test_door_direction_counts_a_direction_word() -> None:
+    """A word step from a real room has its plain letter's door; from anywhere it has none."""
+    assert door_direction({"fromuid": "1", "dir": "down"}) == "d"
+    assert door_direction({"fromuid": "1", "dir": "East"}) == "e"
+    assert door_direction({"fromuid": "*", "dir": "down"}) is None
+    assert door_direction({"fromuid": "**", "dir": "down"}) is None
