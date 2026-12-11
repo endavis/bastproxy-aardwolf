@@ -16,8 +16,10 @@ from ._statwin import (
     TEXT_COLOUR,
     WHITE,
     LinkLine,
+    LinkSegment,
     RowDetail,
     TabContent,
+    cell_line,
     convert_time,
     dash_line,
     escape,
@@ -25,7 +27,6 @@ from ._statwin import (
     format_time,
     gq_last_n_line,
     header_line,
-    key_lines,
     last_n_line,
     level_parts,
     lua_d,
@@ -33,9 +34,13 @@ from ._statwin import (
     lua_tostring,
     readable_number,
     seconds_to_dhms,
+    tooltip_text,
 )
 
 RED = "@R"
+
+# a web view has no popup on hover: the mobs are the lines of the expanded row
+MOBS_HINT = "Expand the row to see the mobs"
 
 Select = Callable[[str, Sequence[Any]], list[dict[str, Any]]]
 Strip = Callable[[str], str]
@@ -253,9 +258,9 @@ def _name(strip: Strip, text: object) -> str:
     return strip(str(text))
 
 
-def _row(*cells: str) -> str:
-    """Return a row of cells in white."""
-    return WHITE + "".join(cells)
+def _row(*cells: tuple[str, object]) -> LinkLine:
+    """Return a row of ``(text, hint)`` cells in white; a cell with no hint shows none."""
+    return cell_line(WHITE, cells)
 
 
 def _started(when: When, start: object) -> str:
@@ -264,6 +269,11 @@ def _started(when: When, start: object) -> str:
 
 def _finished(when: When, finish: object) -> str:
     return f"Finished: {when(_number(finish))}"
+
+
+def _times(when: When, start: object, finish: object) -> str:
+    """Return the hint of a time cell: when the quest started and when it finished."""
+    return f"{_started(when, start)}\n{_finished(when, finish)}"
 
 
 def _rows_lines(
@@ -327,15 +337,20 @@ def levels_tab(select: Select, maxitems: int, when: When) -> TabContent | None:
         "",
         last_n_line(maxitems),
         header_line(
-            f"{'Lvl':>3} ",
-            f"{'TR':>2} ",
-            f"{'BT':>2} ",
-            f"{'PR':>2} ",
-            f"{'HP':<2} ",
-            f"{'MN':>2} ",
-            f"{'MV':>2} ",
-            *(f"{letter:>1} " for letter in "SIWCDL"),
-            f"{'  Time':>7} ",
+            (f"{'Lvl':>3} ", "Level or Pup"),
+            (f"{'TR':>2} ", "Trains"),
+            (f"{'BT':>2} ", "Bonus + Blessing Trains"),
+            (f"{'PR':>2} ", "Practices"),
+            (f"{'HP':<2} ", "Hit Points"),
+            (f"{'MN':>2} ", "Mana"),
+            (f"{'MV':>2} ", "Moves"),
+            *(
+                (f"{letter:>1} ", f"{name} bonus")
+                for letter, name in zip(
+                    "SIWCDL", ("Str", "Int", "Wis", "Con", "Dex", "Luck"), strict=True
+                )
+            ),
+            (f"{'  Time':>7} ", "Time in the format days:hours:minutes"),
         ),
         dash_line(TEXT_COLOUR),
     ]
@@ -344,25 +359,7 @@ def levels_tab(select: Select, maxitems: int, when: When) -> TabContent | None:
         _level_row(item, items[index - 1] if index else None, when)
         for index, item in enumerate(items)
     ]
-    key = key_lines(
-        [
-            ("Lvl", "Level or Pup"),
-            ("TR", "Trains"),
-            ("BT", "Bonus + Blessing Trains"),
-            ("PR", "Practices"),
-            ("HP", "Hit Points"),
-            ("MN", "Mana"),
-            ("MV", "Moves"),
-            ("S", "Str bonus"),
-            ("I", "Int bonus"),
-            ("W", "Wis bonus"),
-            ("C", "Con bonus"),
-            ("D", "Dex bonus"),
-            ("L", "Luck bonus"),
-            ("Time", "Time in the format days:hours:minutes"),
-        ]
-    )
-    return TabContent(lines, rows, key)
+    return TabContent(lines, rows)
 
 
 def _level_row(item: dict[str, Any], newer: dict[str, Any] | None, when: When) -> RowDetail:
@@ -371,24 +368,24 @@ def _level_row(item: dict[str, Any], newer: dict[str, Any] | None, when: When) -
     bonus = item["bonustrains"] or 0
     blessing = item["blessingtrains"] or 0
     battle = item["battlelearntrains"] or 0
-    summary = _row(
-        f"{level:>3} ",
-        f"{lua_tostring(item['trains']):>2} ",
-        f"{lua_tostring(bonus + blessing):>2} ",
-        f"{lua_tostring(item['pracs']):>2} ",
-        f"{lua_tostring(item['hp']):<2} ",
-        f"{lua_tostring(item['mp']):>2} ",
-        f"{lua_tostring(item['mv']):>2} ",
-        *(f"{lua_tostring(item[key]):>1} " for key in ("str", "int", "wis", "con", "dex", "luc")),
-    )
-    body: list[str] = []
     parts = [
         f"{amount} {name}"
         for amount, name in ((bonus, "Bonus"), (blessing, "Blessing"), (battle, "Battlelearn"))
         if amount > 0
     ]
-    if parts:
-        body.append(f"BT: {' + '.join(parts)}")
+    cells: list[tuple[str, object]] = [
+        (f"{level:>3} ", None),
+        (f"{lua_tostring(item['trains']):>2} ", None),
+        (f"{lua_tostring(bonus + blessing):>2} ", " + ".join(parts)),
+        (f"{lua_tostring(item['pracs']):>2} ", None),
+        (f"{lua_tostring(item['hp']):<2} ", None),
+        (f"{lua_tostring(item['mp']):>2} ", None),
+        (f"{lua_tostring(item['mv']):>2} ", None),
+        *(
+            (f"{lua_tostring(item[key]):>1} ", None)
+            for key in ("str", "int", "wis", "con", "dex", "luc")
+        ),
+    ]
     start = item["starttime"]
     if (
         newer is not None
@@ -398,9 +395,8 @@ def _level_row(item: dict[str, Any], newer: dict[str, Any] | None, when: When) -
         and newer["starttime"] > 0
     ):
         days, hours, mins, _ = _dhms(newer["starttime"] - start)
-        summary += f"{days:>3}:{hours:0>2}:{mins:0>2}"
-        body.append(_started(when, start))
-    return RowDetail(summary, [escape(line) for line in body])
+        cells.append((f"{days:>3}:{hours:0>2}:{mins:0>2}", _started(when, start)))
+    return RowDetail(_row(*cells))
 
 
 # the Quests tab
@@ -468,37 +464,23 @@ def quests_tab(select: Select, maxitems: int, strip: Strip, when: When) -> TabCo
         "",
         last_n_line(maxitems),
         header_line(
-            f"{'QP':>2} ",
-            f"{'MC':>2} ",
-            f"{'TR':>2} ",
-            f"{'LK':>2} ",
-            f"{'DBL':<3} ",
-            f"{'TL':>2} ",
-            f"{'TP':>2} ",
-            f"{'TN':>2} ",
-            f"{'PR':>2} ",
-            f"{'Gold':>4} ",
-            f"{'Lvl':>3} ",
-            f"{' Time':>4}",
+            (f"{'QP':>2} ", "Mouseover this column to see mob, room, area"),
+            (f"{'MC':>2} ", "MCCP QP"),
+            (f"{'TR':>2} ", "Tier QP"),
+            (f"{'LK':>2} ", "Lucky QP"),
+            (f"{'DBL':<3} ", "Was this during double? D for Double QP, E for Blessing"),
+            (f"{'TL':>2} ", "Total QP"),
+            (f"{'TP':>2} ", "Trivia Points"),
+            (f"{'TN':>2} ", "Trains"),
+            (f"{'PR':>2} ", "Practices"),
+            (f"{'Gold':>4} ", None),
+            (f"{'Lvl':>3} ", None),
+            (f"{' Time':>4}", "Time in the format minutes:seconds"),
         ),
         dash_line(TEXT_COLOUR),
     ]
     rows = [_quest_row(item, strip, when) for item in get_last(select, "quests", maxitems)]
-    key = key_lines(
-        [
-            ("QP", "Expand a row to see mob, room, area"),
-            ("MC", "MCCP QP"),
-            ("TR", "Tier QP"),
-            ("LK", "Lucky QP"),
-            ("DBL", "Was this during double? D for Double QP, E for Blessing"),
-            ("TL", "Total QP"),
-            ("TP", "Trivia Points"),
-            ("TN", "Trains"),
-            ("PR", "Practices"),
-            ("Time", "Time in the format minutes:seconds"),
-        ]
-    )
-    return TabContent(lines, rows, key)
+    return TabContent(lines, rows)
 
 
 def _quest_row(item: dict[str, Any], strip: Strip, when: When) -> RowDetail:
@@ -526,30 +508,20 @@ def _quest_row(item: dict[str, Any], strip: Strip, when: When) -> RowDetail:
         total_hint += "+Daily"
     spent = "Failed" if item["failed"] == 1 else f"{mins:>2d}m:{secs:02d}s"
     summary = _row(
-        f"{lua_d(item['qp']):>2d} ",
-        f"{lua_d(item['mccp']):>2d} ",
-        f"{lua_d(item['tierqp']):>2d} ",
-        f"{lua_d(item['lucky']):>2d} ",
-        f"{letters:>3} ",
-        f"{lua_d(item['totqp']):>2d} ",
-        f"{lua_d(item['tp']):>2d} ",
-        f"{lua_d(item['trains']):>2d} ",
-        f"{lua_d(item['pracs']):>2d} ",
-        f"{lua_d(item['gold']):>4d} ",
-        f"{level:>3d} ",
-        spent,
+        (f"{lua_d(item['qp']):>2d} ", where),
+        (f"{lua_d(item['mccp']):>2d} ", where),
+        (f"{lua_d(item['tierqp']):>2d} ", where),
+        (f"{lua_d(item['lucky']):>2d} ", where),
+        (f"{letters:>3} ", dbl_hint),
+        (f"{lua_d(item['totqp']):>2d} ", total_hint),
+        (f"{lua_d(item['tp']):>2d} ", where),
+        (f"{lua_d(item['trains']):>2d} ", where),
+        (f"{lua_d(item['pracs']):>2d} ", where),
+        (f"{lua_d(item['gold']):>4d} ", where),
+        (f"{level:>3d} ", where),
+        (spent, _times(when, item["starttime"], item["finishtime"])),
     )
-    body = [where]
-    if dbl_hint:
-        body.append(f"DBL: {dbl_hint.strip()}")
-    body.extend(
-        [
-            f"TL: {total_hint}",
-            _started(when, item["starttime"]),
-            _finished(when, item["finishtime"]),
-        ]
-    )
-    return RowDetail(summary, [escape(line) for line in body])
+    return RowDetail(summary)
 
 
 # the CPs tab
@@ -613,14 +585,14 @@ def cps_tab(select: Select, maxitems: int, strip: Strip, when: When) -> TabConte
         "",
         last_n_line(maxitems),
         header_line(
-            f"{'Lvl':<12} ",
-            f"{'QP':>2} ",
-            f"{'TP':>2} ",
-            f"{'TN':>2} ",
-            f"{'PR':>2} ",
-            f"{'Gold':>6} ",
-            f"{'Mobs':>3} ",
-            f"{' Time':>6}",
+            (f"{'Lvl':<12} ", None),
+            (f"{'QP':>2} ", None),
+            (f"{'TP':>2} ", "TP"),
+            (f"{'TN':>2} ", "Trains"),
+            (f"{'PR':>2} ", "Practices"),
+            (f"{'Gold':>6} ", None),
+            (f"{'Mobs':>3} ", MOBS_HINT),
+            (f"{' Time':>6}", "Time in the format hours:minutes:seconds"),
         ),
         dash_line(TEXT_COLOUR),
     ]
@@ -629,20 +601,11 @@ def cps_tab(select: Select, maxitems: int, strip: Strip, when: When) -> TabConte
         _cp_row(item, counts.get(item["cp_id"], 0), select, strip, when)
         for item in get_last(select, "campaigns", maxitems)
     ]
-    key = key_lines(
-        [
-            ("TP", "TP"),
-            ("TN", "Trains"),
-            ("PR", "Practices"),
-            ("Mobs", "Expand a row for the mobs"),
-            ("Time", "Time in the format hours:minutes:seconds"),
-        ]
-    )
-    return TabContent(lines, rows, key)
+    return TabContent(lines, rows)
 
 
 def _cp_row(item: dict[str, Any], mobs: int, select: Select, strip: Strip, when: When) -> RowDetail:
-    """Return a campaign row, with its mobs and times as the lines under it."""
+    """Return a campaign row, with its mobs as the lines under it."""
     # a campaign with no start time shows -1 for every part, as the original does
     unknown = item["starttime"] is None
     _, hours, mins, secs = (
@@ -651,22 +614,18 @@ def _cp_row(item: dict[str, Any], mobs: int, select: Select, strip: Strip, when:
     # the days are dropped, as in the original
     hours_text = f"{hours:>2d}:{mins:02d}:{secs:02d}"
     spent = "Failed" if item["failed"] == 1 else hours_text
+    started = "Started: Unknown" if unknown else _started(when, item["starttime"])
     summary = _row(
-        f"{_level_string(item['level']):<12} ",
-        f"{lua_d(item['qp']):>2d} ",
-        f"{lua_d(item['tp']):>2d} ",
-        f"{lua_d(item['trains']):>2d} ",
-        f"{lua_d(item['pracs']):>2d} ",
-        f"{lua_d(item['gold']):>6d} ",
-        f"{lua_d(mobs):>3d} ",
-        spent,
+        (f"{_level_string(item['level']):<12} ", None),
+        (f"{lua_d(item['qp']):>2d} ", None),
+        (f"{lua_d(item['tp']):>2d} ", None),
+        (f"{lua_d(item['trains']):>2d} ", None),
+        (f"{lua_d(item['pracs']):>2d} ", None),
+        (f"{lua_d(item['gold']):>6d} ", None),
+        (f"{lua_d(mobs):>3d} ", None),
+        (spent, f"{started}\n{_finished(when, item['finishtime'])}"),
     )
-    body = [
-        "Started: Unknown" if unknown else escape(_started(when, item["starttime"])),
-        escape(_finished(when, item["finishtime"])),
-        *cp_mobs(select, item["cp_id"], strip),
-    ]
-    return RowDetail(summary, body)
+    return RowDetail(summary, cp_mobs(select, item["cp_id"], strip))
 
 
 # the GQs tab
@@ -739,15 +698,15 @@ def gqs_tab(
         "",
         gq_last_n_line(maxitems, which, set_command),
         header_line(
-            f"{'Lvl':<10} ",
-            f"{'QP':>2} ",
-            f"{'QM':>2} ",
-            f"{'TP':>2} ",
-            f"{'TN':>2} ",
-            f"{'PR':>2} ",
-            f"{'Gold':>6} ",
-            f"{'MB':>3} ",
-            f"{' Time':>6}",
+            (f"{'Lvl':<10} ", None),
+            (f"{'QP':>2} ", "QP for Winning"),
+            (f"{'QM':>2} ", "QP from Mobs"),
+            (f"{'TP':>2} ", "Trivia Points"),
+            (f"{'TN':>2} ", "Trains"),
+            (f"{'PR':>2} ", "Practices"),
+            (f"{'Gold':>6} ", None),
+            (f"{'MB':>3} ", MOBS_HINT),
+            (f"{' Time':>6}", "Time in the format minutes:seconds"),
         ),
         dash_line(TEXT_COLOUR),
     ]
@@ -756,45 +715,26 @@ def gqs_tab(
         _gq_row(item, counts.get(item["gq_id"]), select, strip, when)
         for item in get_last(select, which, maxitems)
     ]
-    key = key_lines(
-        [
-            ("A", "Show All GQs"),
-            ("W", "Show only GQs that were won"),
-            ("L", "Show only GQs that were lost"),
-            ("QP", "QP for Winning"),
-            ("QM", "QP from Mobs"),
-            ("TP", "Trivia Points"),
-            ("TN", "Trains"),
-            ("PR", "Practices"),
-            ("MB", "Expand a row for the mobs"),
-            ("Time", "Time in the format minutes:seconds"),
-        ]
-    )
-    return TabContent(lines, rows, key)
+    return TabContent(lines, rows)
 
 
 def _gq_row(
     item: dict[str, Any], mobs: object, select: Select, strip: Strip, when: When
 ) -> RowDetail:
-    """Return a global quest row, with its mobs and times as the lines under it."""
+    """Return a global quest row, with its mobs as the lines under it."""
     _, _, mins, secs = _dhms(item["finishtime"] - item["starttime"])
     summary = _row(
-        f"{_level_string(item['level']):<10} ",
-        f"{lua_d(item['qp']):>2d} ",
-        f"{lua_d(item['qpmobs']):>2d} ",
-        f"{lua_d(item['tp']):>2d} ",
-        f"{lua_d(item['trains']):>2d} ",
-        f"{lua_d(item['pracs']):>2d} ",
-        f"{lua_d(item['gold']):>6d} ",
-        f"{(-1 if mobs is None else lua_d(mobs)):>3d} ",
-        f" {mins:02d}:{secs:02d}",
+        (f"{_level_string(item['level']):<10} ", None),
+        (f"{lua_d(item['qp']):>2d} ", None),
+        (f"{lua_d(item['qpmobs']):>2d} ", None),
+        (f"{lua_d(item['tp']):>2d} ", None),
+        (f"{lua_d(item['trains']):>2d} ", None),
+        (f"{lua_d(item['pracs']):>2d} ", None),
+        (f"{lua_d(item['gold']):>6d} ", None),
+        (f"{(-1 if mobs is None else lua_d(mobs)):>3d} ", None),
+        (f" {mins:02d}:{secs:02d}", _times(when, item["starttime"], item["finishtime"])),
     )
-    body = [
-        escape(_started(when, item["starttime"])),
-        escape(_finished(when, item["finishtime"])),
-        *gq_mobs(select, item["gq_id"], strip),
-    ]
-    return RowDetail(summary, body)
+    return RowDetail(summary, gq_mobs(select, item["gq_id"], strip))
 
 
 # the Kills tab
@@ -831,17 +771,18 @@ def _kill_row(item: dict[str, Any], strip: Strip) -> RowDetail:
     letter, insta_hint = _insta_kill(item)
     level = level_parts(item["level"])["level"]
     tp = "" if item["tp"] is None else lua_tostring(item["tp"])
-    summary = (
-        f"{WHITE}{level:>3d} {escape(f'{name[:18]:<18}')} "
-        f"{colour}{lua_d(item['totalxp']):>3d} {other:>3} "
-        f"{WHITE}{tp:>2} {letter:>2} {lua_d(item['gold'])}"
+    summary = LinkLine(
+        [
+            LinkSegment(f"{WHITE}{level:>3d} ", None, tooltip_text("Level")),
+            LinkSegment(f"{WHITE}{escape(f'{name[:18]:<18}')} ", None, tooltip_text(name)),
+            LinkSegment(f"{colour}{lua_d(item['totalxp']):>3d} ", None, tooltip_text(xp_hint)),
+            LinkSegment(f"{colour}{other:>3} ", None, tooltip_text(other_hint)),
+            LinkSegment(f"{WHITE}{tp:>2} ", None, tooltip_text("Trivia Mob")),
+            LinkSegment(f"{WHITE}{letter:>2} ", None, tooltip_text(insta_hint)),
+            LinkSegment(f"{WHITE}{lua_d(item['gold'])}", None, tooltip_text("Gold")),
+        ]
     )
-    body = [name, xp_hint]
-    if other_hint:
-        body.append(f"OXP: {other_hint.strip()}")
-    if insta_hint:
-        body.append(f"S: {insta_hint}")
-    return RowDetail(summary, [escape(line) for line in body])
+    return RowDetail(summary)
 
 
 def kills_tab(select: Select, maxitems: int, strip: Strip) -> TabContent | None:
@@ -901,26 +842,15 @@ def kills_tab(select: Select, maxitems: int, strip: Strip) -> TabContent | None:
         "",
         last_n_line(maxitems),
         header_line(
-            f"{'Lvl':>3} ",
-            f"{'Mob':<18} ",
-            f"{'XP':>3} ",
-            f"{'OXP':>3} ",
-            f"{'TP':>2} ",
-            f"{'S':>2} ",
-            "Gold ",
+            (f"{'Lvl':>3} ", "Level"),
+            (f"{'Mob':<18} ", "Mob name"),
+            (f"{'XP':>3} ", "XP"),
+            (f"{'OXP':>3} ", "Other XP (D for Double, E for Blessing)"),
+            (f"{'TP':>2} ", "Trivia Mob"),
+            (f"{'S':>2} ", "Killed by an insta-kill spell/skill"),
+            ("Gold ", "Gold"),
         ),
         dash_line(TEXT_COLOUR),
     ]
     rows = [_kill_row(item, strip) for item in get_last(select, "mobkills", maxitems)]
-    key = key_lines(
-        [
-            ("Lvl", "Level"),
-            ("Mob", "Mob name"),
-            ("XP", "XP"),
-            ("OXP", "Other XP (D for Double, E for Blessing)"),
-            ("TP", "Trivia Mob"),
-            ("S", "Killed by an insta-kill spell/skill"),
-            ("Gold", "Gold"),
-        ]
-    )
-    return TabContent(lines, rows, key)
+    return TabContent(lines, rows)

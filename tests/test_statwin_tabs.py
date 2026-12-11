@@ -63,9 +63,26 @@ def when(seconds: float) -> str:
     return time.strftime("%c", time.localtime(seconds))
 
 
+def text(line: str | LinkLine) -> str:
+    """The visible text of a line, a line of pieces included."""
+    if isinstance(line, LinkLine):
+        return "".join(vis(segment.text) for segment in line.segments)
+    return vis(line)
+
+
+def tips(line: str | LinkLine) -> list[tuple[str, str]]:
+    """The pieces of a line that have a tooltip: their text without padding, their tooltip."""
+    assert isinstance(line, LinkLine)
+    return [
+        (vis(segment.text).strip(), segment.tooltip)
+        for segment in line.segments
+        if segment.tooltip is not None
+    ]
+
+
 def shown(content: TabContent) -> list[str]:
     """The visible text of the lines of a tab."""
-    return [vis(line) for line in content.lines if isinstance(line, str)]
+    return [text(line) for line in content.lines]
 
 
 def row(name: str, data1: object, data2: object) -> str:
@@ -225,7 +242,31 @@ def test_levels_last_n_title_and_headers(db: "Sqldb") -> None:
         DASHES,
     ]
     assert content.lines[-1] == f"@x253{DASHES}"
-    assert content.lines[-2].startswith("@x037Lvl")  # type: ignore[union-attr]
+    assert isinstance(content.lines[-2], LinkLine)
+    assert content.lines[-2].segments[0].text == "@x037Lvl "
+
+
+def test_levels_header_tooltips(db: "Sqldb") -> None:
+    """Each column header carries the hint of the original as its tooltip (D1)."""
+    seed_levels(db)
+    content = levels_tab(db.select, 5, when)
+    assert content is not None
+    assert tips(content.lines[-2]) == [
+        ("Lvl", "Level or Pup"),
+        ("TR", "Trains"),
+        ("BT", "Bonus + Blessing Trains"),
+        ("PR", "Practices"),
+        ("HP", "Hit Points"),
+        ("MN", "Mana"),
+        ("MV", "Moves"),
+        ("S", "Str bonus"),
+        ("I", "Int bonus"),
+        ("W", "Wis bonus"),
+        ("C", "Con bonus"),
+        ("D", "Dex bonus"),
+        ("L", "Luck bonus"),
+        ("Time", "Time in the format days:hours:minutes"),
+    ]
 
 
 def test_levels_rows_newest_first_with_gap_times_and_hints(db: "Sqldb") -> None:
@@ -234,33 +275,36 @@ def test_levels_rows_newest_first_with_gap_times_and_hints(db: "Sqldb") -> None:
     content = levels_tab(db.select, 5, when)
     assert content is not None
     newest, pup, oldest = content.rows
-    assert vis(newest.summary) == cells(
+    assert text(newest.summary) == cells(
         " 11 ", " 4 ", " 0 ", " 6 ", "30 ", "20 ", "10 ", "0 ", "1 ", "0 ", "0 ", "0 ", "2 "
     )
     assert newest.body == []
-    assert vis(pup.summary) == cells(
+    assert tips(newest.summary) == []
+    assert text(pup.summary) == cells(
         "Pup ", " 3 ", " 1 ", " 0 ", "5  ", " 5 ", " 5 ", "0 ", "0 ", "0 ", "0 ", "0 ", "0 ",
         "  0:01:40",
     )  # fmt: skip
-    assert pup.body == ["BT: 1 Bonus", f"Started: {when(4000)}"]
-    assert vis(oldest.summary) == cells(
+    assert pup.body == []
+    assert tips(pup.summary) == [("1", "1 Bonus"), ("0:01:40", f"Started: {when(4000)}")]
+    assert text(oldest.summary) == cells(
         " 10 ", " 5 ", " 3 ", " 4 ", "20 ", "15 ", "12 ", "1 ", "0 ", "2 ", "0 ", "1 ", "0 ",
         "  0:00:50",
     )  # fmt: skip
-    assert oldest.body == [
-        "BT: 2 Bonus + 1 Blessing + 1 Battlelearn",
-        f"Started: {when(1000)}",
+    assert oldest.body == []
+    assert tips(oldest.summary) == [
+        ("3", "2 Bonus + 1 Blessing + 1 Battlelearn"),
+        ("0:00:50", f"Started: {when(1000)}"),
     ]
-    assert newest.summary.startswith("@W")
+    assert all(segment.text.startswith("@W") for segment in newest.summary.segments)  # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize(
     ("bonus", "blessing", "battle", "hint"),
     [
-        (2, 0, 0, "BT: 2 Bonus"),
-        (0, 3, 0, "BT: 3 Blessing"),
-        (2, 3, 0, "BT: 2 Bonus + 3 Blessing"),
-        (0, 0, 4, "BT: 4 Battlelearn"),
+        (2, 0, 0, "2 Bonus"),
+        (0, 3, 0, "3 Blessing"),
+        (2, 3, 0, "2 Bonus + 3 Blessing"),
+        (0, 0, 4, "4 Battlelearn"),
         (0, 0, 0, None),
     ],
 )
@@ -276,8 +320,9 @@ def test_levels_bt_hint_has_single_spaces(
     )  # fmt: skip
     content = levels_tab(db.select, 1, when)
     assert content is not None
-    assert content.rows[0].body == ([hint] if hint else [])
-    assert f" {bonus + blessing} " in vis(content.rows[0].summary)[:12]
+    assert content.rows[0].body == []
+    assert tips(content.rows[0].summary) == ([(str(bonus + blessing), hint)] if hint else [])
+    assert f" {bonus + blessing} " in text(content.rows[0].summary)[:12]
 
 
 def test_levels_tab_needs_two_levels_or_a_pup(db: "Sqldb") -> None:
@@ -317,8 +362,8 @@ def test_levels_pup_row_uses_the_pup_label_not_a_level(db: "Sqldb") -> None:
     content = levels_tab(db.select, 5, when)
     assert content is not None
     level, pup = content.rows
-    assert vis(level.summary).startswith("  1 ")
-    assert vis(pup.summary).startswith("Pup ")
+    assert text(level.summary).startswith("  1 ")
+    assert text(pup.summary).startswith("Pup ")
 
 
 # the Quests tab
@@ -387,7 +432,8 @@ def test_quests_header_and_dividers_colours(db: "Sqldb") -> None:
     content = quests_tab(db.select, 5, strip, when)
     assert content is not None
     assert content.lines[1] == f"@G{DASHES}"
-    assert content.lines[-2].startswith("@x037QP")  # type: ignore[union-attr]
+    assert isinstance(content.lines[-2], LinkLine)
+    assert content.lines[-2].segments[0].text == "@x037QP "
     assert content.lines[-1] == f"@x253{DASHES}"
     assert shown(content)[-1] == DASHES
 
@@ -398,57 +444,90 @@ def test_quests_rows(db: "Sqldb") -> None:
     content = quests_tab(db.select, 5, strip, when)
     assert content is not None
     failed, double, plain = content.rows
-    assert vis(failed.summary) == cells(
+    assert text(failed.summary) == cells(
         " 0 ", " 0 ", " 0 ", " 0 ", "    ", " 0 ", " 0 ", " 0 ", " 0 ", "   0 ", "  1 ", "Failed"
     )
-    assert vis(double.summary) == cells(
+    assert text(double.summary) == cells(
         "30 ", " 3 ", " 2 ", " 1 ", " DE ", "45 ", " 2 ", " 1 ", " 2 ", "1700 ", "  1 ", " 2m:05s"
     )
-    assert vis(plain.summary) == cells(
+    assert text(plain.summary) == cells(
         "20 ", " 0 ", " 0 ", " 0 ", "    ", "20 ", " 1 ", " 0 ", " 0 ", " 300 ", "  1 ", "10m:05s"
     )
-    assert all(item.summary.startswith("@W") for item in content.rows)
+    assert all(
+        segment.text.startswith("@W")
+        for item in content.rows
+        for segment in item.summary.segments  # type: ignore[union-attr]
+    )
+    assert all(item.body == [] for item in content.rows)
 
 
-def test_quests_row_body_hints(db: "Sqldb") -> None:
-    """The mob hint, the DBL and TL hints, and the started and finished times."""
+def test_quests_header_tooltips(db: "Sqldb") -> None:
+    """The headers carry the original hints, the QP one unchanged; Gold and Lvl have none."""
+    seed_quests(db)
+    content = quests_tab(db.select, 5, strip, when)
+    assert content is not None
+    assert tips(content.lines[-2]) == [
+        ("QP", "Mouseover this column to see mob, room, area"),
+        ("MC", "MCCP QP"),
+        ("TR", "Tier QP"),
+        ("LK", "Lucky QP"),
+        ("DBL", "Was this during double? D for Double QP, E for Blessing"),
+        ("TL", "Total QP"),
+        ("TP", "Trivia Points"),
+        ("TN", "Trains"),
+        ("PR", "Practices"),
+        ("Time", "Time in the format minutes:seconds"),
+    ]
+
+
+def test_quests_row_tooltips(db: "Sqldb") -> None:
+    """The mob hint on its cells, the DBL and TL hints, and the started and finished times."""
     seed_quests(db)
     content = quests_tab(db.select, 5, strip, when)
     assert content is not None
     failed, double, plain = content.rows
-    assert plain.body == [
-        "a bad mob - Dark Room - Haunted Hills",
-        "TL: 20",
-        f"Started: {when(1000)}",
-        f"Finished: {when(1605)}",
+    mob = "a bad mob - Dark Room - Haunted Hills"
+    assert tips(plain.summary) == [
+        *[(cell, mob) for cell in ("20", "0", "0", "0")],
+        ("20", "20"),
+        *[(cell, mob) for cell in ("1", "0", "0", "300", "1")],
+        ("10m:05s", f"Started: {when(1000)}\nFinished: {when(1605)}"),
     ]
-    assert double.body == [
-        "a rat - Room - Area",
-        "DBL: Double Blessing",
-        "TL: 30+3(mccp)+2(tier)+1(lucky)+4(hardcore)+5(opk)+Double+Daily",
-        f"Started: {when(2000)}",
-        f"Finished: {when(5725)}",
+    rat = "a rat - Room - Area"
+    assert tips(double.summary) == [
+        ("30", rat),
+        ("3", rat),
+        ("2", rat),
+        ("1", rat),
+        ("DE", "Double Blessing"),
+        ("45", "30+3(mccp)+2(tier)+1(lucky)+4(hardcore)+5(opk)+Double+Daily"),
+        ("2", rat),
+        ("1", rat),
+        ("2", rat),
+        ("1700", rat),
+        ("1", rat),
+        ("2m:05s", f"Started: {when(2000)}\nFinished: {when(5725)}"),
     ]
-    assert failed.body[1] == "TL: 0"
-    assert failed.body[2:] == [f"Started: {when(6000)}", f"Finished: {when(6100)}"]
+    assert ("0", "0") in tips(failed.summary)
+    assert tips(failed.summary)[-1] == ("Failed", f"Started: {when(6000)}\nFinished: {when(6100)}")
 
 
 @pytest.mark.parametrize(
     ("double", "daily", "letters", "hint"),
     [
-        (1, 0, "D", "DBL: Double"),
-        (0, 1, "E", "DBL: Blessing"),
-        (1, 1, "DE", "DBL: Double Blessing"),
+        (1, 0, "D", "Double"),
+        (0, 1, "E", "Blessing"),
+        (1, 1, "DE", "Double Blessing"),
     ],
 )
 def test_quests_dbl_column(db: "Sqldb", double: int, daily: int, letters: str, hint: str) -> None:
-    """DBL shows D for double and E for blessing, with its hint."""
+    """DBL shows D for double and E for blessing, with its tooltip."""
     add_stats(db, qpearned=1, questscomplete=1, totallevels=1)
     add(db, "quests", mobname="m", double=double, daily=daily, qp=1, totqp=1)
     content = quests_tab(db.select, 5, strip, when)
     assert content is not None
-    assert vis(content.rows[0].summary)[12:16] == f"{letters:>3} "
-    assert hint in content.rows[0].body
+    assert text(content.rows[0].summary)[12:16] == f"{letters:>3} "
+    assert (letters, hint) in tips(content.rows[0].summary)
 
 
 def test_quests_with_only_failed_quests_show_no_tab(db: "Sqldb") -> None:
@@ -456,6 +535,15 @@ def test_quests_with_only_failed_quests_show_no_tab(db: "Sqldb") -> None:
     add_stats(db, questsfailed=1, totallevels=1)
     add(db, "quests", failed=1, mobname="m")
     assert quests_tab(db.select, 5, strip, when) is None
+
+
+def test_quests_long_mob_hint_is_cut_to_the_tooltip_limit(db: "Sqldb") -> None:
+    """A name that would pass the 1024 characters of a tooltip is cut."""
+    add_stats(db, qpearned=1, questscomplete=1, totallevels=1)
+    add(db, "quests", mobname="x" * 2000, mobroom="r", mobarea="a", qp=1, totqp=1)
+    content = quests_tab(db.select, 5, strip, when)
+    assert content is not None
+    assert len(tips(content.rows[0].summary)[0][1]) == 1024
 
 
 def test_quests_without_a_current_row_show_no_tab(db: "Sqldb") -> None:
@@ -475,13 +563,12 @@ def test_quests_overall_average_is_zero_without_levels(db: "Sqldb") -> None:
 
 
 def test_quests_mob_name_escapes_at_signs(db: "Sqldb") -> None:
-    """A mob name with an @ stays literal in the hint."""
+    """A mob name with an @ stays literal in the tooltip."""
     add_stats(db, qpearned=1, questscomplete=1, totallevels=1)
     add(db, "quests", mobname="a @@ b", mobroom="r@m", mobarea="area", qp=1, totqp=1)
     content = quests_tab(db.select, 5, strip, when)
     assert content is not None
-    assert content.rows[0].body[0] == "a @@ b - r@@m - area"
-    assert vis(content.rows[0].body[0]) == "a @ b - r@m - area"
+    assert tips(content.rows[0].summary)[0] == ("1", "a @ b - r@m - area")
 
 
 # the CPs tab
@@ -541,13 +628,13 @@ def test_cps_rows(db: "Sqldb") -> None:
     content = cps_tab(db.select, 5, strip, when)
     assert content is not None
     failed, second, first = content.rows
-    assert vis(failed.summary) == cells(
+    assert text(failed.summary) == cells(
         "T0 R1 L5     ", " 0 ", " 0 ", " 0 ", " 0 ", "     0 ", "  0 ", "Failed"
     )
-    assert vis(second.summary) == cells(
+    assert text(second.summary) == cells(
         "T0 R1 L5     ", "50 ", " 0 ", " 0 ", " 0 ", "  1000 ", "  0 ", " 1:01:01"
     )
-    assert vis(first.summary) == cells(
+    assert text(first.summary) == cells(
         "T0 R3 L1     ", "100 ", " 2 ", " 1 ", " 3 ", "  5000 ", "  2 ", " 1:02:05"
     )
 
@@ -559,8 +646,8 @@ def test_cps_row_without_a_start_time_shows_minus_one_parts(db: "Sqldb") -> None
     content = cps_tab(db.select, 5, strip, when)
     assert content is not None
     newest = content.rows[0]
-    assert vis(newest.summary).endswith("-1:-1:-1")
-    assert "Started: Unknown" in newest.body
+    assert text(newest.summary).endswith("-1:-1:-1")
+    assert tips(newest.summary)[-1][1].startswith("Started: Unknown\nFinished: ")
 
 
 def test_cps_level_uses_the_correct_remort(db: "Sqldb") -> None:
@@ -568,7 +655,7 @@ def test_cps_level_uses_the_correct_remort(db: "Sqldb") -> None:
     seed_cps(db)
     content = cps_tab(db.select, 5, strip, when)
     assert content is not None
-    assert vis(content.rows[2].summary).startswith("T0 R3 L1     ")
+    assert text(content.rows[2].summary).startswith("T0 R3 L1     ")
 
 
 def test_cps_mob_count_is_zero_without_cpmobs(db: "Sqldb") -> None:
@@ -576,24 +663,41 @@ def test_cps_mob_count_is_zero_without_cpmobs(db: "Sqldb") -> None:
     seed_cps(db)
     content = cps_tab(db.select, 5, strip, when)
     assert content is not None
-    assert vis(content.rows[1].summary)[32:36] == "  0 "
+    assert text(content.rows[1].summary)[32:36] == "  0 "
 
 
-def test_cps_row_body_has_times_and_the_mob_popup(db: "Sqldb") -> None:
-    """The started and finished times, then the mobs popup in cpmob_id order."""
+def test_cps_header_tooltips(db: "Sqldb") -> None:
+    """The headers with a hint in the original; Mobs says to expand the row (no hover popup)."""
+    seed_cps(db)
+    content = cps_tab(db.select, 5, strip, when)
+    assert content is not None
+    assert tips(content.lines[-2]) == [
+        ("TP", "TP"),
+        ("TN", "Trains"),
+        ("PR", "Practices"),
+        ("Mobs", "Expand the row to see the mobs"),
+        ("Time", "Time in the format hours:minutes:seconds"),
+    ]
+
+
+def test_cps_row_has_the_times_as_a_tooltip_and_the_mob_popup_as_its_body(db: "Sqldb") -> None:
+    """The time cell has started and finished; the body is the mobs popup in cpmob_id order."""
     seed_cps(db)
     content = cps_tab(db.select, 5, strip, when)
     assert content is not None
     first = content.rows[2]
-    assert first.body[:2] == [f"Started: {when(1000)}", f"Finished: {when(4725)}"]
-    assert [vis(line) for line in first.body[2:]] == [
+    assert tips(first.summary) == [
+        ("1:02:05", f"Started: {when(1000)}\nFinished: {when(4725)}"),
+    ]
+    assert [vis(line) for line in first.body] == [
         "Mob" + " " * 28 + "Location ",
         DASHES,
         "a goblin" + " " * 22 + " Room One ",
         "a troll" + " " * 23 + " Room Two ",
     ]
-    assert first.body[2].startswith("@x037")
-    assert first.body[3] == f"@x253{DASHES}"
+    assert first.body[0].startswith("@x037")
+    assert first.body[1] == f"@x253{DASHES}"
+    assert tips(content.rows[0].summary)[0][0] == "Failed"
 
 
 def test_cp_mobs_orders_by_cpmob_id_and_escapes(db: "Sqldb") -> None:
@@ -681,9 +785,30 @@ def test_gqs_title_line_has_the_filter_links(db: "Sqldb") -> None:
         ("@GW", (SET_COMMAND, ["showwhichgqs", "2"])),
         ("@x253L", (SET_COMMAND, ["showwhichgqs", "3"])),
     ]
-    assert shown(content)[21:] == [
+    assert [segment.tooltip for segment in links] == [
+        "Show All GQs",
+        "Show only GQs that were won",
+        "Show only GQs that were lost",
+    ]
+    assert shown(content)[22:] == [
         "Lvl        QP QM TP TN PR   Gold  MB   Time",
         DASHES,
+    ]
+
+
+def test_gqs_header_tooltips(db: "Sqldb") -> None:
+    """The headers with a hint in the original; MB says to expand the row (a popup needs hover)."""
+    seed_gqs(db)
+    content = gqs_tab(db.select, 5, 1, strip, when, SET_COMMAND)
+    assert content is not None
+    assert tips(content.lines[-2]) == [
+        ("QP", "QP for Winning"),
+        ("QM", "QP from Mobs"),
+        ("TP", "Trivia Points"),
+        ("TN", "Trains"),
+        ("PR", "Practices"),
+        ("MB", "Expand the row to see the mobs"),
+        ("Time", "Time in the format minutes:seconds"),
     ]
 
 
@@ -693,26 +818,30 @@ def test_gqs_rows_all(db: "Sqldb") -> None:
     content = gqs_tab(db.select, 5, 1, strip, when, SET_COMMAND)
     assert content is not None
     third, lost, first = content.rows
-    assert vis(third.summary) == cells(
+    assert text(third.summary) == cells(
         "T0 R1 L5   ", "30 ", " 7 ", " 2 ", " 1 ", " 2 ", "   300 ", "  4 ", " 02:05"
     )
-    assert vis(lost.summary) == cells(
+    assert text(lost.summary) == cells(
         "T0 R3 L1   ", " 0 ", " 3 ", " 0 ", " 0 ", " 0 ", "     0 ", " -1 ", " 05:00"
     )
-    assert vis(first.summary) == cells(
+    assert text(first.summary) == cells(
         "T0 R3 L1   ", "20 ", " 5 ", " 1 ", " 0 ", " 1 ", "   700 ", "  5 ", " 10:50"
     )
-    assert all(item.summary.startswith("@W") for item in content.rows)
+    assert all(
+        segment.text.startswith("@W")
+        for item in content.rows
+        for segment in item.summary.segments  # type: ignore[union-attr]
+    )
 
 
-def test_gqs_row_body_has_times_and_the_mob_popup(db: "Sqldb") -> None:
-    """The started and finished times, then the popup of the mobs with their numbers."""
+def test_gqs_row_has_the_times_as_a_tooltip_and_the_mob_popup_as_its_body(db: "Sqldb") -> None:
+    """The time cell has started and finished; the body is the popup with the mobs' numbers."""
     seed_gqs(db)
     content = gqs_tab(db.select, 5, 1, strip, when, SET_COMMAND)
     assert content is not None
     first = content.rows[2]
-    assert first.body[:2] == [f"Started: {when(1000)}", f"Finished: {when(1650)}"]
-    assert [vis(line) for line in first.body[2:]] == [
+    assert tips(first.summary) == [("10:50", f"Started: {when(1000)}\nFinished: {when(1650)}")]
+    assert [vis(line) for line in first.body] == [
         "# * " + "Mob" + " " * 28 + "Location ".rstrip() + " ",
         DASHES,
         "2 * a kobold" + " " * 22 + " Mine ",
@@ -734,7 +863,9 @@ def test_gqs_filter_picks_the_rows(db: "Sqldb", which: int, started: list[int]) 
     seed_gqs(db)
     content = gqs_tab(db.select, 5, which, strip, when, SET_COMMAND)
     assert content is not None
-    assert [item.body[0] for item in content.rows] == [f"Started: {when(t)}" for t in started]
+    assert [tips(item.summary)[0][1].split("\n")[0] for item in content.rows] == [
+        f"Started: {when(t)}" for t in started
+    ]
 
 
 def test_gqs_won_only_and_lost_only(db: "Sqldb") -> None:
@@ -833,7 +964,7 @@ def test_kills_headers_are_aligned_with_their_columns(db: "Sqldb") -> None:
     assert content is not None
     header = shown(content)[-2]
     assert header == cells("Lvl ", "Mob" + " " * 15 + " ", " XP ", "OXP ", "TP ", " S ", "Gold ")
-    row_text = vis(content.rows[0].summary)
+    row_text = text(content.rows[0].summary)
     assert row_text.index("V") == header.index("S")
     assert row_text.index("12") == header.index("Gold")
     assert shown(content)[-3] == "-" * 17 + "  Last 5  " + "-" * 17
@@ -845,10 +976,10 @@ def test_kills_rows(db: "Sqldb") -> None:
     content = kills_tab(db.select, 5, strip)
     assert content is not None
     vorpal, rat = content.rows
-    assert vis(vorpal.summary) == cells(
+    assert text(vorpal.summary) == cells(
         "  7 ", "a very long mob na ", " 30 ", " DE ", " 1 ", " V ", "12"
     )
-    assert vis(rat.summary) == cells(
+    assert text(rat.summary) == cells(
         "  1 ", "a rat" + " " * 13 + " ", " 10 ", "    ", " 0 ", "   ", "5"
     )
 
@@ -859,23 +990,60 @@ def test_kills_noexp_colours_xp_and_oxp_red(db: "Sqldb") -> None:
     content = kills_tab(db.select, 5, strip)
     assert content is not None
     vorpal, rat = content.rows
-    assert vorpal.summary == "@W  7 a very long mob na @R 30  DE @W 1  V 12"
-    assert rat.summary == "@W  1 a rat" + " " * 13 + " @W 10     @W 0    5"
+    assert [segment.text for segment in vorpal.summary.segments] == [  # type: ignore[union-attr]
+        "@W  7 ",
+        "@Wa very long mob na ",
+        "@R 30 ",
+        "@R DE ",
+        "@W 1 ",
+        "@W V ",
+        "@W12",
+    ]
+    assert [segment.text for segment in rat.summary.segments][2:4] == [  # type: ignore[union-attr]
+        "@W 10 ",
+        "@W    ",
+    ]
 
 
-def test_kills_row_body_hints(db: "Sqldb") -> None:
-    """The full name, the XP parts, the OXP hint and the insta-kill hint."""
+def test_kills_header_tooltips(db: "Sqldb") -> None:
+    """Every header has the hint of the original."""
+    seed_kills(db)
+    content = kills_tab(db.select, 5, strip)
+    assert content is not None
+    assert tips(content.lines[-2]) == [
+        ("Lvl", "Level"),
+        ("Mob", "Mob name"),
+        ("XP", "XP"),
+        ("OXP", "Other XP (D for Double, E for Blessing)"),
+        ("TP", "Trivia Mob"),
+        ("S", "Killed by an insta-kill spell/skill"),
+        ("Gold", "Gold"),
+    ]
+
+
+def test_kills_row_tooltips(db: "Sqldb") -> None:
+    """The full name, the XP parts, the OXP hint and the insta-kill hint on their cells."""
     seed_kills(db)
     content = kills_tab(db.select, 5, strip)
     assert content is not None
     vorpal, rat = content.rows
-    assert vorpal.body == [
-        "a very long mob name indeed",
-        "20(XP) + 5(Rare) + 3(Dbl) + 2(Blessing)",
-        "OXP: Dbl Blessing",
-        "S: Vorpal - W: sword S: dagger",
+    assert vorpal.body == [] and rat.body == []
+    assert tips(vorpal.summary) == [
+        ("7", "Level"),
+        ("a very long mob na", "a very long mob name indeed"),
+        ("30", "20(XP) + 5(Rare) + 3(Dbl) + 2(Blessing)"),
+        ("DE", "Dbl Blessing"),
+        ("1", "Trivia Mob"),
+        ("V", "Vorpal - W: sword S: dagger"),
+        ("12", "Gold"),
     ]
-    assert rat.body == ["a rat", "10(XP)"]
+    assert tips(rat.summary) == [
+        ("1", "Level"),
+        ("a rat", "a rat"),
+        ("10", "10(XP)"),
+        ("0", "Trivia Mob"),
+        ("5", "Gold"),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -898,8 +1066,8 @@ def test_kills_s_column_per_flag(db: "Sqldb", column: str, letter: str, hint: st
     )  # fmt: skip
     content = kills_tab(db.select, 5, strip)
     assert content is not None
-    assert vis(content.rows[0].summary).endswith(f" {letter} 0")
-    assert content.rows[0].body[-1] == f"S: {hint}"
+    assert text(content.rows[0].summary).endswith(f" {letter} 0")
+    assert (letter, hint) in tips(content.rows[0].summary)
 
 
 def test_kills_s_column_blank_without_a_flag(db: "Sqldb") -> None:
@@ -908,8 +1076,9 @@ def test_kills_s_column_blank_without_a_flag(db: "Sqldb") -> None:
     add(db, "mobkills", name="m", level=1)
     content = kills_tab(db.select, 5, strip)
     assert content is not None
-    assert all(not line.startswith("S:") for line in content.rows[0].body)
-    assert vis(content.rows[0].summary).endswith(" 0    0")
+    # the blank S cell and the blank OXP cell have no tooltip
+    assert [cell for cell, _ in tips(content.rows[0].summary)] == ["1", "m", "0", "0", "0"]
+    assert text(content.rows[0].summary).endswith(" 0    0")
 
 
 def test_kills_xp_hint_parts_only_when_not_zero(db: "Sqldb") -> None:
@@ -921,12 +1090,12 @@ def test_kills_xp_hint_parts_only_when_not_zero(db: "Sqldb") -> None:
     content = kills_tab(db.select, 5, strip)
     assert content is not None
     blessing, double, rare = content.rows
-    assert rare.body[1] == "4(XP) + 2(Rare)"
-    assert double.body[1:3] == ["4(XP) + 3(Dbl)", "OXP: Dbl"]
-    assert blessing.body[1:3] == ["4(XP) + 1(Blessing)", "OXP: Blessing"]
-    assert vis(double.summary)[27:31] == "  D "
-    assert vis(blessing.summary)[27:31] == "  E "
-    assert vis(rare.summary)[27:31] == "    "
+    assert tips(rare.summary)[2] == ("0", "4(XP) + 2(Rare)")
+    assert tips(double.summary)[2:4] == [("0", "4(XP) + 3(Dbl)"), ("D", "Dbl")]
+    assert tips(blessing.summary)[2:4] == [("0", "4(XP) + 1(Blessing)"), ("E", "Blessing")]
+    assert text(double.summary)[27:31] == "  D "
+    assert text(blessing.summary)[27:31] == "  E "
+    assert text(rare.summary)[27:31] == "    "
 
 
 def test_kills_tp_zero_shows_as_zero(db: "Sqldb") -> None:
@@ -935,7 +1104,7 @@ def test_kills_tp_zero_shows_as_zero(db: "Sqldb") -> None:
     add(db, "mobkills", name="m", tp=0, level=1)
     content = kills_tab(db.select, 5, strip)
     assert content is not None
-    assert " 0 " in vis(content.rows[0].summary)
+    assert " 0 " in text(content.rows[0].summary)
 
 
 def test_kills_without_a_current_row_still_shows(db: "Sqldb") -> None:
@@ -948,13 +1117,13 @@ def test_kills_without_a_current_row_still_shows(db: "Sqldb") -> None:
 
 
 def test_kills_mob_name_escapes_at_signs(db: "Sqldb") -> None:
-    """An @ in a name stays literal in the row and its hint."""
+    """An @ in a name stays literal in the row and its tooltip."""
     add_stats(db)
     add(db, "mobkills", name="a @@ b", level=1)
     content = kills_tab(db.select, 5, strip)
     assert content is not None
-    assert vis(content.rows[0].summary).startswith("  1 a @ b")
-    assert content.rows[0].body[0] == "a @@ b"
+    assert text(content.rows[0].summary).startswith("  1 a @ b")
+    assert tips(content.rows[0].summary)[1][1] == "a @ b"
 
 
 # every tab
@@ -967,7 +1136,7 @@ def test_maxitems_limits_the_rows_and_names_the_count(db: "Sqldb") -> None:
         add(db, "mobkills", name=f"mob {index}", level=1)
     content = kills_tab(db.select, 2, strip)
     assert content is not None
-    assert [item.body[0] for item in content.rows] == ["mob 4", "mob 3"]
+    assert [tips(item.summary)[1][1] for item in content.rows] == ["mob 4", "mob 3"]
     assert shown(content)[-3] == "-" * 17 + "  Last 2  " + "-" * 17
 
 
@@ -980,97 +1149,44 @@ def test_last_n_title_truncates_the_dash_count_like_lua(db: "Sqldb") -> None:
     assert shown(content)[-3] == "-" * 16 + "  Last 10  " + "-" * 16
 
 
-def test_each_tab_ends_with_a_column_key(db: "Sqldb") -> None:
-    """The key lists each header that had a hint."""
-    seed_kills(db)
-    content = kills_tab(db.select, 5, strip)
-    assert content is not None
-    assert [vis(line) for line in content.key] == [
-        "Lvl  Level",
-        "Mob  Mob name",
-        "XP   XP",
-        "OXP  Other XP (D for Double, E for Blessing)",
-        "TP   Trivia Mob",
-        "S    Killed by an insta-kill spell/skill",
-        "Gold Gold",
-    ]
-
-
 def test_format_when_is_the_percent_c_of_the_local_time() -> None:
     """The times are os.date("%c", t)."""
     assert format_when(1000) == time.strftime("%c", time.localtime(1000))
 
 
-def test_levels_column_key(db: "Sqldb") -> None:
-    """The Levels key lists the hint of each column header."""
+@pytest.mark.parametrize("name", list(TABS))
+def test_no_tab_has_a_column_key_and_only_cp_and_gq_rows_expand(db: "Sqldb", name: str) -> None:
+    """The hints are tooltips: no tab has a key, and only the rows with a mob list have a body."""
     seed_levels(db)
-    content = levels_tab(db.select, 5, when)
-    assert content is not None
-    assert [vis(line) for line in content.key] == [
-        "Lvl  Level or Pup",
-        "TR   Trains",
-        "BT   Bonus + Blessing Trains",
-        "PR   Practices",
-        "HP   Hit Points",
-        "MN   Mana",
-        "MV   Moves",
-        "S    Str bonus",
-        "I    Int bonus",
-        "W    Wis bonus",
-        "C    Con bonus",
-        "D    Dex bonus",
-        "L    Luck bonus",
-        "Time Time in the format days:hours:minutes",
-    ]
-
-
-def test_quests_column_key(db: "Sqldb") -> None:
-    """The Quests key lists the headers that had a hint; Gold and Lvl had none."""
     seed_quests(db)
-    content = quests_tab(db.select, 5, strip, when)
-    assert content is not None
-    assert [vis(line) for line in content.key] == [
-        "QP   Expand a row to see mob, room, area",
-        "MC   MCCP QP",
-        "TR   Tier QP",
-        "LK   Lucky QP",
-        "DBL  Was this during double? D for Double QP, E for Blessing",
-        "TL   Total QP",
-        "TP   Trivia Points",
-        "TN   Trains",
-        "PR   Practices",
-        "Time Time in the format minutes:seconds",
-    ]
-
-
-def test_cps_column_key(db: "Sqldb") -> None:
-    """The CPs key lists the headers that had a hint."""
     seed_cps(db)
-    content = cps_tab(db.select, 5, strip, when)
-    assert content is not None
-    assert [vis(line) for line in content.key] == [
-        "TP   TP",
-        "TN   Trains",
-        "PR   Practices",
-        "Mobs Expand a row for the mobs",
-        "Time Time in the format hours:minutes:seconds",
-    ]
-
-
-def test_gqs_column_key_has_the_filter_hints(db: "Sqldb") -> None:
-    """The GQs key lists the A, W and L hints and the headers that had a hint."""
     seed_gqs(db)
-    content = gqs_tab(db.select, 5, 1, strip, when, SET_COMMAND)
+    seed_kills(db)
+    content = TABS[name](db)
     assert content is not None
-    assert [vis(line) for line in content.key] == [
-        "A    Show All GQs",
-        "W    Show only GQs that were won",
-        "L    Show only GQs that were lost",
-        "QP   QP for Winning",
-        "QM   QP from Mobs",
-        "TP   Trivia Points",
-        "TN   Trains",
-        "PR   Practices",
-        "MB   Expand a row for the mobs",
-        "Time Time in the format minutes:seconds",
-    ]
+    assert not hasattr(content, "key")
+    assert not any("Column key" in text(line) for line in content.lines)
+    for item in content.rows:
+        assert bool(item.body) == (name in ("cps", "gqs"))
+
+
+def test_every_tooltip_is_valid_for_a_view(db: "Sqldb") -> None:
+    """Each tooltip is 1 to 1024 characters with no control character but newline."""
+    seed_levels(db)
+    seed_quests(db)
+    seed_cps(db)
+    seed_gqs(db)
+    seed_kills(db)
+    found = 0
+    for name in TABS:
+        content = TABS[name](db)
+        assert content is not None
+        for line in [*content.lines, *(item.summary for item in content.rows)]:
+            if not isinstance(line, LinkLine):
+                continue
+            for segment in line.segments:
+                if segment.tooltip is not None:
+                    found += 1
+                    assert 1 <= len(segment.tooltip) <= 1024
+                    assert all(char == "\n" or char >= " " for char in segment.tooltip)
+    assert found > 50

@@ -76,6 +76,8 @@ DB_TABS: tuple[tuple[str, str], ...] = (
 TAB_ORDER = (TAB_STATS, *(tab_id for tab_id, _ in DB_TABS))
 
 LINEWIDTH = 44
+# the longest tooltip a view accepts
+MAX_TOOLTIP = 1024
 
 # the original's colours as Aardwolf codes
 LSG = "@x037"  # lightseagreen
@@ -103,11 +105,19 @@ class _ViewBuilder(Protocol):
         """A text node; each argument is one line."""
         ...
 
-    def spans(self, text: str, *, link: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    def spans(
+        self,
+        text: str,
+        *,
+        link: Mapping[str, Any] | None = None,
+        tooltip: str | None = None,
+    ) -> list[dict[str, Any]]:
         """The spans of one line of text."""
         ...
 
-    def details(self, _summary: str, /, *body: Mapping[str, Any]) -> dict[str, Any]:
+    def details(
+        self, _summary: str | Mapping[str, Any], /, *body: Mapping[str, Any]
+    ) -> dict[str, Any]:
         """A collapsible section."""
         ...
 
@@ -134,34 +144,37 @@ class _ViewBuilder(Protocol):
 
 @dataclass(frozen=True)
 class LinkSegment:
-    """A piece of a line, with the command a click runs when it is a link."""
+    """A piece of a line: the command a click runs when it is a link, the hover text."""
 
     text: str
     link: tuple[str, list[str]] | None = None
+    tooltip: str | None = None
 
 
 @dataclass(frozen=True)
 class LinkLine:
-    """A line made of pieces, some of them links."""
+    """A line made of pieces, some of them links or carrying a tooltip."""
 
     segments: list[LinkSegment]
 
 
 @dataclass(frozen=True)
 class RowDetail:
-    """A last-N row: the padded line, and the lines shown when it is expanded."""
+    """A last-N row: the padded line, and the lines shown when it is expanded.
 
-    summary: str
+    A row with no ``body`` is a plain line; one with a ``body`` is a collapsible section.
+    """
+
+    summary: str | LinkLine
     body: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class TabContent:
-    """A database tab: its lines, its last-N rows and its column key."""
+    """A database tab: its lines and its last-N rows."""
 
     lines: list[str | LinkLine]
     rows: list[RowDetail]
-    key: list[str]
 
 
 # Lua number and string conversions
@@ -369,31 +382,48 @@ def gq_last_n_line(maxitems: int, which: int, set_command: str) -> LinkLine:
     title = f"  Last {maxitems} "
     dashes = "-" * _replen(len(title) + 9)
 
-    def letter(text: str, number: int) -> LinkSegment:
+    def letter(text: str, number: int, hint: str) -> LinkSegment:
         colour = LIME if which == number else TEXT_COLOUR
-        return LinkSegment(f"{colour}{text}", (set_command, ["showwhichgqs", str(number)]))
+        return LinkSegment(f"{colour}{text}", (set_command, ["showwhichgqs", str(number)]), hint)
 
     return LinkLine(
         [
             LinkSegment(f"{LIME}{dashes}{TEXT_COLOUR}{title}("),
-            letter("A", 1),
+            letter("A", 1, "Show All GQs"),
             LinkSegment(f"{TEXT_COLOUR}/"),
-            letter("W", 2),
+            letter("W", 2, "Show only GQs that were won"),
             LinkSegment(f"{TEXT_COLOUR}/"),
-            letter("L", 3),
+            letter("L", 3, "Show only GQs that were lost"),
             LinkSegment(f"{TEXT_COLOUR})  {LIME}{dashes}"),
         ]
     )
 
 
-def header_line(*cells: str) -> str:
-    """Return the column headers of a tab in lightseagreen."""
-    return LSG + "".join(cells)
+def tooltip_text(text: object) -> str | None:
+    """Return the text as a tooltip a view accepts, None when nothing is left to show.
+
+    The control characters but newline go, and the text is cut at the limit of the view.
+    """
+    cleaned = "".join(
+        char for char in str(text) if char == "\n" or (char >= " " and char != "\x7f")
+    )
+    cleaned = cleaned.strip()[:MAX_TOOLTIP]
+    return cleaned or None
 
 
-def key_lines(entries: Sequence[tuple[str, str]]) -> list[str]:
-    """Return the lines of a column key: each header with what it means."""
-    return [f"{LSG}{escape(label):<5}{TEXT_COLOUR}{escape(hint)}" for label, hint in entries]
+def cell_line(colour: str, cells: Sequence[tuple[str, object]]) -> LinkLine:
+    """Return a line of cells, each ``(text, hint)`` in ``colour``; a hint is its hover text.
+
+    The text carries its own ``@`` escapes; an empty hint or None gives no tooltip.
+    """
+    return LinkLine(
+        [LinkSegment(f"{colour}{text}", None, tooltip_text(hint or "")) for text, hint in cells]
+    )
+
+
+def header_line(*cells: tuple[str, str | None]) -> LinkLine:
+    """Return the column headers of a tab in lightseagreen, each ``(text, hint)``."""
+    return cell_line(LSG, cells)
 
 
 def readable_number(num: object, places: int = 0) -> str:
@@ -479,38 +509,44 @@ def level_parts(total: object) -> dict[str, int]:
 # the view
 
 
+def _line_node(builder: _ViewBuilder, item: str | LinkLine) -> list[dict[str, Any]]:
+    """Return the lines of one item: a LinkLine is one line of linked or hinted pieces."""
+    if not isinstance(item, LinkLine):
+        return list(builder.text(item)["lines"])
+    spans: list[dict[str, Any]] = []
+    for segment in item.segments:
+        link = None
+        if segment.link is not None:
+            link = {"command": segment.link[0], "args": list(segment.link[1])}
+        if segment.tooltip is None:
+            spans.extend(builder.spans(segment.text, link=link))
+        else:
+            spans.extend(builder.spans(segment.text, link=link, tooltip=segment.tooltip))
+    return [{"spans": spans}]
+
+
 def _text_node(builder: _ViewBuilder, items: Sequence[str | LinkLine]) -> dict[str, Any]:
     """Return a text node of lines, a LinkLine one line of linked pieces."""
     lines: list[dict[str, Any]] = []
     for item in items:
-        if isinstance(item, LinkLine):
-            spans: list[dict[str, Any]] = []
-            for segment in item.segments:
-                link = None
-                if segment.link is not None:
-                    link = {"command": segment.link[0], "args": list(segment.link[1])}
-                spans.extend(builder.spans(segment.text, link=link))
-            lines.append({"spans": spans})
-        else:
-            lines.extend(builder.text(item)["lines"])
+        lines.extend(_line_node(builder, item))
     return {"type": "text", "lines": lines}
 
 
 def build_db_tab(
     builder: _ViewBuilder, tab_id: str, label: str, content: TabContent
 ) -> dict[str, Any]:
-    """Return a tab: its lines, then each last-N row, then the collapsed column key.
+    """Return a tab: its lines, then each last-N row.
 
     A row with lines to show is a collapsible section; one without is a plain line.
     """
     body = [_text_node(builder, content.lines)]
     for row in content.rows:
         if row.body:
-            body.append(builder.details(row.summary, _text_node(builder, row.body)))
+            summary = _line_node(builder, row.summary)[0]
+            body.append(builder.details(summary, _text_node(builder, row.body)))
         else:
             body.append(_text_node(builder, [row.summary]))
-    if content.key:
-        body.append(builder.details("Column key", _text_node(builder, content.key)))
     return builder.tab(tab_id, label, *body)
 
 

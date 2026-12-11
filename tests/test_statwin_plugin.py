@@ -446,11 +446,11 @@ def test_maxitems_change_rebuilds_every_held_tab(env: Env) -> None:
     env.quest()
     env.fill()
     env.callback("ev_libs.net.mud_gmcp_char.stats")()
-    assert len(env.tab("kills")["body"]) == 1 + 4 + 1
+    assert len(env.tab("kills")["body"]) == 1 + 4
     env.fake.settings["maxitems"] = 2
     env.callback(f"ev_{PLUGIN_ID}_var_maxitems_modified")()
-    assert len(env.tab("kills")["body"]) == 1 + 2 + 1
-    assert len(env.tab("quests")["body"]) == 1 + 1 + 1
+    assert len(env.tab("kills")["body"]) == 1 + 2
+    assert len(env.tab("quests")["body"]) == 1 + 1
     assert "Last 2" in "".join(
         visible(line["spans"]) for line in env.tab("kills")["body"][0]["lines"]
     )
@@ -466,11 +466,11 @@ def test_showwhichgqs_change_rebuilds_the_gqs_tab_only(env: Env) -> None:
     env.fill()
     env.callback("ev_libs.net.mud_gmcp_char.stats")()
     kills, gqs = env.plugin._tabs["kills"], env.plugin._tabs["gqs"]
-    assert len(gqs["body"]) == 1 + 2 + 1
+    assert len(gqs["body"]) == 1 + 2
     env.fake.settings["showwhichgqs"] = 3
     env.callback(f"ev_{PLUGIN_ID}_var_showwhichgqs_modified")()
     assert env.plugin._tabs["kills"] is kills
-    assert len(env.plugin._tabs["gqs"]["body"]) == 1 + 1 + 1
+    assert len(env.plugin._tabs["gqs"]["body"]) == 1 + 1
 
 
 def test_showwhichgqs_change_does_nothing_without_the_gqs_tab(env: Env) -> None:

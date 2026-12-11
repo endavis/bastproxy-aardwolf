@@ -72,20 +72,24 @@ tab that has nothing to show is left out.
   letter (`V` vorpal, `B` banishment, `A` assassinate, `S` slit, `D` deathblow, `I` disintegrate) and
   the gold.
 
-### Rows, details and the column key
+### Hints, rows and the mob lists
 
-A last-N row is a line you can expand. The line is the row as the original printed it; what the
-original showed in a hover hint is in the lines under it, and the mobs of a campaign or global quest
-are there too. Each of the five tabs ends with a collapsed **Column key** that lists the hint of each
-column header. A row with nothing to show under it is a plain line.
+The hints of the old plugin are hover tooltips. Each column header, and each cell of a last-N row
+that had a hint in the original, shows it when the pointer rests on it, in the words of the original.
+This needs bastproxy core `60024b2e` or later and a web client with
+[#162](https://github.com/endavis/bastproxy-webclient/issues/162). A client that does not know
+tooltips shows the same lines without them.
 
-| Tab | Under a row | In the column key |
-| :--- | :--- | :--- |
-| Levels | The bonus, blessing and battle-learn trains of the BT column, and when the level started | Each header |
-| Quests | The mob, room and area; the double or blessing; how the total quest points add up; started and finished | Each header with a hint |
-| CPs | Started and finished, then the mobs and where they are | Each header with a hint |
-| GQs | Started and finished, then the number, name and place of each mob | The `A`, `W` and `L` hints and each header |
-| Kills | The full mob name, how the experience adds up, the other experience and the insta-kill | Each header |
+A last-N row is a plain line. Only the rows of the CPs and GQs tabs expand: the line is the row, and
+the list of the mobs (name and where) is under it, in place of the old popup window.
+
+| Tab | Tooltip on a cell of a row |
+| :--- | :--- |
+| Levels | BT: the bonus, blessing and battle-learn trains; Time: when the level started |
+| Quests | The mob, room and area on the cells that had it; DBL: double or blessing; TL: how the total adds up; Time: started and finished |
+| CPs | Time: started and finished |
+| GQs | Time: started and finished; the `A`, `W` and `L` of the title: what each shows |
+| Kills | Level, the full mob name, how the experience adds up, the other experience, trivia mob, the insta-kill and gold |
 
 ## What rebuilds the window
 
@@ -138,15 +142,15 @@ The old plugin was the `miniwin_stats` MUSHclient miniwindow. These differences 
 window of the Aardwolf package ([#387](https://github.com/endavis/bastproxy-aardwolf/issues/387)) is
 not added.
 
-- **D1. Header hints and the toggle hints are the Column key.** A web page has no hover hint on a
-  line of text, so the hint of each column header is a line of the collapsed Column key at the end of
-  the tab. The `A`, `W` and `L` of the GQs title are links, and their hints are in the key. The hints
-  that said "Mouseover this column" now say "Expand a row".
-- **D2. Row hints and the popups are the lines under a row.** The hover hints of the cells (the
-  mob, room and area, the quest point sum, the other experience, the insta-kill, the started and
-  finished times) and the mob popups of the CPs and GQs tabs are the lines under an expanded row.
-  The Info popup window, its mouse-over, click-to-keep behaviour and the cache of the mobs are gone;
-  the mobs are read when the tab is built.
+- **D1. Hints are tooltips.** MUSHclient showed a hint when the pointer rested on a cell; the web
+  view shows a tooltip on the same cells, in the words of the original. A time shows the started
+  and finished times on two lines. The `A`, `W` and `L` of the GQs title are links with their hint
+  as a tooltip.
+- **D2. The mob popups are expandable rows.** The popup the old plugin showed on mouse-over of the
+  Mobs or MB cell is the body of the CP or GQ row, opened by a click, so those two headers say
+  "Expand the row to see the mobs" instead of "Mouseover this column for a popup with the mobs". The
+  Info popup window, its click-to-keep behaviour and the cache of the mobs are gone; the mobs are
+  read when the tab is built.
 - **D3. Colours are `@` codes.** lightseagreen is `@x037`, lime `@G`, white `@W`, red `@R`, yellow
   `@Y`, the Level value `@G`, gold `@x220` and the default text `@x253`.
 - **D4. A campaign with no mob rows shows 0 mobs.** The old plugin raised a script error and did not

@@ -26,6 +26,7 @@ from aardwolf.statwin.libs import (
     build_placeholder_view,
     build_stats_tab,
     build_view,
+    cell_line,
     convert_time,
     dash_line,
     escape,
@@ -35,7 +36,7 @@ from aardwolf.statwin.libs import (
     format_when,
     gq_last_n_line,
     have_all,
-    key_lines,
+    header_line,
     last_n_line,
     level_parts,
     lua_d,
@@ -46,6 +47,7 @@ from aardwolf.statwin.libs import (
     readable_number,
     seconds_to_dhms,
     stats_lines,
+    tooltip_text,
 )
 
 if TYPE_CHECKING:
@@ -324,13 +326,24 @@ def test_gq_last_n_line(which: int, colours: tuple[str, str, str]) -> None:
     ]
 
 
-def test_key_lines_name_each_header() -> None:
-    """A column key line is the header, then what it means."""
-    assert [vis(line) for line in key_lines([("Lvl", "Level"), ("Gold", "Gold @ x")])] == [
-        "Lvl  Level",
-        "Gold Gold @ x",
+def test_cell_line_gives_a_tooltip_only_to_cells_with_a_hint() -> None:
+    """A cell with a hint carries it; an empty hint or none gives no tooltip."""
+    line = cell_line("@W", [("a ", "hint a"), ("b ", ""), ("c", None)])
+    assert [(segment.text, segment.tooltip) for segment in line.segments] == [
+        ("@Wa ", "hint a"),
+        ("@Wb ", None),
+        ("@Wc", None),
     ]
-    assert key_lines([("Lvl", "a@b")])[0].endswith("a@@b")
+    assert header_line(("QP ", "Quest points")).segments[0].text == "@x037QP "
+
+
+def test_tooltip_text_is_cut_cleaned_and_never_empty() -> None:
+    """A tooltip is at most 1024 characters, keeps its newline, loses other control characters."""
+    assert tooltip_text("a\nb") == "a\nb"
+    assert tooltip_text("a\tb\x00c") == "abc"
+    assert tooltip_text("x" * 2000) == "x" * 1024
+    assert tooltip_text("") is None
+    assert tooltip_text("  \t ") is None
 
 
 @pytest.mark.parametrize(
@@ -480,7 +493,6 @@ def test_build_view_has_the_tabs_with_stats_selected() -> None:
     content = TabContent(
         ["@Glines", LinkLine([LinkSegment("@GA", (SET_COMMAND, ["showwhichgqs", "1"]))])],
         [RowDetail("@Wrow with body", ["body @@ line"]), RowDetail("@Wrow", [])],
-        key_lines([("QP", "Quest points")]),
     )
     tabs = [
         build_stats_tab(builder(), stats_lines(CHAR)),
@@ -495,31 +507,45 @@ def test_build_view_has_the_tabs_with_stats_selected() -> None:
     assert [tab["label"] for tab in node["tabs"]] == ["Stats", "Quests"]
 
 
-def test_build_db_tab_has_lines_rows_and_a_collapsed_key() -> None:
-    """The tab is a text node, a details node per row that has lines, then the column key."""
+def test_build_db_tab_has_lines_and_rows_with_their_tooltips() -> None:
+    """The tab is a text node, then a details node per row with a body and a text node per row."""
+    from bastproxy.libs.webview import validate_view
+
     content = TabContent(
-        ["@Glines", LinkLine([LinkSegment("@GA", (SET_COMMAND, ["showwhichgqs", "1"]))])],
-        [RowDetail("@Wrow with body", ["body @@ line"]), RowDetail("@Wrow", [])],
-        key_lines([("QP", "Quest points")]),
+        [
+            "@Glines",
+            LinkLine(
+                [
+                    LinkSegment("@GA", (SET_COMMAND, ["showwhichgqs", "1"]), "Show All GQs"),
+                    LinkSegment("@Wb", None, "head hint"),
+                ]
+            ),
+        ],
+        [
+            RowDetail(
+                cell_line("@W", [("row ", "cell hint"), ("with body", None)]), ["body @@ line"]
+            ),
+            RowDetail(cell_line("@W", [("row", "plain\nhint")])),
+        ],
     )
     tab = build_db_tab(builder(), "quests", "Quests", content)
+    validate_view(build_view(builder(), [build_stats_tab(builder(), ["x"]), tab]))
     body = tab["body"]
-    assert [node["type"] for node in body] == ["text", "details", "text", "details"]
+    assert [node["type"] for node in body] == ["text", "details", "text"]
     first = body[0]["lines"]
     assert vis_spans(first[0]["spans"]) == "lines"
-    assert first[1]["spans"][0]["link"] == {"command": SET_COMMAND, "args": ["showwhichgqs", "1"]}
+    link_span, hint_span = first[1]["spans"]
+    assert link_span["link"] == {"command": SET_COMMAND, "args": ["showwhichgqs", "1"]}
+    assert link_span["tooltip"] == "Show All GQs"
+    assert hint_span["tooltip"] == "head hint"
+    assert "tooltip" not in first[0]["spans"][0]
     assert vis_spans(body[1]["summary"]["spans"]) == "row with body"
+    assert body[1]["summary"]["spans"][0]["tooltip"] == "cell hint"
+    assert "tooltip" not in body[1]["summary"]["spans"][1]
     assert vis_spans(body[1]["body"][0]["lines"][0]["spans"]) == "body @ line"
     assert vis_spans(body[2]["lines"][0]["spans"]) == "row"
-    assert vis_spans(body[3]["summary"]["spans"]) == "Column key"
-    assert "open" not in body[3]
-    assert vis_spans(body[3]["body"][0]["lines"][0]["spans"]) == "QP   Quest points"
-
-
-def test_build_db_tab_without_a_key_has_no_key_node() -> None:
-    """No key lines, no key node."""
-    tab = build_db_tab(builder(), "kills", "Kills", TabContent(["x"], [], []))
-    assert [node["type"] for node in tab["body"]] == ["text"]
+    assert body[2]["lines"][0]["spans"][0]["tooltip"] == "plain\nhint"
+    assert "Column key" not in str(tab)
 
 
 def test_build_placeholder_tab_is_the_centred_lines() -> None:
