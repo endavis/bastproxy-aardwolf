@@ -1320,3 +1320,28 @@ def test_auto_with_a_mob_during_a_trick_keeps_the_original_clobber(env: Env) -> 
     assert env.mud == []
     assert env.notices == []
     assert not env.enabled("hunt_nopass")
+
+
+def test_callbacks_register_with_the_real_core_event(env: Env) -> None:
+    """Every trigger callback registers through core's real ``Event.register`` (#392).
+
+    ``Event.register`` reads ``func.__name__``, which a ``functools.partial`` lacks.
+    """
+    from bastproxy.plugins.core.events.plugin._event import Event
+
+    names = set()
+    for trigger_id, funcs in env.fake.callbacks.items():
+        if trigger_id == ALL_LINES_ID:
+            continue
+        event = Event(f"ev_{trigger_id}", created_by=PLUGIN_ID)
+        assert funcs
+        for func in funcs:
+            assert event.register(func, PLUGIN_ID) is True
+            names.add(func.__name__)
+        assert event.count() == len(funcs)
+        for func in funcs:
+            assert event.unregister(func) is True
+        assert event.count() == 0
+    assert len(env.fake.callbacks) - 1 == len(TRIGGERS)
+    # done and door callbacks are named per trigger; the next triggers share one method
+    assert len(names) == len(DONE_TRIGGERS) + len(DOOR_TRIGGERS) + 1

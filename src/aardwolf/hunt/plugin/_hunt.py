@@ -2,7 +2,6 @@
 
 import logging
 from collections.abc import Callable
-from functools import partial
 from typing import Any
 
 from bastproxy.libs.logger import get_logger, log_to
@@ -95,9 +94,19 @@ class HuntPlugin(BasePlugin):
         for spec in NEXT_TRIGGERS:
             self._add_trigger(spec, self._trigger_next)
         for spec in DONE_TRIGGERS:
-            self._add_trigger(spec, partial(self._trigger_done, DONE_NAMES[spec.name]))
+            self._add_trigger(
+                spec,
+                self._named_callback(
+                    f"_trigger_done_{spec.name}", self._trigger_done, DONE_NAMES[spec.name]
+                ),
+            )
         for spec in DOOR_TRIGGERS:
-            self._add_trigger(spec, partial(self._trigger_door, DOOR_NAMES[spec.name]))
+            self._add_trigger(
+                spec,
+                self._named_callback(
+                    f"_trigger_door_{spec.name}", self._trigger_door, DOOR_NAMES[spec.name]
+                ),
+            )
 
     @RegisterPluginHook("uninitialize", priority=10)
     def _phook_uninitialize(self) -> None:
@@ -119,6 +128,23 @@ class HuntPlugin(BasePlugin):
         """Return the command separator of the proxy, or an empty string when it has none."""
         separator = getattr(self.api, "command_separator", "")
         return separator if isinstance(separator, str) else ""
+
+    @staticmethod
+    def _named_callback(
+        name: str, method: Callable[[str], None], argument: str
+    ) -> Callable[[], None]:
+        """Return a plain function that calls ``method(argument)``, named ``name``.
+
+        The core event system keys a callback on its ``__name__``, which a ``functools.partial``
+        does not have (#392).
+        """
+
+        def callback() -> None:
+            method(argument)
+
+        callback.__name__ = name
+        callback.__qualname__ = name
+        return callback
 
     def _add_trigger(self, spec: TriggerSpec, func: Callable[[], None]) -> None:
         """Add a trigger in its group and register its callback."""
