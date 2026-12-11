@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796942709596,
+  "lastUpdate": 1796991000048,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6497,6 +6497,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000010297328442727137",
             "extra": "mean: 6.087996641271299 usec\nrounds: 172682"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bf2b33b8c5b7490bbc8cae40af6bafe443be7859",
+          "message": "feat: separate the Status tab lines in the Events window (merges PR #358, addresses #357)\n\nPut one empty line between the Quest and Campaign lines and between the\nCampaign and GQ lines in status_view, so they no longer look jammed\ntogether. The view format has no line spacing, so a blank line is the\nseparation. Tests now assert the separated lines.\n\nAddresses #357\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-11T12:09:21Z",
+          "tree_id": "63c0ef7fc874e0e9b95e8c8e4d9a8335f4c235a5",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/bf2b33b8c5b7490bbc8cae40af6bafe443be7859"
+        },
+        "date": 1796990999207,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2914133.758164591,
+            "unit": "iter/sec",
+            "range": "stddev: 5.1113303662827895e-8",
+            "extra": "mean: 343.15514763118836 nsec\nrounds: 190187"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 163029.86411673206,
+            "unit": "iter/sec",
+            "range": "stddev: 9.726432251508316e-7",
+            "extra": "mean: 6.133845509948924 usec\nrounds: 172147"
           }
         ]
       }
