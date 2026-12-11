@@ -107,6 +107,9 @@ class FakeApi:
         self.ran.append((plugin_id, command, argument_string))
         return self.run_result
 
+    def _help_format(self, plugin_id: str, command_name: str) -> str:
+        return f"usage: {plugin_id} {command_name} [-h]\n\nstandard help of {command_name}"
+
     def _line_run(self, line: str, *, show_in_history: bool = False) -> None:
         if self.on_line is not None:
             self.on_line(line)
@@ -125,6 +128,7 @@ class FakeApi:
             "plugins.core.commands:command.prefix.get": lambda: self.prefix,
             "plugins.core.commands:command.run": self._command_run,
             "plugins.core.commands:command.line.run": self._line_run,
+            "plugins.core.commands:command.help.format": self._help_format,
             "libs.net.protocols:gmcp.value.get": lambda path: self.gmcp.get(path),
             "libs.api:api.exists": lambda n: n in self.apis,
             API_ALIAS_ADD: self._alias_add,
@@ -622,7 +626,8 @@ def test_auto_start_groups_and_send(env: Env) -> None:
     """auto turns on the hunt and door triggers, tells the client and sends hunt (C7)."""
     result = env.command(env.plugin._command_auto, mob="goblin", rest=[])
     assert result.success
-    assert env.notices == ["Hunting goblin"]
+    assert result.message == ["Hunting goblin"]
+    assert not env.notices
     assert env.mud == ["hunt goblin"]
     assert env.enabled("hunt_next1")
     assert env.enabled("hunt_nopass")
@@ -630,8 +635,9 @@ def test_auto_start_groups_and_send(env: Env) -> None:
 
 def test_trick_start_no_door_group_noecho(env: Env) -> None:
     """trick turns on the hunt triggers only (C12)."""
-    env.command(env.plugin._command_trick, mob="goblin", rest=[])
-    assert env.notices == ["Using hunttrick to hunt goblin"]
+    result = env.command(env.plugin._command_trick, mob="goblin", rest=[])
+    assert result.message == ["Using hunttrick to hunt goblin"]
+    assert not env.notices
     assert env.mud == ["hunt goblin"]
     assert env.enabled("hunt_next1")
     assert not env.enabled("hunt_nopass")
@@ -639,15 +645,27 @@ def test_trick_start_no_door_group_noecho(env: Env) -> None:
 
 def test_auto_help_shows_usage_with_the_full_command(env: Env) -> None:
     """auto help names the command with its plugin id (C1)."""
-    env.command(env.plugin._command_auto, mob="help", rest=[])
-    assert "Usage: #bp.aardwolf.hunt.auto <mobname>" in env.notices
+    result = env.command(env.plugin._command_auto, mob="help", rest=[])
+    assert result.success
+    assert result.message == [
+        "usage: plugins.aardwolf.hunt auto [-h]",
+        "",
+        "standard help of auto",
+    ]
+    assert not env.notices
     assert not env.mud
 
 
 def test_trick_help(env: Env) -> None:
     """trick with no mob shows its usage (C9)."""
-    env.command(env.plugin._command_trick, mob=None, rest=[])
-    assert "Usage: #bp.aardwolf.hunt.trick <mobname>" in env.notices
+    result = env.command(env.plugin._command_trick, mob=None, rest=[])
+    assert result.success
+    assert result.message == [
+        "usage: plugins.aardwolf.hunt trick [-h]",
+        "",
+        "standard help of trick",
+    ]
+    assert not env.notices
     assert not env.mud
 
 
@@ -681,8 +699,9 @@ def test_auto_empty_quoted_arg_truthy(env: Env) -> None:
 
 def test_auto_no_arg_no_interrupted_message(env: Env) -> None:
     """auto with nothing to hunt says so (C5)."""
-    env.command(env.plugin._command_auto, mob=None, rest=[])
-    assert env.notices == ["I don't have a mob to hunt!"]
+    result = env.command(env.plugin._command_auto, mob=None, rest=[])
+    assert result.message == ["I don't have a mob to hunt!"]
+    assert not env.notices
     assert not env.mud
 
 
@@ -690,8 +709,9 @@ def test_auto_while_active_restarts_the_hunt(env: Env) -> None:
     """auto with another mob while a hunt runs restarts it on the new mob (C6, owner D4)."""
     env.auto("goblin")
     env.plugin._state.count = 1
-    env.command(env.plugin._command_auto, mob="orc", rest=[])
-    assert env.notices == ["Hunting orc"]
+    result = env.command(env.plugin._command_auto, mob="orc", rest=[])
+    assert result.message == ["Hunting orc"]
+    assert not env.notices
     assert env.mud == ["hunt orc"]
     assert env.plugin._state.htype == "auto"
     assert env.plugin._state.count == 0
@@ -707,8 +727,9 @@ def test_auto_while_active_restarts_the_hunt(env: Env) -> None:
 def test_auto_while_active_no_arg_restarts_on_the_current_mob(env: Env) -> None:
     """A bare auto while a hunt runs restarts on the current mob (C5, owner D4)."""
     env.auto("goblin")
-    env.command(env.plugin._command_auto, mob=None, rest=[])
-    assert env.notices == ["Hunting goblin"]
+    result = env.command(env.plugin._command_auto, mob=None, rest=[])
+    assert result.message == ["Hunting goblin"]
+    assert not env.notices
     assert env.mud == ["hunt goblin"]
     assert env.plugin._state.htype == "auto"
 
@@ -742,8 +763,9 @@ def test_trick_while_active_clobbers_mob(env: Env) -> None:
 def test_stop_auto_off(env: Env) -> None:
     """stop ends an auto hunt and turns the triggers off (C13)."""
     env.auto("goblin")
-    env.command(env.plugin._command_stop)
-    assert env.notices == [OFF]
+    result = env.command(env.plugin._command_stop)
+    assert result.message == [OFF]
+    assert not env.notices
     assert not env.enabled("hunt_next1")
     assert not env.enabled("hunt_nopass")
 
@@ -751,21 +773,24 @@ def test_stop_auto_off(env: Env) -> None:
 def test_stop_trick_could_not_find(env: Env) -> None:
     """stop during a trick says the mob was not found."""
     env.trick("goblin")
-    env.command(env.plugin._command_stop)
-    assert env.notices == ["Could not find goblin", OFF]
+    result = env.command(env.plugin._command_stop)
+    assert result.message == ["Could not find goblin", OFF]
+    assert not env.notices
 
 
 def test_stop_idle_off(env: Env) -> None:
     """stop with no hunt prints off (C14)."""
-    env.command(env.plugin._command_stop)
-    assert env.notices == [OFF]
+    result = env.command(env.plugin._command_stop)
+    assert result.message == [OFF]
+    assert not env.notices
 
 
 def test_off_same_as_stop(env: Env) -> None:
     """off does what stop does (C13)."""
     env.auto("goblin")
-    env.command(env.plugin._command_off)
-    assert env.notices == [OFF]
+    result = env.command(env.plugin._command_off)
+    assert result.message == [OFF]
+    assert not env.notices
     assert env.plugin._state.htype == ""
 
 
@@ -1259,10 +1284,11 @@ def test_mud_guard_refuses_control_characters(env: Env, command: str) -> None:
 
 def test_auto_refuses_a_mob_with_the_separator_and_starts_nothing(env: Env) -> None:
     """A mob name with the separator is not hunted: no state change, nothing sent."""
-    env.command(env.plugin._command_auto, mob="gob^quit", rest=[])
+    result = env.command(env.plugin._command_auto, mob="gob^quit", rest=[])
     assert env.mud == []
     assert env.plugin._state.htype == ""
-    assert env.notices == ["Autohunt: that mob name can't be hunted"]
+    assert result.message == ["Autohunt: that mob name can't be hunted"]
+    assert not env.notices
     assert not env.enabled("hunt_next1")
 
 
@@ -1345,3 +1371,40 @@ def test_callbacks_register_with_the_real_core_event(env: Env) -> None:
     assert len(env.fake.callbacks) - 1 == len(TRIGGERS)
     # done and door callbacks are named per trigger; the next triggers share one method
     assert len(names) == len(DONE_TRIGGERS) + len(DOOR_TRIGGERS) + 1
+
+
+def test_command_notes_are_the_result_not_notices(env: Env) -> None:
+    """A command's notes are its output; none is sent straight to the client (#395)."""
+    trick = env.command(env.plugin._command_trick, mob="goblin", rest=[])
+    assert trick.message == ["Using hunttrick to hunt goblin"]
+    stop = env.command(env.plugin._command_stop)
+    assert stop.message == ["Could not find goblin", OFF]
+    auto = env.command(env.plugin._command_auto, mob="orc", rest=[])
+    assert auto.message == ["Hunting orc"]
+    assert env.notices == []
+
+
+def test_trigger_time_notes_still_go_to_the_client(env: Env) -> None:
+    """A note a trigger or an event raises is a direct client notice, not a command result."""
+    env.command(env.plugin._command_trick, mob="goblin", rest=[])
+    env.feed("No one in this area by the name 'goblin'.")
+    assert env.notices == ["Could not find goblin", OFF]
+    env.clear()
+    env.auto("orc")
+    env.fake.gmcp["char.status.state"] = 8
+    env.event(env.plugin._eventcb_char_status)
+    assert env.notices == ["Autohunt: paused (Fighting), type #bp.aardwolf.hunt.auto to restart"]
+
+
+def test_usage_is_returned_and_nothing_is_sent(env: Env) -> None:
+    """trick with no mob and auto help return the standard help and send nothing to the MUD."""
+    for handler, mob, name in (
+        (env.plugin._command_trick, None, "trick"),
+        (env.plugin._command_trick, "help", "trick"),
+        (env.plugin._command_auto, "help", "auto"),
+    ):
+        result = env.command(handler, mob=mob, rest=[])
+        assert result.message[-1] == f"standard help of {name}"
+        assert not env.mud
+        assert not env.notices
+        assert env.plugin._state.htype == ""

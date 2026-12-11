@@ -26,6 +26,7 @@ EVENT_ALIASES_LOADED = "ev_plugins.client.aliases_loaded"
 
 # the APIs of other plugins and of the framework
 API_EXISTS = "libs.api:api.exists"
+API_HELP_FORMAT = "plugins.core.commands:command.help.format"
 API_LINE_RUN = "plugins.core.commands:command.line.run"
 API_ROOM_LIST = "plugins.client.mapper:room.list"
 API_ALIAS_ADD = "plugins.client.aliases:alias.add"
@@ -160,8 +161,6 @@ TRIGGERS: tuple[TriggerSpec, ...] = NEXT_TRIGGERS + DONE_TRIGGERS + DOOR_TRIGGER
 
 _MOBNUM = re.compile(r"[0-9]*\.*(.*)", re.DOTALL)
 
-HELP_RULE = "-" * 47
-
 
 def strip_mobnum(mob: str) -> str:
     """Return the mob name without a leading ``N.`` count, as ``2.goblin`` gives ``goblin``."""
@@ -252,6 +251,8 @@ class Effects:
     errors: list[str] = field(default_factory=list)
     # refusals to log as warnings: text from the MUD or a command that was not used
     warnings: list[str] = field(default_factory=list)
+    # True when the command shows its standard usage instead of running
+    usage: bool = False
 
 
 class _CapReachedError(Exception):
@@ -335,20 +336,6 @@ class HuntState:
         self.sends = 0
         fx.groups.append((GROUP_HUNT, False))
         fx.groups.append((GROUP_DOOR, False))
-
-    def _help(self, fx: Effects, usage: str, what: str, argument: str, rest: str) -> None:
-        """Add the help lines; both commands show a header that says trick."""
-        fx.notes.extend(
-            [
-                "",
-                "hunt trick",
-                HELP_RULE,
-                f"Usage: {self.command}.{usage} <mobname>",
-                what,
-                argument,
-                rest,
-            ]
-        )
 
     # the original's functions
 
@@ -444,13 +431,7 @@ class HuntState:
 
         def action(fx: Effects) -> None:
             if arg == "help":
-                self._help(
-                    fx,
-                    "auto",
-                    "autohunt a mob",
-                    "(optional) argument 1 is the mob to hunt",
-                    "  if no mob is specified, the plugin will hunt the last mob that was tried",
-                )
+                fx.usage = True
                 return
             if arg is not None and self._refuses_mob(fx, arg):
                 return
@@ -489,13 +470,7 @@ class HuntState:
 
         def action(fx: Effects) -> None:
             if arg is None or arg == "help":
-                self._help(
-                    fx,
-                    "trick",
-                    "use the hunt trick to find the room a mob is in",
-                    "(optional) argument 1 is the mob to find",
-                    "  if no mob is specified, the plugin will find the last mob that was tried",
-                )
+                fx.usage = True
                 return
             if self._refuses_mob(fx, arg):
                 return

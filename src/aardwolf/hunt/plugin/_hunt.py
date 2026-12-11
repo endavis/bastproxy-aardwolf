@@ -24,6 +24,7 @@ from ..libs import (
     API_ALIAS_GET,
     API_ALIAS_REMOVE,
     API_EXISTS,
+    API_HELP_FORMAT,
     API_LINE_RUN,
     API_ROOM_LIST,
     AUTOMAPPER_HELP,
@@ -398,7 +399,7 @@ class HuntPlugin(BasePlugin):
     @AddArgument("rest", help="ignored: only the first word is the mob", nargs="*", default=[])
     def _command_auto(self) -> CommandResult:
         """Start an auto hunt."""
-        return self._finish(self._sync().auto(self._args().get("mob")))
+        return self._finish(self._sync().auto(self._args().get("mob")), "auto")
 
     @AddCommand(group=GROUP)
     @AddParser(description="use the hunt trick to find the room a mob is in")
@@ -406,7 +407,7 @@ class HuntPlugin(BasePlugin):
     @AddArgument("rest", help="ignored: only the first word is the mob", nargs="*", default=[])
     def _command_trick(self) -> CommandResult:
         """Start the hunt trick."""
-        return self._finish(self._sync().trick(self._args().get("mob")))
+        return self._finish(self._sync().trick(self._args().get("mob")), "trick")
 
     @AddCommand(group=GROUP)
     @AddParser(description="stop the hunt")
@@ -420,7 +421,18 @@ class HuntPlugin(BasePlugin):
         """Stop the hunt."""
         return self._finish(self._sync().stop())
 
-    def _finish(self, fx: Effects) -> CommandResult:
-        """Carry out a command's effects; its notes go to the client as they do for a trigger."""
+    def _finish(self, fx: Effects, command: str | None = None) -> CommandResult:
+        """Carry out a command's effects; its notes are the command's output.
+
+        Notes raised by a trigger or an event go to the client through ``_apply``. The notes a
+        command raises are taken out first and returned as the command's own lines, so they sit
+        inside the command block. A command that asks for its usage returns the standard help of
+        ``command``, the same text as ``-h``.
+        """
+        notes = list(fx.notes)
+        fx.notes.clear()
         self._apply(fx)
-        return CommandResult(True, [])
+        if fx.usage and command is not None:
+            help_text = str(self.api(API_HELP_FORMAT)(self.plugin_id, command))
+            notes.extend(help_text.splitlines())
+        return CommandResult(True, notes)

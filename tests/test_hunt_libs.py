@@ -130,32 +130,29 @@ def test_trick_start_no_door_group_noecho() -> None:
     assert state.mobnum == 4
 
 
-def test_auto_help_shows_trick_header() -> None:
-    """auto help: the header says trick, then four lines (C1)."""
+def test_auto_help_asks_for_the_usage() -> None:
+    """auto help asks for the standard usage: no note, nothing sent (C1)."""
     fx = HuntState().auto("help")
-    assert fx.notes[1] == "hunt trick"
-    assert fx.notes[3:] == [
-        f"Usage: {CMD}.auto <mobname>",
-        "autohunt a mob",
-        "(optional) argument 1 is the mob to hunt",
-        "  if no mob is specified, the plugin will hunt the last mob that was tried",
-    ]
+    assert fx.usage
+    assert not fx.notes
     assert not fx.sends
 
 
 @pytest.mark.parametrize("arg", [None, "help"])
 def test_trick_help(arg: str | None) -> None:
-    """trick with no mob, or help, shows the usage (C9, C10)."""
+    """trick with no mob, or help, asks for the standard usage (C9, C10)."""
     state = HuntState()
     fx = state.trick(arg)
-    assert fx.notes[3:] == [
-        f"Usage: {CMD}.trick <mobname>",
-        "use the hunt trick to find the room a mob is in",
-        "(optional) argument 1 is the mob to find",
-        "  if no mob is specified, the plugin will find the last mob that was tried",
-    ]
+    assert fx.usage
+    assert not fx.notes
     assert state.htype == ""
     assert not fx.sends
+
+
+def test_a_started_hunt_does_not_ask_for_the_usage() -> None:
+    """Only the help branches set the usage flag."""
+    assert not HuntState().auto("goblin").usage
+    assert not HuntState().trick("goblin").usage
 
 
 def test_auto_mobinterrupted_used_and_cleared() -> None:
