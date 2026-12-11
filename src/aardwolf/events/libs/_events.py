@@ -278,8 +278,12 @@ def gq_status_line(status: Mapping[str, Any] | None) -> str:
 
 
 def status_view(builder: _ViewBuilder, quest: str, cp: str, gq: str) -> dict[str, Any]:
-    """Return the view of the Status tab: the quest, campaign and global quest lines."""
-    return {"body": [builder.text(quest, cp, gq)]}
+    """Return the view of the Status tab: the quest, campaign and global quest lines.
+
+    The view format has no line spacing, so one empty line separates the quest from the campaign
+    and the campaign from the global quest; there is none before the first or after the last.
+    """
+    return {"body": [builder.text(quest, "", cp, "", gq)]}
 
 
 def build_events_view(

@@ -349,7 +349,9 @@ def test_the_status_tab_is_there_when_nothing_is_known(env: Env) -> None:
     assert env.labels() == {"status": "Status"}
     assert env.lines() == [
         "Quest: not known",
+        "",
         "Campaign: you may not take one yet",
+        "",
         "GQ: none declared",
     ]
     assert env.plugin._provider_events() == env.view()
@@ -360,11 +362,11 @@ def test_the_status_lines_say_not_known_without_the_status_apis(env: Env) -> Non
     """A plugin that is not loaded gives not known on its Status line."""
     env.fake.missing = {API_QUEST_STATUS, API_CP_STATUS, API_GQ_STATUS}
     env.baseline()
-    assert env.lines() == ["Quest: not known", "Campaign: not known", "GQ: not known"]
+    assert env.lines() == ["Quest: not known", "", "Campaign: not known", "", "GQ: not known"]
     env.fake.oncp = None
     env.fake.missing = set()
     env.baseline()
-    assert env.lines()[1] == "Campaign: not known"
+    assert env.lines()[2] == "Campaign: not known"
 
 
 def test_the_status_lines_follow_the_activities(env: Env) -> None:
@@ -376,7 +378,9 @@ def test_the_status_lines_follow_the_activities(env: Env) -> None:
     env.baseline()
     assert env.lines() == [
         "Quest: next in 5 m",
+        "",
         "Campaign: you can take one in 3m 4s",
+        "",
         "GQ: declared, can join: GQuest 12, levels 10 to 60",
     ]
 
@@ -510,7 +514,7 @@ def test_cp_tab_present_on_a_campaign(env: Env) -> None:
     assert env.tabs() == ["status", "cp"]
     assert env.labels()["cp"] == "CP: 3"
     assert env.body_text("cp") == "campaign"
-    assert env.lines()[1] == "Campaign: on a campaign"
+    assert env.lines()[2] == "Campaign: on a campaign"
 
 
 def test_no_cp_tab_off_a_campaign(env: Env) -> None:
@@ -521,7 +525,7 @@ def test_no_cp_tab_off_a_campaign(env: Env) -> None:
     env.fake.cantake = True
     env.cp_changed()
     assert env.tabs() == ["status"]
-    assert env.lines()[1] == "Campaign: you can take one at this level"
+    assert env.lines()[2] == "Campaign: you can take one at this level"
 
 
 def test_cp_label_follows_a_kill(env: Env) -> None:
@@ -600,7 +604,7 @@ def test_gq_joined_adds_and_selects_the_gq_tab(env: Env) -> None:
     assert env.badge() == "Quest: On"
     badge = env.view()["badge"]  # type: ignore[index]
     assert badge[0]["bg"] == 1
-    assert env.lines()[2] == "GQ: joined GQuest 12, waiting for it to start"
+    assert env.lines()[4] == "GQ: joined GQuest 12, waiting for it to start"
 
 
 def test_a_declared_gq_has_no_tab_but_the_highlight(env: Env) -> None:
@@ -611,7 +615,7 @@ def test_a_declared_gq_has_no_tab_but_the_highlight(env: Env) -> None:
     env.gq_changed()
     assert env.tabs() == ["status", "quest"]
     assert env.selected() == "status"
-    assert env.lines()[2] == "GQ: declared, can join: GQuest 12, levels 10 to 60"
+    assert env.lines()[4] == "GQ: declared, can join: GQuest 12, levels 10 to 60"
     assert env.view()["badge"][0]["bg"] == 1  # type: ignore[index]
 
 
@@ -660,7 +664,7 @@ def test_gq_end_with_another_declared_removes_the_tab(env: Env) -> None:
     env.set_gq("GQuest Available", joined=-1)
     env.gq_changed()
     assert env.tabs() == ["status"]
-    assert env.lines()[2].startswith("GQ: declared, can join")
+    assert env.lines()[4].startswith("GQ: declared, can join")
 
 
 def test_no_gq_clears_the_highlight(env: Env) -> None:
