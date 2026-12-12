@@ -704,13 +704,30 @@ def test_log_not_split_below_the_size(env: Env) -> None:
 def test_log_write_failure_logs_error(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     from aardwolf.chatwin.plugin import _chatwin
 
+    sent: list[Any] = []
+
+    class FakeClient:
+        def __init__(self, data: list[Any]) -> None:
+            sent.append(data)
+
+        def __call__(self) -> None:
+            sent.append("sent")
+
     logger = MagicMock()
     monkeypatch.setattr(_chatwin, "get_logger", lambda name: logger)
+    monkeypatch.setattr(_chatwin, "SendDataDirectlyToClient", FakeClient)
     env.fake.settings["log_to_file"] = True
     (env.home / "ChatLog.txt").mkdir()
     env.comm("hi")
     logger.error.assert_called_once()
     assert "COMMUNICATION LOG ERROR" in logger.error.call_args.args[0]
+    # the clients get the original's three notes (L755-757), white on red, with no preamble
+    assert sent[-1] == "sent"
+    lines = [str(line.line) for line in sent[0]]
+    assert len(lines) == 3
+    assert lines[0].startswith("@x015@z001COMMUNICATION LOG ERROR: Failed to access")
+    assert lines[2].endswith("Communication Log plugin.@w")
+    assert not any(line.preamble for line in sent[0])
     # the chat is still shown
     assert len(env.lines()) == 1
 

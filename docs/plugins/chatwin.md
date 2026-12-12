@@ -220,10 +220,10 @@ The original is `aard_channels_fiendish.xml`. What is different:
 | Scrollback of 1000 lines in a `TextRect` | 1000 lines, and fewer when the snapshot would pass the web plugin's limit (see Behaviour). |
 | Scrollback kept only over a theme reload | Kept over a plugin reload, not saved to disk. |
 | `<World>ChatLog.txt` next to the world file | `ChatLog.txt` in the plugin's data directory. |
-| ColourNote messages for a log error | An error in the plugin's log. The command replies keep the original texts. |
+| ColourNote messages for a log error | The same three notes, white on red, sent to the connected clients, and an error in the plugin's log. The command replies keep the original texts. |
 | The timestamp note is shown when a format is picked in the menu | The note is the reply of `timestamp`; a change of the `date_format` setting prints none. |
 | A window that is always shown | The window opens on the first change (`open_on_change`), as the other windows do. |
-| The unseen marker is cleared when its tab is opened | The `(N)` count also counts messages for the tab that is open, because the proxy cannot tell which tab is open. |
+| The unseen marker is cleared when its tab is opened | The `(N)` count also counts messages for the tab that is open, because the proxy cannot tell which tab is open. Follow-up: [#405](https://github.com/endavis/bastproxy-aardwolf/issues/405), blocked by core [#1066](https://github.com/endavis/bastproxy/issues/1066). |
 | `getNamedTab` only through the API | `tab_add <name>` with the name of an existing tab reports that tab and adds none. |
 | Mute list, echo in the main window, `#sub` filter | Not built here. The mute list and the hiding of chats from the main output are [#404](https://github.com/endavis/bastproxy-aardwolf/issues/404). |
 | Font, size, window position, size, z-order, title bar, drag selection, URL menu, `chats scroll`, `resetaard` | Not built: the web client draws and owns the window. |

@@ -7,6 +7,7 @@ from typing import Any
 from bastproxy.libs.api import AddAPI
 from bastproxy.libs.logger import get_logger
 from bastproxy.libs.persistentdict import PersistentDict
+from bastproxy.libs.records import NetworkData, NetworkDataLine, SendDataDirectlyToClient
 from bastproxy.libs.webview import ViewBuilder
 from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.commands import AddArgument, AddCommand, AddParser, CommandResult
@@ -224,6 +225,23 @@ class ChatwinPlugin(BasePlugin):
                 path,
                 exc,
             )
+            # the original's three white on red notes (L755-757), sent to the clients
+            self._notify_clients(
+                [
+                    "COMMUNICATION LOG ERROR: Failed to access your logging file because of "
+                    "the following reason:",
+                    str(exc),
+                    "Fix the problem or disable Logging to File in the Communication Log plugin.",
+                ]
+            )
+
+    def _notify_clients(self, lines: list[str]) -> None:
+        """Send error lines, white on red and without the preamble, to the connected clients."""
+        data = NetworkData(
+            [NetworkDataLine(f"@x015@z001{line}@w", preamble=False) for line in lines],
+            owner_id=f"{self.plugin_id}:error",
+        )
+        SendDataDirectlyToClient(data)()
 
     def _stamp_and_log(self, text: str, timestamp: str, omit_log: bool = False) -> list[str]:
         """Split a message into lines, drop control characters, log it, then stamp it."""
