@@ -1,6 +1,9 @@
 """Pure helpers for the chatwin plugin."""
 
 from ._chatwin import (
+    API_CHECK_MUTED,
+    API_ENABLE_HIDING,
+    API_EXISTS,
     API_SPANS,
     API_STRIP,
     API_TOKENS,
@@ -10,6 +13,7 @@ from ._chatwin import (
     DATE_FORMATS,
     DEFAULT_DATE_FORMAT,
     DONATION_RE,
+    ECHO_COMMAND_PREFIX,
     EVENT_GMCP_COMM,
     GMCP_MODULES,
     INIT_CHANNEL_KEYS,
@@ -40,9 +44,11 @@ from ._chatwin import (
     add_default_nonchannels,
     add_lines,
     add_new_channel,
+    build_echo_menu,
     build_menu,
     build_view,
     captured_channels,
+    echo_cmd,
     find_tab,
     from_store,
     is_donation,
@@ -65,6 +71,9 @@ from ._chatwin import (
 )
 
 __all__ = [
+    "API_CHECK_MUTED",
+    "API_ENABLE_HIDING",
+    "API_EXISTS",
     "API_SPANS",
     "API_STRIP",
     "API_TOKENS",
@@ -74,6 +83,7 @@ __all__ = [
     "DATE_FORMATS",
     "DEFAULT_DATE_FORMAT",
     "DONATION_RE",
+    "ECHO_COMMAND_PREFIX",
     "EVENT_GMCP_COMM",
     "GMCP_MODULES",
     "INIT_CHANNEL_KEYS",
@@ -104,9 +114,11 @@ __all__ = [
     "add_default_nonchannels",
     "add_lines",
     "add_new_channel",
+    "build_echo_menu",
     "build_menu",
     "build_view",
     "captured_channels",
+    "echo_cmd",
     "find_tab",
     "from_store",
     "is_donation",
