@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797031544581,
+  "lastUpdate": 1797078327434,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6801,6 +6801,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.821671522661996e-7",
             "extra": "mean: 4.713313050251463 usec\nrounds: 109722"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "16be4fdc990e8cc058e1cbda64d6db9544347719",
+          "message": "fix: keep an auto hunt from stopping on its own sends (merges PR #401, addresses #399)\n\nfix: stop the auto hunt from stopping itself on its own sends\n\nThe to-MUD read event carries the line with its line ending (\"hunt goblin\\r\\n\"),\nso the hunt never matched it against the sends it remembered, and took every\none of its own sends for a typed command. The owner of a line sent through\ncore's command.line.run is the commands plugin, not the caller, so the owner\ncheck never matched either. The sent text is now compared without its line\nending.\n\nAdds tests that run the real commands plugin, command.line.run and the to-MUD\nrecords; the old fakes built the line without its ending and hid this.\n\nAddresses #399\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T12:24:53Z",
+          "tree_id": "b1c461a48ca4b4808dcc861c22c9fea580444eeb",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/16be4fdc990e8cc058e1cbda64d6db9544347719"
+        },
+        "date": 1797078326856,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3149609.3781568157,
+            "unit": "iter/sec",
+            "range": "stddev: 4.923041939288223e-8",
+            "extra": "mean: 317.49968962348294 nsec\nrounds: 191608"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 162939.10550999764,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000001546521190713151",
+            "extra": "mean: 6.137262119305313 usec\nrounds: 171792"
           }
         ]
       }
