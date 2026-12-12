@@ -205,3 +205,22 @@ def test_check_schema_reports_optional_columns(tmp_path: Path) -> None:
 def test_requirement_from_level(value: object, expected: dict[str, int] | None) -> None:
     """Level 0 or junk is no requirement; above 0 is a level requirement."""
     assert requirement_from_level(value) == expected
+
+
+def test_direction_word_custom_exit_is_skipped(tmp_path: Path) -> None:
+    """A custom exit named after a direction repeats the plain exit: skipped and counted."""
+    path = build_mush_db(tmp_path / "a.db")
+    base = read_mush_db(path)
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute("INSERT INTO exits VALUES ('down', '100', '101', '0')")
+        conn.execute("INSERT INTO exits VALUES ('East', '101', '102', '0')")
+        conn.execute("INSERT INTO exits VALUES ('down', '*', '100', '0')")
+        conn.commit()
+    finally:
+        conn.close()
+    data = read_mush_db(path)
+    assert data.skipped_exits == base.skipped_exits + 2
+    assert data.exits["100"] == base.exits["100"]
+    assert data.exits["101"] == base.exits["101"]
+    assert ("down", "100", None) in data.exits["*"]

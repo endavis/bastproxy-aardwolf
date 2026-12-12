@@ -2279,3 +2279,89 @@ def test_step_without_a_walk_id_is_not_deferred(env: Env) -> None:
     assert env.fake.callbacks["step"](DOOR_N) == ["open n"]
     env.fake.callbacks["step"]({**PORTAL_STEP, "walk_id": True})
     assert env.fake.callbacks["step"]({**DOOR_N, "walk_id": True}) == ["open n"]
+
+
+# direction words and doors (#397)
+
+STEP_DOWN: dict[str, Any] = {"fromuid": "1", "dir": "down"}
+
+
+def test_closed_line_on_a_direction_word_step_opens_the_plain_direction(env: Env) -> None:
+    """A step named down opens d, and the door is flagged on both exits."""
+    door_exits(env, "1", ("d", "2", None), ("down", "2", None))
+    walking(env, STEP_DOWN)
+    env.fake.trigger_regs["door_closed"]()
+    assert env.fake.refusals == [("closed", "open d")]
+    assert stored(env, "1", "d")["requirement"] == {"door": True}
+    assert stored(env, "1", "down")["requirement"] == {"door": True}
+
+
+def test_wards_line_on_a_direction_word_step_flags_both_exits_warded(env: Env) -> None:
+    """The wards line flags the plain exit and its word as warded doors."""
+    door_exits(env, "1", ("e", "2", None), ("east", "2", None))
+    walking(env, {"fromuid": "1", "dir": "east"})
+    env.fake.trigger_regs["door_wards"]()
+    assert env.fake.refusals == [("closed", "open e")]
+    assert stored(env, "1", "e")["requirement"] == {"door": True, "warded": True}
+    assert stored(env, "1", "east")["requirement"] == {"door": True, "warded": True}
+
+
+def test_pre_step_opens_for_a_door_flag_on_the_plain_twin(env: Env) -> None:
+    """A word step opens from the flag of the plain exit, nothing more in the step itself."""
+    door_exits(env, "1", ("d", "2", known_door()), ("down", "2", None))
+    assert pre_step(env, {**STEP_DOWN, "requirement": None}) == ["open d"]
+
+
+def test_pre_step_opens_for_a_closed_tag_on_a_word_step(env: Env) -> None:
+    """The exits line shows (down) closed, and the word step opens d."""
+    door_exits(env, "1", ("d", "2", None), ("down", "2", None))
+    stand(env)
+    exits_line(env, "(down) north")
+    assert pre_step(env, STEP_DOWN) == ["open d"]
+
+
+def test_pre_step_word_step_under_pass_door(env: Env) -> None:
+    """Pass door skips an unwarded door of the plain twin, and not a warded one."""
+    env.fake.skills_present = True
+    env.fake.pass_door = True
+    door_exits(env, "1", ("d", "2", known_door()), ("down", "2", None))
+    assert pre_step(env, STEP_DOWN) == []
+    door_exits(env, "1", ("d", "2", known_door(warded=True)), ("down", "2", None))
+    assert pre_step(env, STEP_DOWN) == ["open d"]
+
+
+def test_goto_closed_line_on_a_word_step_learns_the_door(env: Env) -> None:
+    """A goto through a down custom exit learns the door on d and down, and sends nothing."""
+    door_exits(env, "2", ("d", "3", None), ("down", "3", None))
+    steps = [
+        {"fromuid": "1", "dir": "e", "touid": "2", "requirement": None},
+        {"fromuid": "2", "dir": "down", "touid": "3", "requirement": None},
+    ]
+    for step in steps:
+        pre_step(env, step)
+    env.plugin._current = "2"
+    env.fake.trigger_regs["door_closed"]()
+    assert stored(env, "2", "d")["requirement"] == {"door": True}
+    assert stored(env, "2", "down")["requirement"] == {"door": True}
+    assert env.fake.refusals == []
+
+
+def test_a_word_step_from_anywhere_is_still_blocked(env: Env) -> None:
+    """A portal or recall step named like a direction has no door."""
+    walking(env, {"fromuid": "*", "dir": "down"})
+    env.fake.trigger_regs["door_closed"]()
+    assert env.fake.refusals == [("blocked", "")]
+
+
+@pytest.mark.parametrize("word", ["down", "N", "east", " up "])
+def test_cexit_refuses_a_direction_word(env: Env, word: str) -> None:
+    """Recording and -t both refuse a direction, and nothing is stored or sent."""
+    env.fake.rooms["1"] = {"uid": "1"}
+    env.fake.rooms["2"] = {"uid": "2"}
+    env.fake.args = {"command": [word], "level": 0, "timeout": 0, "touid": "2", "fromuid": "1"}
+    assert not env.plugin._command_cexit().success
+    result = start_cexit(env, command=[word])
+    assert not result.success
+    assert env.fake.called(f"{MAPPER}:exit.add") == []
+    assert env.fake.mud == []
+    assert env.plugin._pending_cexit is None

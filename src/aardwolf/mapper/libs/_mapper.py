@@ -91,6 +91,14 @@ ROOM_VALUE_FLAGS: dict[str, str] = {
     "room.is_norecall": FLAG_NORECALL,
 }
 PLAIN_DIRECTIONS = ("n", "s", "e", "w", "u", "d")
+DIRECTION_WORDS = {
+    "north": "n",
+    "south": "s",
+    "east": "e",
+    "west": "w",
+    "up": "u",
+    "down": "d",
+}
 ANYWHERE = ("*", "**")
 UNKNOWN_UID = "-1"
 DEFAULT_LEVEL = 201
@@ -886,17 +894,30 @@ def plain_exit_directions(exits: Iterable[Mapping[str, Any]]) -> frozenset[str]:
     return frozenset(str(e["dir"]) for e in exits if e.get("dir") in PLAIN_DIRECTIONS)
 
 
+def direction_letter(command: object) -> str | None:
+    """Return the plain direction letter a command is, or None when it is not a bare direction.
+
+    A letter (n s e w u d) or a word (north south east west up down) counts, in any case.
+    """
+    if not isinstance(command, str):
+        return None
+    word = command.strip().lower()
+    if word in PLAIN_DIRECTIONS:
+        return word
+    return DIRECTION_WORDS.get(word)
+
+
 def door_direction(step: Mapping[str, Any] | None) -> str | None:
     """Return the direction of a walk step a door can be opened in, else None.
 
-    Only a plain direction from a real room counts; a custom exit or a portal does not.
+    Only a plain direction, or its word, from a real room counts; a custom exit or a portal
+    does not. The result is always the plain letter.
     """
     if not step:
         return None
-    direction = step.get("dir")
-    if direction in PLAIN_DIRECTIONS and step.get("fromuid") not in ANYWHERE:
-        return str(direction)
-    return None
+    if step.get("fromuid") in ANYWHERE:
+        return None
+    return direction_letter(step.get("dir"))
 
 
 def open_command(direction: str) -> str:

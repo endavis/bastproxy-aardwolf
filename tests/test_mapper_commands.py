@@ -913,3 +913,43 @@ def test_lockexit_keeps_the_door_flags(mapped: Env) -> None:
     }
     assert mapped.run("lockexit", exit=["n"], room=None, level=0).success
     assert mapped.fake.exits[("1", "n")]["requirement"] == {"door": True, "warded": True}
+
+
+def test_cexitpurge_directions_lists_only(mapped: Env) -> None:
+    """-d without -c lists the direction-word custom exits and changes nothing."""
+    mapped.fake.exit_add("1", "down", "2")
+    mapped.fake.exit_add("2", "East", "3")
+    mapped.fake.exit_add("1", "d", "2")
+    before = set(mapped.fake.exits)
+    result = mapped.run("cexitpurge", where="a", confirm=False, directions=True)
+    assert result.success
+    assert set(mapped.fake.exits) == before
+    assert result.message[0] == "Mapper direction custom exits in a: 2"
+    assert mapped.table_cells() == [
+        ("1", "Room 1", "a", "down", "2", "0"),
+        ("2", "Room 2", "a", "East", "3", "0"),
+    ]
+    assert result.message[-1] == "Mapper: 2 direction custom exits in a; add -c to delete"
+
+
+def test_cexitpurge_directions_confirm_deletes_only_them(mapped: Env) -> None:
+    """-d -c deletes the direction words; plain exits and other custom exits stay."""
+    mapped.fake.exit_add("1", "down", "2")
+    mapped.fake.exit_add("1", "d", "2")
+    assert mapped.run("cexitpurge", where="a", confirm=True, directions=True).success
+    assert ("1", "down") not in mapped.fake.exits
+    assert {("1", "d"), ("1", "n"), ("1", "open door;wait(2);e")} <= set(mapped.fake.exits)
+    assert ("3", "pull lever") in mapped.fake.exits
+
+
+def test_cexitpurge_directions_with_none_found(mapped: Env) -> None:
+    """-d with no direction-word custom exit says so."""
+    result = mapped.run("cexitpurge", where="a", confirm=False, directions=True)
+    assert result.message == ["No custom exits found in a"]
+
+
+def test_cexitpurge_without_directions_still_counts_all(mapped: Env) -> None:
+    """Plain cexitpurge, even with a direction word stored, counts every custom exit."""
+    mapped.fake.exit_add("1", "down", "2")
+    counted = mapped.run("cexitpurge", where="a", confirm=False, directions=False)
+    assert "3 custom exits in a" in counted.message[0]

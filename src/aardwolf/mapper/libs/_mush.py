@@ -14,7 +14,9 @@ from ._mapper import (
     FLAG_IGNORE_EXITS,
     FLAG_NOPORTAL,
     FLAG_NORECALL,
+    PLAIN_DIRECTIONS,
     UNKNOWN_UID,
+    direction_letter,
     to_int,
 )
 
@@ -173,6 +175,14 @@ def _read_exits(
         target = _exit_target(touid)
         command = _text(direction)
         if target is None or not command:
+            skipped += 1
+            continue
+        if (
+            source not in ANYWHERE
+            and command not in PLAIN_DIRECTIONS
+            and direction_letter(command) is not None
+        ):
+            # a custom exit named after a direction repeats the plain exit
             skipped += 1
             continue
         exits.setdefault(source, []).append((command, target, requirement_from_level(exit_level)))

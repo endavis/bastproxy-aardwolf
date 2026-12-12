@@ -83,6 +83,10 @@ core `plugins.client.mapper`, so loading it loads them too.
   is learned under pass door. The route ends when the character arrives at a room it does not leave,
   or at its end, or when a core walk starts or the link drops. Resuming the goto then opens the door
   from the stored flag, with no exits line needed.
+  *Direction words.* A step named `north`, `south`, `east`, `west`, `up` or `down` (any case) counts
+  as its plain direction for doors: the refusal asks for `open d` for a step named `down`, the door
+  is learned on every exit of the room that is that direction (`d` and `down` both), and the
+  pre-step reads the door flags of those twin exits too.
 - **Custom exits first on a tie.** The plugin registers an exit preference with the core mapper:
   when a plain exit and a custom exit (`cexit`) reach a room at the same cost, the path uses the
   custom exit, whichever was stored first. A cheaper plain exit still wins. Portals and recalls
@@ -467,6 +471,8 @@ with `noprompt` on or off.
   the current and previous rooms at the pre-step). A wrong order, an exit the map has not stored
   yet or two rooms with the same plain exits means the door is not learned (a debug line says
   why), never learned on the wrong room. The early `open` is unaffected. No command clears a door or warded flag; a flag the plugin learned wrongly stays.
+- Direction words are matched whole: `north` and `down` count as directions for doors, an
+  abbreviation such as `dow` does not, and Aardwolf has no diagonals.
 - A blind character may see the noportal and norecall lines differently; the old MUSHclient plugin
   checked for blindness first, this one does not.
 - If the core mapper is reloaded without this plugin, the callbacks are lost until the plugin is
@@ -492,7 +498,7 @@ deprecated.
 | `cexits [here\|thisroom\|<area>]` | The custom exits of the current area, the current room or an area. |
 | `cexitdel [command]` | Delete a custom exit of the current room, or all of them. |
 | `cexitpending [-c] [-u]` | List the custom exits seen once and waiting for a second sighting; `-c` clears them; `-u` lists the learned exits removed for landing elsewhere, `-u -c` clears that list (see [Learning custom exits from your commands](#learning-custom-exits-from-your-commands)). |
-| `cexitpurge [here\|all\|<area>] [-c]` | Count, or with `-c` delete, the custom exits of an area or of every area. |
+| `cexitpurge [here\|all\|<area>] [-d] [-c]` | Count, or with `-c` delete, the custom exits of an area or of every area; `-d` takes only those named after a direction (listed without `-c`). |
 | `lockexit [exit] [-r ROOM] [-l LEVEL]` | List the exits of a room, show the lock of one, or set it. |
 | `doors [-r ROOM]` | List the exits of a room remembered as doors, and which are warded. |
 | `portal <command> [-l LEVEL] [-t TOUID] [-r]` | Add a portal that leads to a room. A portal item is learned when used through eq's `portal`; a serial is refused. |
@@ -532,8 +538,15 @@ reports "No shops found in aylor".
   exit that leads back to the same room therefore times out.
 - **Direct.** With `-t` the exit is stored from `-f` (default the current room) to that room and
   nothing is sent. Both rooms must be known and differ.
+- **Directions are not custom exits.** `cexit` refuses a bare direction letter or word (`down`,
+  `N`, `east`), recording or with `-t`: the same move is already the plain exit, so the exit would
+  only repeat it. `cexit n` therefore no longer overwrites a plain exit's target. Custom exits
+  stored this way earlier still show in `cexits`.
 - **`cexitpurge`.** Without `-c` it only counts. With `-c` the removal runs in short slices, so
-  `all` does not stall the proxy.
+  `all` does not stall the proxy. With `-d` only the custom exits named after a direction are
+  taken: without `-c` they are listed, with a count line, and nothing changes; with `-c` they are
+  deleted and the plain exits and the other custom exits stay. The door flags on the plain twin
+  stay. Nothing runs on its own; the command only acts when you give it.
 - **`lockexit`.** With no exit it lists the room's exits and their levels. With an exit and no `-l` it
   shows the level. `-l N` keeps the target and cost and sets the level; `-l 0` removes the lock.
   The door and warded flags stay either way.
@@ -575,7 +588,8 @@ reports "No shops found in aylor".
 | `areas` name, flags, texture, color | the area name, flags and details |
 
 A room whose uid is not a positive integer (such as `nomap_...`), and its exits and notes, is skipped
-and counted, as are exits to or from a room that is not imported.
+and counted, as are exits to or from a room that is not imported. A custom exit named after a
+direction (`down`, `East`) in a room is skipped and counted too, as the plain exit already covers it.
 
 **Not imported:** `storage` (the bounce portal and bounce recall, which are serialised Lua; the core
 path search chains recall and portals itself, so no setting is needed), `environments` and `rooms.building`.

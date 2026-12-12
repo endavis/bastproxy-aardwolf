@@ -176,6 +176,7 @@ from ..libs import (
     command_chunks,
     continent_room,
     detail_matches,
+    direction_letter,
     door_direction,
     door_flags,
     exit_directions,
@@ -1200,7 +1201,7 @@ class MapperPlugin(BasePlugin):
             return
         run = route_step(self._route, self._current)
         if run is not None:
-            self._learn_doors(str(run["fromuid"]), [str(run["dir"])], warded=warded)
+            self._learn_doors(str(run["fromuid"]), [str(door_direction(run))], warded=warded)
             return
         self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
 
@@ -1209,10 +1210,12 @@ class MapperPlugin(BasePlugin):
 
         Only an exit the mapper already lists is flagged, and only when the flag is new.
         """
-        exits = {str(e["dir"]): e for e in self._mapper_api("exit.list")(uid)}
-        for direction in sorted(directions):
-            found = exits.get(direction)
-            if found is None:
+        wanted = set(directions)
+        letters = {letter for d in wanted if (letter := direction_letter(d)) is not None}
+        stored = sorted(self._mapper_api("exit.list")(uid), key=lambda e: str(e["dir"]))
+        for found in stored:
+            direction = str(found["dir"])
+            if direction not in wanted and direction_letter(direction) not in letters:
                 continue
             requirement = with_door(found.get("requirement"), warded=warded)
             if requirement is None:
@@ -1297,6 +1300,12 @@ class MapperPlugin(BasePlugin):
         if direction is None:
             return []
         door, warded = door_flags(step.get("requirement"))
+        if str(step.get("dir")) != direction:
+            # a direction word shares its doors with the plain exit and the other words
+            for twin in self._mapper_api("exit.list")(str(step["fromuid"])):
+                if direction_letter(twin["dir"]) == direction:
+                    twin_door, twin_warded = door_flags(twin.get("requirement"))
+                    door, warded = door or twin_door, warded or twin_warded
         fresh = (
             self._closed_at == self._steps_sent
             and step.get("fromuid") == self._current
@@ -2519,6 +2528,10 @@ class MapperPlugin(BasePlugin):
         """Return the custom exits of a room."""
         return [e for e in self._mapper_api("exit.list")(uid) if is_cexit(e)]
 
+    def _direction_cexits_of(self, uid: str) -> list[dict[str, Any]]:
+        """Return the custom exits of a room that are named after a direction."""
+        return [e for e in self._cexits_of(uid) if direction_letter(e["dir"]) is not None]
+
     def _finish_cexit(self, uid: str) -> None:
         """Store the custom exit being recorded when the new room arrives."""
         pending = self._pending_cexit
@@ -2803,6 +2816,14 @@ class MapperPlugin(BasePlugin):
             return CommandResult(
                 False, ["Mapper: the command is empty or a wait(N) is not 0 < N <= 40"]
             )
+        if direction_letter(text) is not None:
+            return CommandResult(
+                False,
+                [
+                    f"Mapper: {text} is a direction; the map already has the plain exit, "
+                    "so a custom exit named after it is not stored"
+                ],
+            )
         requirement = requirement_from_level(args.get("level"))
         touid = args.get("touid")
         if touid:
@@ -2921,6 +2942,12 @@ class MapperPlugin(BasePlugin):
     @AddParser(description="delete the custom exits of an area, or of all areas")
     @AddArgument("where", help="here, an area id or all", nargs="?", default="here")
     @AddArgument("-c", "--confirm", help="delete them; without it only count", action="store_true")
+    @AddArgument(
+        "-d",
+        "--directions",
+        help="only the custom exits named after a direction, such as down; without -c list them",
+        action="store_true",
+    )
     def _command_cexitpurge(self) -> CommandResult:
         """Count, or with --confirm delete, the custom exits of an area or of every area."""
         args = self._args()
@@ -2935,9 +2962,19 @@ class MapperPlugin(BasePlugin):
             if where == "all"
             else self._mapper_api("room.list")(area=where)
         )
-        targets = [(r["uid"], e["dir"]) for r in rooms for e in self._cexits_of(r["uid"])]
+        only_directions = bool(args.get("directions"))
+        of = self._direction_cexits_of if only_directions else self._cexits_of
+        targets = [(r["uid"], e["dir"]) for r in rooms for e in of(r["uid"])]
         if not targets:
             return CommandResult(True, [f"No custom exits found in {where}"])
+        if only_directions and not args.get("confirm"):
+            rows = self._exit_rows(rooms, self._direction_cexits_of)
+            title = f"Mapper direction custom exits in {where}: {len(rows)}"
+            lines = self._text_table(title, CEXIT_TEXT_COLUMNS, rows, 0)
+            lines.append(
+                f"Mapper: {len(targets)} direction custom exits in {where}; add -c to delete"
+            )
+            return CommandResult(True, lines)
         if not args.get("confirm"):
             return CommandResult(
                 True, [f"Mapper: {len(targets)} custom exits in {where}; add --confirm to delete"]
