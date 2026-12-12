@@ -75,6 +75,10 @@ class FakeApi:
         self.provider_kwargs: list[dict[str, object]] = []
         self.changes: list[tuple[str, str]] = []
         self.on_set: Callable[[], None] | None = None
+        # the chatecho plugin's API: present, a recorder of the hiding calls, the muted names
+        self.echo_loaded = True
+        self.hiding: list[tuple[bool, str]] = []
+        self.muted: set[str] = set()
 
     def __call__(self, name: str) -> Callable[..., Any]:
         """Return the fake for an API name."""
@@ -95,6 +99,11 @@ class FakeApi:
             "plugins.core.colors:colorcode.to.spans": to_spans,
             "plugins.core.colors:colorcode.to.tokens": to_tokens,
             "plugins.core.colors:colorcode.strip": strip,
+            "libs.api:api.exists": lambda name: self.echo_loaded,
+            "plugins.aardwolf.chatecho:enable.hiding": lambda flag, pid: self.hiding.append(
+                (flag, pid)
+            ),
+            "plugins.aardwolf.chatecho:check.if.muted": lambda player: player.lower() in self.muted,
         }
         return table[name]
 
@@ -860,3 +869,57 @@ def test_provider_trims_an_oversized_scrollback(env: Env) -> None:
 def test_settings_change_refreshes_the_window(env: Env) -> None:
     env.plugin._eventcb_setting_modified()
     assert env.fake.changes == [(PLUGIN_ID, "chat")]
+
+
+# the chatecho plugin (#404)
+
+
+def test_b22_muted_sender_is_not_stored(env: Env) -> None:
+    env.fake.muted.add("zed")
+    env.comm("hello")
+    assert env.lines() == []
+    assert env.fake.changes == []
+
+
+def test_b22_mute_applies_without_hiding_and_unmuted_senders_are_stored(env: Env) -> None:
+    """Muted senders are dropped whatever the hiding state; others are stored."""
+    assert env.fake.hiding[-1] == (True, PLUGIN_ID)
+    env.fake.muted.add("zed")
+    env.comm("hello")
+    env.fake.muted.clear()
+    env.comm("hello again")
+    assert [line.endswith("hello again") for line in env.lines()] == [True]
+
+
+def test_b10_after_load_enables_hiding(env: Env) -> None:
+    assert env.fake.hiding == [(True, PLUGIN_ID)]
+
+
+def test_b10_uninitialize_disables_hiding(env: Env) -> None:
+    env.plugin._phook_uninitialize()
+    assert env.fake.hiding[-1] == (False, PLUGIN_ID)
+
+
+def test_b10_missing_chatecho_api_is_harmless(env: Env) -> None:
+    env.fake.echo_loaded = False
+    env.fake.hiding.clear()
+    env.fake.muted.add("zed")
+    env.plugin._phook_uninitialize()
+    env.comm("hello")
+    assert env.fake.hiding == []
+    assert len(env.lines()) == 1
+
+
+def test_d13_provider_menu_ends_with_the_echo_items(env: Env) -> None:
+    view = env.plugin._provider_chat()
+    labels = [item["label"] for item in view["menu"]]
+    assert labels[-6:] == [
+        "Echo All",
+        "Echo None",
+        "Edit Channel Echoes",
+        "Edit Non-channel Echoes",
+        "Add player to Mute List",
+        "Edit Mute List",
+    ]
+    assert labels[-9:-6] == ["Add new tab", "Mark all tabs read", "Show settings"]
+    assert len(labels) <= 32

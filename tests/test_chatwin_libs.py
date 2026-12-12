@@ -23,9 +23,11 @@ from aardwolf.chatwin.libs import (
     add_default_channels,
     add_lines,
     add_new_channel,
+    build_echo_menu,
     build_menu,
     build_view,
     captured_channels,
+    echo_cmd,
     find_tab,
     from_store,
     is_donation,
@@ -435,3 +437,33 @@ def test_menu_validates_in_a_real_view() -> None:
     menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, False, True, True, 0.0)
     view = build_view(builder(), [new_tab(1)], menu)
     assert len(view["menu"]) == len(menu)
+
+
+def test_b13_echo_menu_items_are_commands_of_the_chatecho_plugin() -> None:
+    """D13: the echo links come after the pinned menu, and each runs a chatecho command."""
+    items = build_echo_menu(builder(), echo_cmd)
+    assert [item["label"] for item in items] == [
+        "Echo All",
+        "Echo None",
+        "Edit Channel Echoes",
+        "Edit Non-channel Echoes",
+        "Add player to Mute List",
+        "Edit Mute List",
+    ]
+    assert [(item["command"], item.get("args")) for item in items] == [
+        ("#bp.aardwolf.chatecho.echo", "on"),
+        ("#bp.aardwolf.chatecho.echo", "off"),
+        ("#bp.aardwolf.chatecho.channels", None),
+        ("#bp.aardwolf.chatecho.nonchannels", None),
+        ("#bp.aardwolf.chatecho.mute", None),
+        ("#bp.aardwolf.chatecho.unmute", None),
+    ]
+
+
+def test_b13_both_menus_together_stay_within_the_core_limits() -> None:
+    menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, True, True, True, 2.5)
+    menu += build_echo_menu(builder(), echo_cmd)
+    assert len(menu) <= MAX_MENU_ITEMS
+    assert all(len(item["label"]) <= MAX_MENU_LABEL for item in menu)
+    view = build_view(builder(), [new_tab(1)], menu)
+    assert [item["label"] for item in view["menu"]][-6:][0] == "Echo All"

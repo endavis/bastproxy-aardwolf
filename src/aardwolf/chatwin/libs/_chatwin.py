@@ -19,6 +19,12 @@ CHAT_HINTS: dict[str, Any] = {
     "empty": "No chats yet",
 }
 
+# the API of the chatecho plugin, which chatwin depends on; it never imports it
+API_EXISTS = "libs.api:api.exists"
+API_ENABLE_HIDING = "plugins.aardwolf.chatecho:enable.hiding"
+API_CHECK_MUTED = "plugins.aardwolf.chatecho:check.if.muted"
+ECHO_COMMAND_PREFIX = "#bp.aardwolf.chatecho."
+
 API_SPANS = "plugins.core.colors:colorcode.to.spans"
 API_STRIP = "plugins.core.colors:colorcode.strip"
 API_TOKENS = "plugins.core.colors:colorcode.to.tokens"
@@ -531,3 +537,24 @@ def build_menu(
     items.append(builder.menu_item("Mark all tabs read", cmd("tab_read")))
     items.append(builder.menu_item("Show settings", cmd("show")))
     return items
+
+
+def echo_cmd(name: str) -> str:
+    """Return the full command of a command of the chatecho plugin."""
+    return f"{ECHO_COMMAND_PREFIX}{name}"
+
+
+def build_echo_menu(builder: _ViewBuilder, cmd: Callable[[str], str]) -> list[dict[str, Any]]:
+    """Return the menu items of the chatecho plugin: the echo of the chats and the mute list.
+
+    ``cmd`` gives the full command of a chatecho command name. The mute items run their command
+    with no player, which lists the mute list.
+    """
+    return [
+        builder.menu_item("Echo All", cmd("echo"), "on"),
+        builder.menu_item("Echo None", cmd("echo"), "off"),
+        builder.menu_item("Edit Channel Echoes", cmd("channels")),
+        builder.menu_item("Edit Non-channel Echoes", cmd("nonchannels")),
+        builder.menu_item("Add player to Mute List", cmd("mute")),
+        builder.menu_item("Edit Mute List", cmd("unmute")),
+    ]

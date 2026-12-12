@@ -18,10 +18,10 @@ one or more tabs. A tab captures the channels and the other chat lines you choos
 Communication Log miniwindow of the old Aardwolf client package, as it was in the owner-approved
 parity list ([#384](https://github.com/endavis/bastproxy-aardwolf/issues/384)).
 
-**Chats still show in the main output.** The plugin only copies them into the window. The old
-plugin worked with a separate mute list and echo plugin to hide chats from the main window; that is
-[#404](https://github.com/endavis/bastproxy-aardwolf/issues/404), and until it is done every chat
-shows both in the window and in the terminal.
+**Chats are hidden from the main output by `chatecho`.** chatwin depends on the
+[chatecho](chatecho.md) plugin, which loads with it. While chatwin is loaded, `chatecho` can hide the
+chats chatwin keeps from the main output, and chatwin drops the chats of muted players
+([#404](https://github.com/endavis/bastproxy-aardwolf/issues/404)).
 
 ## Loading
 
@@ -31,8 +31,9 @@ The plugin id is `plugins.aardwolf.chatwin`:
 #bp.core.pluginm.load plugins.aardwolf.chatwin
 ```
 
-It depends on the events, triggers, settings, commands, colors and web core plugins and imports no
-plugin. It asks the MUD for the GMCP `Comm 1` module and is not required, so it does not load
+It depends on the events, triggers, settings, commands, colors and web core plugins and on
+`plugins.aardwolf.chatecho`, and imports no plugin. It tells chatecho through its API that it
+captures chats, and asks it whether a sender is muted. It asks the MUD for the GMCP `Comm 1` module and is not required, so it does not load
 until asked.
 
 The commands have underscore names, such as `tab_add`, not the dotted `tab.add`: the core command
@@ -50,9 +51,13 @@ parser splits a command at the dot and reads only the third part as the name.
   kept when the line is one style in normal white, or its first style is dark cyan or bright
   magenta, and it is not one of three known false matches (`*Crash*, the ... smashes open.`, the
   `*CRACK* of a whip.` line and the `*Purchase using 'buy ...'` line). Each trigger is on only while
-  some tab captures its chat. These lines are not omitted from the main output.
+  some tab captures its chat. Chatecho hides them from the main output when you turn their echo off.
 - **Clan donations.** A channel message that starts `CLAN ANNOUNCEMENT: <Name> has donated`, where
   the name is letters only, is dropped unless some tab captures `clan_donations`.
+- **Muted senders.** A chat from a player on the chatecho mute list is not stored, even when
+  hiding is off.
+- **Echo menu.** The window menu ends with links to the chatecho commands: Echo All, Echo None,
+  Edit Channel Echoes, Edit Non-channel Echoes, Add player to Mute List and Edit Mute List.
 - **Tabs.** A tab has its own captures. Its id is `t1`, `t2` and so on, and never changes or
   repeats when you remove a tab. The label is the name, or the number, and `(N)` after it when
   there are N messages you have not marked read. One tab still has the tab bar. The plugin keeps no
@@ -226,14 +231,12 @@ The original is `aard_channels_fiendish.xml`. What is different:
 | A window that is always shown | The window opens on the first change (`open_on_change`), as the other windows do. |
 | The unseen marker is cleared when its tab is opened | The `(N)` count also counts messages for the tab that is open, because the proxy cannot tell which tab is open. Follow-up: [#405](https://github.com/endavis/bastproxy-aardwolf/issues/405), blocked by core [#1066](https://github.com/endavis/bastproxy/issues/1066). |
 | `getNamedTab` only through the API | `tab_add <name>` with the name of an existing tab reports that tab and adds none. |
-| Mute list, echo in the main window, `#sub` filter | Not built here. The mute list and the hiding of chats from the main output are [#404](https://github.com/endavis/bastproxy-aardwolf/issues/404). |
+| Mute list and echo in the main window | The [chatecho](chatecho.md) plugin. The `#sub` filter is not built. |
 | Font, size, window position, size, z-order, title bar, drag selection, URL menu, `chats scroll`, `resetaard` | Not built: the web client draws and owns the window. |
 | `chats show` and `chats hide` | The web client shows and hides its windows. |
 | A fixed set of channel keys and a stored `channels_table` per world | The 51 channels of the original, and any channel the MUD sends is added. |
 
 ## Known gaps
 
-- Chats show in the main output as well as in the window until
-  [#404](https://github.com/endavis/bastproxy-aardwolf/issues/404).
 - There is no per-tab highlight and no open-tab tracking, so a message in the tab you are reading
   still counts as unread until you mark it read.
