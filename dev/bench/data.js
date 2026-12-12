@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797081135027,
+  "lastUpdate": 1797100337735,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6915,6 +6915,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000011415445089826093",
             "extra": "mean: 6.141248123062329 usec\nrounds: 171822"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "009438d463dcba1cb5787e52504e70eba0e9e3ee",
+          "message": "feat: add a Channels window that collects chats into tabs (merges PR #406, addresses #384)\n\n* feat: add a Channels window that shows chats in tabs\n\nAdd the chatwin plugin, a port of the Aardwolf package's channels window.\nIt captures GMCP comm.channel chats and the info, raid, clan, global quest,\nwarfare, auction and remote social lines into tabs, each with its own\nchannel and non-channel captures, an unread count, optional logging to a\nfile, a timestamp format, and a store API. The window is a web client view\nwith a menu; the original's dialogs are #bp.aardwolf.chatwin commands.\n\nChats still show in the main output; hiding them and the mute list are\ntracked in #404.\n\nAddresses #384\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: tell clients when the chat log cannot be written\n\nWhen writing the chat log file fails, send the original's three\nwhite on red notes to the connected clients as well as logging the\nerror. Link the unread-count follow-up in the docs.\n\nAddresses #384\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: never replace an earlier split chat log\n\nA log split named the file <epoch>-ChatLog.txt, so a second split in\nthe same second replaced the first file on POSIX and failed on\nWindows. Pick the first free name, <epoch>-ChatLog.txt, then\n<epoch>-1-ChatLog.txt, and so on.\n\nAddresses #384\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T18:31:46Z",
+          "tree_id": "54b323265c35914c927bce42c97d3e7fd43349af",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/009438d463dcba1cb5787e52504e70eba0e9e3ee"
+        },
+        "date": 1797100337242,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5715084.622934331,
+            "unit": "iter/sec",
+            "range": "stddev: 1.4857264538319817e-8",
+            "extra": "mean: 174.97553684280598 nsec\nrounds: 57121"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 272345.0569493913,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000011066854033479637",
+            "extra": "mean: 3.671812557206888 usec\nrounds: 147493"
           }
         ]
       }
