@@ -1,0 +1,436 @@
+"""Tests for the pure helpers of the chatwin plugin, one per branch of the original.
+
+The original is ``aard_channels_fiendish.xml`` of the old plugin. The data is made up.
+"""
+
+import dataclasses
+import functools
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from aardwolf.chatwin.libs import (
+    DATE_FORMATS,
+    DEFAULT_DATE_FORMAT,
+    INIT_CHANNEL_KEYS,
+    INIT_NONCHANNEL_KEYS,
+    MAX_LINES,
+    MAX_MENU_ITEMS,
+    MAX_MENU_LABEL,
+    NONCHANNEL_LABELS,
+    NOT_RSOCIALS,
+    Tab,
+    add_default_channels,
+    add_lines,
+    add_new_channel,
+    build_menu,
+    build_view,
+    captured_channels,
+    find_tab,
+    from_store,
+    is_donation,
+    is_remote_social,
+    log_text,
+    name_tab,
+    new_tab,
+    next_tab_number,
+    nonchannel_captured,
+    remove_controls,
+    should_split,
+    split_message,
+    split_name,
+    stamp,
+    tab_label,
+    to_store,
+    trim_to_fit,
+)
+
+if TYPE_CHECKING:
+    from bastproxy.libs.webview import ViewBuilder
+
+
+def to_spans(text: str) -> list[dict[str, Any]]:
+    """Convert colour codes with the core colour plugin's own tokenizer."""
+    from bastproxy.plugins.core.colors.libs._spans import line_spans
+    from bastproxy.plugins.core.colors.libs._tokenizer import tokenize
+
+    return [dataclasses.asdict(span) for span in line_spans(tokenize(text))]
+
+
+def tokens(text: str) -> list[tuple[str, str]]:
+    """The (raw, visible) pairs of a text, as the colors plugin gives them."""
+    from bastproxy.plugins.core.colors.libs._tokenizer import tokenize
+
+    return [(token.raw, token.visible) for token in tokenize(text)]
+
+
+def strip(text: str) -> str:
+    """Remove the colour codes with the core tokenizer."""
+    from bastproxy.plugins.core.colors.libs._tokenizer import strip_colorcodes
+
+    return strip_colorcodes(text)
+
+
+@functools.cache
+def builder() -> "ViewBuilder":
+    """A core ViewBuilder with the real colour conversion, made on first use."""
+    from bastproxy.libs.webview import ViewBuilder
+
+    return ViewBuilder(to_spans)
+
+
+def cmd(name: str) -> str:
+    """The command of a plugin command name."""
+    return f"#bp.aardwolf.chatwin.{name}"
+
+
+def tabs_of(count: int) -> list[Tab]:
+    """Tabs with the default captures."""
+    tabs = [new_tab(number) for number in range(1, count + 1)]
+    add_default_channels(tabs)
+    return tabs
+
+
+# the defaults and the captures
+
+
+def test_defaults_51_channels_8_nonchannels_all_true() -> None:
+    assert len(INIT_CHANNEL_KEYS) == 51
+    assert len(INIT_NONCHANNEL_KEYS) == 8
+    assert set(NONCHANNEL_LABELS) == set(INIT_NONCHANNEL_KEYS)
+    tabs = tabs_of(2)
+    for tab in tabs:
+        assert tab.channels == dict.fromkeys(INIT_CHANNEL_KEYS, True)
+        assert tab.nonchannels == dict.fromkeys(INIT_NONCHANNEL_KEYS, True)
+
+
+def test_default_channels_keep_an_existing_off_flag() -> None:
+    tabs = tabs_of(1)
+    tabs[0].channels["say"] = False
+    add_default_channels(tabs)
+    assert tabs[0].channels["say"] is False
+
+
+def test_add_new_channel_only_where_missing() -> None:
+    tabs = tabs_of(2)
+    tabs[0].channels["zork"] = False
+    add_new_channel(tabs, "zork")
+    assert tabs[0].channels["zork"] is False
+    assert tabs[1].channels["zork"] is True
+
+
+def test_captured_channels_is_what_some_tab_captures() -> None:
+    tabs = tabs_of(2)
+    for tab in tabs:
+        tab.channels["say"] = False
+    tabs[1].channels["tell"] = False
+    captured = captured_channels(tabs)
+    assert "say" not in captured
+    assert "tell" in captured
+
+
+def test_nonchannel_captured_missing_key_is_false() -> None:
+    tabs = tabs_of(1)
+    assert nonchannel_captured(tabs, "info") is True
+    assert nonchannel_captured(tabs, "nothing") is False
+    tabs[0].nonchannels["info"] = False
+    assert nonchannel_captured(tabs, "info") is False
+
+
+def test_is_donation_letters_only_and_anchored() -> None:
+    assert is_donation("CLAN ANNOUNCEMENT: Zed has donated 5 gold")
+    assert not is_donation("CLAN ANNOUNCEMENT: Zed2 has donated 5 gold")
+    assert not is_donation("Note: CLAN ANNOUNCEMENT: Zed has donated 5 gold")
+
+
+# remote socials
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "*Crash*, the old door smashes open.",
+        "*CRACK* of a whip. Giant slabs of unidentified rocks are being hewn from the",
+        "*Purchase using 'buy <keywords without spaces>'",
+    ],
+)
+def test_not_rsocials_patterns_reject(line: str) -> None:
+    assert any(pattern.match(line) for pattern in NOT_RSOCIALS)
+    assert not is_remote_social(to_spans(line), line)
+
+
+def test_is_remote_social_rejects_a_not_rsocial_even_in_the_right_colour() -> None:
+    line = "@c*Crash*, the old door smashes open."
+    assert not is_remote_social(to_spans(line), strip(line))
+
+
+def test_is_remote_social_without_spans() -> None:
+    assert not is_remote_social([], "")
+
+
+# the text of a message
+
+
+def test_remove_controls() -> None:
+    assert remove_controls("a\x00b\x1fc\x7fd\te\r") == "abcde"
+    assert remove_controls("café ☃") == "café ☃"
+
+
+def test_stamp_first_line_only_in_white() -> None:
+    assert stamp(["one", "two"], "[T] ") == ["@w[T] one", "two"]
+
+
+def test_no_stamp_with_empty_format() -> None:
+    assert stamp(["one"], "") == ["one"]
+
+
+def test_split_message_carries_colour_to_next_line() -> None:
+    assert split_message("@Rred\nstill@w\nplain", tokens) == ["@Rred", "@Rstill@w", "@wplain"]
+
+
+def test_split_message_carries_background_and_xterm_codes() -> None:
+    lines = split_message("@z100@x200a\nb\n@wc\nd", tokens)
+    assert lines == ["@z100@x200a", "@z100@x200b", "@z100@x200@wc", "@wd"]
+
+
+def test_split_message_single_line_unchanged() -> None:
+    assert split_message("a @@ b", tokens) == ["a @@ b"]
+
+
+def test_split_message_escaped_at_is_not_a_colour() -> None:
+    assert split_message("@Ra@@\nb", tokens) == ["@Ra@@", "@Rb"]
+
+
+def test_log_text_with_colours_and_timestamp() -> None:
+    assert log_text(["@Ra", "b"], "[T] ", True, True, strip) == "@w[T] @Ra\nb"
+
+
+def test_log_stripped_keeps_at_w_prefix() -> None:
+    assert log_text(["@Ra", "b"], "[T] ", False, True, strip) == "@w[T] a\nb"
+
+
+def test_log_without_timestamps() -> None:
+    assert log_text(["@Ra"], "[T] ", True, False, strip) == "@Ra"
+
+
+@pytest.mark.parametrize(
+    ("size", "mb", "expected"),
+    [(1048576, 1.0, True), (1048575, 1.0, False), (10**9, 0.0, False), (10**9, -1.0, False)],
+)
+def test_should_split(size: int, mb: float, expected: bool) -> None:
+    assert should_split(size, mb) is expected
+
+
+def test_split_name() -> None:
+    assert split_name(1700000000) == "1700000000-ChatLog.txt"
+
+
+# tabs
+
+
+def test_date_formats_in_menu_order() -> None:
+    assert [fmt.format for fmt in DATE_FORMATS] == [
+        "",
+        "[%Y-%m-%d %H:%M:%S] ",
+        "[%Y-%m-%d %I:%M:%S %p] ",
+        "[%d %b %H:%M:%S] ",
+        "[%d %b %I:%M:%S %p] ",
+        "[%H:%M:%S] ",
+        "[%I:%M:%S %p] ",
+    ]
+    assert DEFAULT_DATE_FORMAT in {fmt.format for fmt in DATE_FORMATS}
+
+
+def test_find_tab_prefers_name_case_insensitive_then_number() -> None:
+    tabs = tabs_of(3)
+    tabs[2].name = "Two"
+    assert find_tab(tabs, "two") == 2
+    assert find_tab(tabs, "TWO") == 2
+    # the name "Two" wins over nothing here; the number 2 is the second tab
+    assert find_tab(tabs, "2") == 1
+    tabs[0].name = "2"
+    assert find_tab(tabs, "2") == 0
+    assert find_tab(tabs, 3) == 2
+
+
+def test_find_tab_unknown_none() -> None:
+    tabs = tabs_of(2)
+    assert find_tab(tabs, "nope") is None
+    assert find_tab(tabs, 3) is None
+    assert find_tab(tabs, 0) is None
+
+
+def test_name_tab_trims_and_empty_clears() -> None:
+    tab = new_tab(1)
+    name_tab(tab, "  Chats  ")
+    assert tab.name == "Chats"
+    name_tab(tab, "   ")
+    assert tab.name is None
+
+
+def test_unread_count_in_label() -> None:
+    tab = new_tab(1)
+    assert tab_label(tab, 1) == "1"
+    tab.unread = 3
+    assert tab_label(tab, 1) == "1 (3)"
+    tab.name = "Clan"
+    assert tab_label(tab, 2) == "Clan (3)"
+
+
+def test_tab_ids_stable_after_removal() -> None:
+    tabs = [new_tab(1), new_tab(2), new_tab(3)]
+    del tabs[0]
+    assert next_tab_number(tabs, 4) == 4
+    # a stored counter that is behind the ids in use is moved past them
+    assert next_tab_number(tabs, 1) == 4
+    assert [tab.id for tab in tabs] == ["t2", "t3"]
+    assert next_tab_number([], "bad") == 1
+
+
+def test_store_round_trip_keeps_captures_not_scrollback() -> None:
+    tabs = tabs_of(2)
+    tabs[1].name = "Clan"
+    tabs[1].channels["say"] = False
+    add_lines(tabs[0], ["hello"])
+    restored = from_store(to_store(tabs))
+    assert [tab.id for tab in restored] == ["t1", "t2"]
+    assert restored[1].name == "Clan"
+    assert restored[1].channels["say"] is False
+    assert restored[0].lines == []
+    assert restored[0].unread == 0
+
+
+def test_from_store_skips_bad_entries() -> None:
+    assert from_store("nonsense") == []
+    data = [
+        "x",
+        {"id": 5},
+        {"id": "Bad Id"},
+        {"id": "t1", "name": 7, "channels": "no", "nonchannels": {"info": 1}},
+        {"id": "t1"},
+    ]
+    tabs = from_store(data)
+    assert len(tabs) == 1
+    assert tabs[0].name is None
+    assert tabs[0].channels == {}
+    assert tabs[0].nonchannels == {"info": True}
+
+
+# the scrollback and the view
+
+
+def test_add_lines_caps_at_1000_dropping_oldest() -> None:
+    tab = new_tab(1)
+    for number in range(MAX_LINES + 5):
+        add_lines(tab, [f"line {number}"])
+    assert len(tab.lines) == MAX_LINES
+    assert tab.lines[0] == "line 5"
+    assert tab.lines[-1] == f"line {MAX_LINES + 4}"
+    assert tab.unread == MAX_LINES + 5
+
+
+def test_unread_counts_messages_not_lines() -> None:
+    tab = new_tab(1)
+    add_lines(tab, ["a", "b", "c"])
+    assert tab.unread == 1
+
+
+def test_single_tab_still_has_tabs_node() -> None:
+    tabs = [new_tab(1)]
+    add_lines(tabs[0], ["@Rhello"])
+    view = build_view(builder(), tabs, [])
+    node = view["body"][0]
+    assert node["type"] == "tabs"
+    assert [tab["id"] for tab in node["tabs"]] == ["t1"]
+    assert node["tabs"][0]["label"] == "1 (1)"
+    assert node["tabs"][0]["body"][0]["lines"][0]["spans"][0]["text"] == "hello"
+    assert "selected" not in node
+
+
+def test_empty_tab_builds() -> None:
+    view = build_view(builder(), [new_tab(1)], [])
+    assert view["body"][0]["tabs"][0]["body"][0]["lines"] == []
+
+
+def test_trim_to_fit_drops_oldest_of_largest_tab() -> None:
+    tabs = [new_tab(1), new_tab(2)]
+    tabs[0].lines = [f"a{number}" for number in range(10)]
+    tabs[1].lines = [f"b{number}" for number in range(100)]
+
+    def build() -> dict[str, Any]:
+        if sum(len(tab.lines) for tab in tabs) > 60:
+            raise ValueError("too big")
+        return {}
+
+    trim_to_fit(tabs, build)
+    assert len(tabs[0].lines) == 10
+    assert len(tabs[1].lines) <= 50
+    assert tabs[1].lines[-1] == "b99"
+    assert tabs[1].lines[0] != "b0"
+
+
+def test_trim_to_fit_gives_up_when_nothing_is_left() -> None:
+    tabs = [new_tab(1)]
+    tabs[0].lines = ["a", "b"]
+
+    def build() -> dict[str, Any]:
+        raise ValueError("always")
+
+    with pytest.raises(ValueError, match="always"):
+        trim_to_fit(tabs, build)
+    assert tabs[0].lines == []
+
+
+def test_trim_to_fit_keeps_a_margin_below_the_byte_limit() -> None:
+    tabs = [new_tab(1)]
+    tabs[0].lines = ["x" * 1000 for _ in range(MAX_LINES)]
+    view = trim_to_fit(tabs, lambda: build_view(builder(), tabs, []))
+    from aardwolf.chatwin.libs import MAX_VIEW_BYTES, VIEW_MARGIN, view_size
+
+    assert view_size(view) <= MAX_VIEW_BYTES - VIEW_MARGIN
+    assert 0 < len(tabs[0].lines) < MAX_LINES
+
+
+def test_full_view_validates_under_core_limits() -> None:
+    tabs = tabs_of(4)
+    for tab in tabs:
+        for number in range(MAX_LINES):
+            add_lines(tab, [f"@R[{number}]@w " + "word " * 40])
+    menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, True, True, True, 2.5)
+    view = trim_to_fit(tabs, lambda: build_view(builder(), tabs, menu))
+    assert len(view["body"][0]["tabs"]) == 4
+    assert all(0 < len(tab.lines) < MAX_LINES for tab in tabs)
+
+
+def test_menu_items_checked_states_and_limits() -> None:
+    menu = build_menu(builder(), cmd, "[%H:%M:%S] ", True, False, True, 0.0)
+    assert len(menu) <= MAX_MENU_ITEMS
+    assert all(len(item["label"]) <= MAX_MENU_LABEL for item in menu)
+    stamps = menu[:7]
+    assert [item["checked"] for item in stamps] == [False] * 5 + [True, False]
+    assert stamps[5]["command"] == cmd("timestamp")
+    assert stamps[5]["args"] == "5"
+    log, colours, timestamps = menu[7:10]
+    assert (log["checked"], colours["checked"], timestamps["checked"]) == (True, False, True)
+    assert (log["command"], log["args"]) == (cmd("log"), "off")
+    assert (colours["command"], colours["args"]) == (cmd("log_colours"), "on")
+    assert timestamps["command"] == cmd("log_timestamps")
+    assert menu[10] == {"label": "Log split size: None"}
+    assert [item["command"] for item in menu[11:]] == [
+        cmd("tab_add"),
+        cmd("tab_read"),
+        cmd("show"),
+    ]
+
+
+def test_menu_shows_the_split_size() -> None:
+    menu = build_menu(builder(), cmd, "", False, False, False, 2.5)
+    assert menu[10]["label"] == "Log split size: 2.5 MB"
+    assert menu[0]["checked"] is True
+    assert menu[7]["args"] == "on"
+
+
+def test_menu_validates_in_a_real_view() -> None:
+    menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, False, True, True, 0.0)
+    view = build_view(builder(), [new_tab(1)], menu)
+    assert len(view["menu"]) == len(menu)

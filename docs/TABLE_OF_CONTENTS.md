@@ -28,6 +28,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The aarch Plugin](plugins/aarch.md) - Show which Aardwolf Aarchaeology items and pamphlets are still needed to complete the set
 - [The afk Plugin](plugins/afk.md) - Set an Aardwolf title and keep the tells while no client is playing
 - [The aflags Plugin](plugins/aflags.md) - Keep the Aardwolf character's affect flags from the aflags command
+- [The chatwin Plugin](plugins/chatwin.md) - Keep the Aardwolf channels and other chats in the tabs of a web client window
 - [The config Plugin](plugins/config.md) - Keep the settings that several Aardwolf plugins share, starting with the list of questmasters
 - [The connect Plugin](plugins/connect.md) - Set up Aardwolf GMCP, press return at login prompts and detect when the character is first active
 - [The cp Plugin](plugins/cp.md) - Follow the campaigns of an Aardwolf character and raise the mobs left, the completion and the failure as events
@@ -135,6 +136,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The aarch Plugin](plugins/aarch.md) - Show which Aardwolf Aarchaeology items and pamphlets are still needed to complete the set
 - [The afk Plugin](plugins/afk.md) - Set an Aardwolf title and keep the tells while no client is playing
 - [The aflags Plugin](plugins/aflags.md) - Keep the Aardwolf character's affect flags from the aflags command
+- [The chatwin Plugin](plugins/chatwin.md) - Keep the Aardwolf channels and other chats in the tabs of a web client window
 - [The config Plugin](plugins/config.md) - Keep the settings that several Aardwolf plugins share, starting with the list of questmasters
 - [The connect Plugin](plugins/connect.md) - Set up Aardwolf GMCP, press return at login prompts and detect when the character is first active
 - [The cp Plugin](plugins/cp.md) - Follow the campaigns of an Aardwolf character and raise the mobs left, the completion and the failure as events
@@ -268,6 +270,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The aarch Plugin](plugins/aarch.md) - Show which Aardwolf Aarchaeology items and pamphlets are still needed to complete the set
 - [The afk Plugin](plugins/afk.md) - Set an Aardwolf title and keep the tells while no client is playing
 - [The aflags Plugin](plugins/aflags.md) - Keep the Aardwolf character's affect flags from the aflags command
+- [The chatwin Plugin](plugins/chatwin.md) - Keep the Aardwolf channels and other chats in the tabs of a web client window
 - [The config Plugin](plugins/config.md) - Keep the settings that several Aardwolf plugins share, starting with the list of questmasters
 - [The connect Plugin](plugins/connect.md) - Set up Aardwolf GMCP, press return at login prompts and detect when the character is first active
 - [The cp Plugin](plugins/cp.md) - Follow the campaigns of an Aardwolf character and raise the mobs left, the completion and the failure as events

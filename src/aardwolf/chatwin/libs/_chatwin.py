@@ -1,0 +1,527 @@
+"""Pure helpers for the chatwin plugin: the tabs, the chat text, the log and the view."""
+
+import json
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, NamedTuple, Protocol
+
+# the GMCP event of a chat message; copied, because a plugin never imports another
+EVENT_GMCP_COMM = "ev_libs.net.mud_gmcp_comm.channel"
+GMCP_MODULES = ["Comm 1"]
+
+WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
+WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
+PROVIDER_CHAT = "chat"
+CHAT_HINTS: dict[str, Any] = {
+    "title": "Communication Log",
+    "open_on_change": True,
+    "empty": "No chats yet",
+}
+
+API_SPANS = "plugins.core.colors:colorcode.to.spans"
+API_STRIP = "plugins.core.colors:colorcode.strip"
+API_TOKENS = "plugins.core.colors:colorcode.to.tokens"
+
+# the 51 channels of the original, in its order
+INIT_CHANNEL_KEYS = (
+    "answer",
+    "auction",
+    "barter",
+    "cant",  # codespell:ignore cant
+    "chant",
+    "claninfo",
+    "clantalk",
+    "commune",
+    "curse",
+    "debate",
+    "dtell",
+    "epics",
+    "ftalk",
+    "gametalk",
+    "gclan",
+    "gossip",
+    "grapevine",
+    "gratz",
+    "group",
+    "gtell",
+    "helper",
+    "immtalk",
+    "inform",
+    "lasertag",
+    "ltalk",
+    "mafiainfo",
+    "market",
+    "mchat",
+    "mobsay",
+    "music",
+    "newbie",
+    "pchat",
+    "pokerinfo",
+    "ptell",
+    "question",
+    "racetalk",
+    "rauction",
+    "restores",
+    "rp",
+    "say",
+    "snewbie",
+    "sports",
+    "spouse",
+    "tech",
+    "telepathy",
+    "tell",
+    "tiertalk",
+    "trivia",
+    "wangrp",
+    "wardrums",
+    "yell",
+)
+INIT_NONCHANNEL_KEYS = (
+    "info",
+    "raidinfo",
+    "claninfo",
+    "clan_donations",
+    "global_quest",
+    "warfare",
+    "remort_auction",
+    "remote_socials",
+)
+NONCHANNEL_LABELS: dict[str, str] = {
+    "warfare": "WARFARE:",
+    "info": "INFO:",
+    "raidinfo": "RAIDINFO:",
+    "claninfo": "CLANINFO:",
+    "global_quest": "Global Quest:",
+    "remort_auction": "Remort Auction:",
+    "clan_donations": "Clan Donations",
+    "remote_socials": "Remote Socials",
+}
+
+# the trigger of each non-channel chat: its name is the key a message is stored under
+TRIGGER_REMOTE_SOCIALS = "remote_socials"
+NONCHANNEL_TRIGGERS = (
+    ("remort_auction", r"^Remort Auction:.+$"),
+    ("global_quest", r"^Global Quest:.+$"),
+    ("info", r"^INFO:.+$"),
+    ("raidinfo", r"^RAIDINFO:.+$"),
+    ("claninfo", r"^CLANINFO:.+$"),
+    ("warfare", r"^(WARFARE|GENOCIDE):.+$"),
+    (TRIGGER_REMOTE_SOCIALS, r"^\*\S(?!.*[\]\*] *$).+$"),
+)
+# lines that look like a remote social and are not one
+NOT_RSOCIALS = (
+    re.compile(r"^\*Crash\*, the .* smashes open\.$"),
+    re.compile(
+        r"^\*CRACK\* of a whip\. Giant slabs of unidentified rocks are being hewn from the ?$"
+    ),
+    re.compile(r"^\*Purchase using 'buy <keywords without spaces>'$"),
+)
+DONATION_RE = re.compile(r"^CLAN ANNOUNCEMENT: [A-Za-z]+ has donated")
+# the colour indexes of the first style of a remote social: normal white, dark cyan, bright magenta
+WHITE_FG = (None, 7)
+DARK_CYAN_FG = 6
+BRIGHT_MAGENTA_FG = 13
+
+
+class DateFormat(NamedTuple):
+    """A timestamp format: the strftime pattern, an example of it and the note of choosing it."""
+
+    format: str
+    example: str
+    note: str
+
+
+def _enabled(example: str) -> str:
+    return f"Timestamps in communication window ENABLED using format like '{example}'."
+
+
+# in the order of the original's menu
+DATE_FORMATS = (
+    DateFormat("", "", "Timestamps in communication window DISABLED."),
+    DateFormat("[%Y-%m-%d %H:%M:%S] ", "2023-08-30 13:20:12", _enabled("2023-08-30 13:20:12")),
+    DateFormat(
+        "[%Y-%m-%d %I:%M:%S %p] ", "2023-08-30 01:20:12 PM", _enabled("2023-08-30 01:20:12 PM")
+    ),
+    DateFormat("[%d %b %H:%M:%S] ", "30 Aug 13:29:49", _enabled("30 Aug 13:29:49")),
+    DateFormat("[%d %b %I:%M:%S %p] ", "30 Aug 01:20:12 PM", _enabled("30 Aug 01:20:12 PM")),
+    DateFormat("[%H:%M:%S] ", "13:29:08", _enabled("13:29:08")),
+    DateFormat("[%I:%M:%S %p] ", "01:22:06 PM", _enabled("01:22:06 PM")),
+)
+DEFAULT_DATE_FORMAT = "[%d %b %H:%M:%S] "
+
+MAX_LINES = 1000
+LOG_NAME = "ChatLog.txt"
+NOT_FOUND = "CommLog Error 404: Tab not found."
+# the window may not be larger than the web plugin allows; keep room for what it adds
+MAX_VIEW_BYTES = 262_144
+VIEW_MARGIN = 16_384
+MAX_MENU_ITEMS = 32
+MAX_MENU_LABEL = 64
+BYTES_PER_MB = 1048576
+
+SETTING_DATE_FORMAT = "date_format"
+SETTING_LOG = "log_to_file"
+SETTING_LOG_COLOURS = "log_colour_codes"
+SETTING_LOG_TIMESTAMPS = "log_timestamps"
+SETTING_LOG_SIZE = "log_file_size"
+
+_CODE_COLOUR_LETTERS = "krgybmcwDRGYBMCW"
+_CONTROLS_RE = re.compile(r"[\x00-\x1f\x7f]")
+_XTERM_RE = re.compile(r"@([xz])\d{1,3}")
+
+
+@dataclass
+class Tab:
+    """One tab: what it captures, its scrollback and its unread count."""
+
+    id: str
+    name: str | None = None
+    channels: dict[str, bool] = field(default_factory=dict)
+    nonchannels: dict[str, bool] = field(default_factory=dict)
+    lines: list[str] = field(default_factory=list)
+    unread: int = 0
+
+
+def new_tab(next_id: int) -> Tab:
+    """Return an empty tab with the stable id ``t<next_id>``."""
+    return Tab(id=f"t{next_id}")
+
+
+def next_tab_number(tabs: Sequence[Tab], stored: object) -> int:
+    """Return the number for the next tab id: past the stored counter and every id in use."""
+    number = stored if isinstance(stored, int) and not isinstance(stored, bool) else 1
+    for tab in tabs:
+        match = re.fullmatch(r"t(\d+)", tab.id)
+        if match:
+            number = max(number, int(match.group(1)) + 1)
+    return max(number, 1)
+
+
+def to_store(tabs: Sequence[Tab]) -> list[dict[str, Any]]:
+    """Return the tabs as plain data to persist; scrollback and unread counts are not kept."""
+    return [
+        {
+            "id": tab.id,
+            "name": tab.name,
+            "channels": dict(tab.channels),
+            "nonchannels": dict(tab.nonchannels),
+        }
+        for tab in tabs
+    ]
+
+
+def _flags(data: object) -> dict[str, bool]:
+    """Return a stored capture set; anything that is not a mapping of flags is dropped."""
+    if not isinstance(data, Mapping):
+        return {}
+    return {str(key): bool(value) for key, value in data.items()}
+
+
+def from_store(data: object) -> list[Tab]:
+    """Return the tabs of persisted data; an entry that is not a mapping with an id is skipped."""
+    tabs: list[Tab] = []
+    if not isinstance(data, list):
+        return tabs
+    seen: set[str] = set()
+    for entry in data:
+        if not isinstance(entry, Mapping):
+            continue
+        ident = entry.get("id")
+        if not isinstance(ident, str) or not re.fullmatch(r"[a-z0-9_-]+", ident) or ident in seen:
+            continue
+        seen.add(ident)
+        name = entry.get("name")
+        tabs.append(
+            Tab(
+                id=ident,
+                name=name if isinstance(name, str) and name else None,
+                channels=_flags(entry.get("channels")),
+                nonchannels=_flags(entry.get("nonchannels")),
+            )
+        )
+    return tabs
+
+
+# the captures
+
+
+def add_new_channel(tabs: Sequence[Tab], chan: str) -> None:
+    """Capture a channel in every tab that does not know it yet (addNewChannel)."""
+    for tab in tabs:
+        tab.channels.setdefault(chan, True)
+
+
+def add_default_nonchannels(tabs: Sequence[Tab]) -> None:
+    """Give every tab the non-channel keys it lacks, captured (addDefaultNonChannels)."""
+    for tab in tabs:
+        for key in INIT_NONCHANNEL_KEYS:
+            tab.nonchannels.setdefault(key, True)
+
+
+def add_default_channels(tabs: Sequence[Tab]) -> None:
+    """Give every tab the default channels and non-channels it lacks (addDefaultChannels)."""
+    for key in INIT_CHANNEL_KEYS:
+        add_new_channel(tabs, key)
+    add_default_nonchannels(tabs)
+
+
+def captured_channels(tabs: Sequence[Tab]) -> set[str]:
+    """Return the channels some tab captures (reduce_diverse_channels)."""
+    return {chan for tab in tabs for chan, flag in tab.channels.items() if flag}
+
+
+def nonchannel_captured(tabs: Sequence[Tab], key: str) -> bool:
+    """Return True when some tab captures a non-channel key (check_nonchannel_trigger)."""
+    return any(tab.nonchannels.get(key, False) for tab in tabs)
+
+
+def find_tab(tabs: Sequence[Tab], name_or_number: str | int) -> int | None:
+    """Return the index of a tab by name (any case) first, then by its 1-based number."""
+    wanted = str(name_or_number)
+    for index, tab in enumerate(tabs):
+        if tab.name and tab.name.upper() == wanted.upper():
+            return index
+    for index in range(len(tabs)):
+        if str(index + 1) == wanted:
+            return index
+    return None
+
+
+def name_tab(tab: Tab, name: str) -> None:
+    """Name a tab; the name is trimmed and an empty one clears it."""
+    tab.name = name.strip() or None
+
+
+def tab_label(tab: Tab, number: int) -> str:
+    """Return the label of a tab: its name or number, and the unread count when there is one."""
+    base = tab.name or str(number)
+    return f"{base} ({tab.unread})" if tab.unread > 0 else base
+
+
+# the text of a message
+
+
+def _carry_code(raw: str, fg: str, bg: str) -> tuple[str, str]:
+    """Return the foreground and background codes in force after a colour code."""
+    xterm = _XTERM_RE.fullmatch(raw)
+    if xterm:
+        return (raw, bg) if xterm.group(1) == "x" else (fg, raw)
+    if len(raw) == 2 and raw[1] in _CODE_COLOUR_LETTERS:
+        # @w is the general reset: it clears the background too
+        return raw, "" if raw == "@w" else bg
+    return fg, bg
+
+
+def split_message(text: str, tokens: Callable[[str], list[tuple[str, str]]]) -> list[str]:
+    """Split a colour-coded message at its newlines.
+
+    Core spans reset the colour on every line, where the original's styles carry across, so
+    each line after the first starts with the colour codes in force at the end of the one before.
+    ``tokens`` gives the ``(raw, visible)`` pairs of a text, as ``colorcode.to.tokens`` does.
+    """
+    lines: list[str] = []
+    current = ""
+    fg = bg = ""
+    for raw, visible in tokens(text):
+        if visible and "\n" in raw and raw == visible:
+            first, *rest = raw.split("\n")
+            current += first
+            for part in rest:
+                lines.append(current)
+                current = bg + fg + part
+            continue
+        if not visible and raw.startswith("@"):
+            fg, bg = _carry_code(raw, fg, bg)
+        current += raw
+    lines.append(current)
+    return lines
+
+
+def remove_controls(line: str) -> str:
+    """Remove the control characters of a line."""
+    return _CONTROLS_RE.sub("", line)
+
+
+def stamp(lines: list[str], timestamp: str) -> list[str]:
+    """Return the lines with the timestamp, in normal white, before the first; none when empty."""
+    if not timestamp or not lines:
+        return list(lines)
+    return ["@w" + timestamp + lines[0], *lines[1:]]
+
+
+def log_text(
+    lines: Sequence[str],
+    timestamp: str,
+    colours: bool,
+    timestamps: bool,
+    strip: Callable[[str], str],
+) -> str:
+    """Return the text of a message for the log file, before it is stamped.
+
+    The ``@w`` before a timestamp stays in a log with the colour codes stripped, as the original
+    writes it.
+    """
+    text = "\n".join(lines)
+    if not colours:
+        text = strip(text)
+    if timestamps:
+        text = "@w" + timestamp + text
+    return text
+
+
+def should_split(size: int, mb: float) -> bool:
+    """Return True when a log file of ``size`` bytes has reached the split size in MB."""
+    return mb > 0 and size / BYTES_PER_MB >= mb
+
+
+def split_name(epoch: int) -> str:
+    """Return the name a full log file is renamed to."""
+    return f"{epoch}-{LOG_NAME}"
+
+
+# what a line is
+
+
+def is_donation(stripped: str) -> bool:
+    """Return True for a clan donation announcement; ``stripped`` has no colour codes."""
+    return DONATION_RE.match(stripped) is not None
+
+
+def is_remote_social(spans: Sequence[Mapping[str, Any]], stripped: str) -> bool:
+    """Return True when a line is a remote social.
+
+    Its text is one style in normal white, or its first style is dark cyan or bright magenta,
+    and no known false match fits. ``spans`` are those of ``colorcode.to.spans``.
+    """
+    if not spans:
+        return False
+    first = spans[0]["fg"]
+    colour_ok = (len(spans) == 1 and first in WHITE_FG) or first in (
+        DARK_CYAN_FG,
+        BRIGHT_MAGENTA_FG,
+    )
+    if not colour_ok:
+        return False
+    return not any(pattern.match(stripped) for pattern in NOT_RSOCIALS)
+
+
+# the scrollback and the view
+
+
+def add_lines(tab: Tab, lines: Sequence[str]) -> None:
+    """Add a message to a tab: keep the newest lines and count it as unread."""
+    tab.lines.extend(lines)
+    if len(tab.lines) > MAX_LINES:
+        del tab.lines[: len(tab.lines) - MAX_LINES]
+    tab.unread += 1
+
+
+class _ViewBuilder(Protocol):
+    """The part of the core ViewBuilder the chat view uses."""
+
+    def text(self, *lines: str) -> dict[str, Any]:
+        """A text node; each argument is one line."""
+        ...
+
+    def tab(self, _ident: str, _label: str, /, *body: Mapping[str, Any]) -> dict[str, Any]:
+        """One tab of a tabs node."""
+        ...
+
+    def tabs(self, *tabs: Mapping[str, Any]) -> dict[str, Any]:
+        """A tabs node."""
+        ...
+
+    def menu_item(
+        self,
+        label: str,
+        command: str | None = None,
+        args: str | Sequence[str] | None = None,
+        checked: bool | None = None,
+    ) -> dict[str, Any]:
+        """A window menu item."""
+        ...
+
+    def view(
+        self, *body: Mapping[str, Any], menu: Sequence[Mapping[str, Any]] | None = None
+    ) -> dict[str, Any]:
+        """The root of a view."""
+        ...
+
+
+def build_view(
+    builder: _ViewBuilder, tabs: Sequence[Tab], menu: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """Return the view: a tabs node, even for one tab, and the window menu."""
+    nodes = [
+        builder.tab(tab.id, tab_label(tab, number), builder.text(*tab.lines))
+        for number, tab in enumerate(tabs, start=1)
+    ]
+    return builder.view(builder.tabs(*nodes), menu=menu)
+
+
+def view_size(view: Mapping[str, Any]) -> int:
+    """Return the size of a view as the core measures it."""
+    return len(json.dumps(view, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+
+def trim_to_fit(tabs: Sequence[Tab], build: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """Build the view; while it is too large, drop the oldest lines of the largest tab.
+
+    The core refuses a view over its limits with a ``ValueError``; a view within a margin of the
+    byte limit also counts as too large, as the web plugin adds to what it sends. Dropped lines
+    leave the stored scrollback too. A ``ValueError`` with nothing left to drop is raised.
+    """
+    while True:
+        try:
+            view = build()
+            if view_size(view) <= MAX_VIEW_BYTES - VIEW_MARGIN:
+                return view
+            error = ValueError(f"the view is over {MAX_VIEW_BYTES - VIEW_MARGIN} bytes")
+        except ValueError as exc:
+            error = exc
+        largest = max(tabs, key=lambda tab: len(tab.lines))
+        if not largest.lines:
+            raise error
+        del largest.lines[: max(1, len(largest.lines) // 10)]
+
+
+def log_size_text(size: float) -> str:
+    """Return the split size as shown: None, or a number of MB."""
+    return "None" if size <= 0 else f"{size:g} MB"
+
+
+def build_menu(
+    builder: _ViewBuilder,
+    cmd: Callable[[str], str],
+    date_format: str,
+    log_on: bool,
+    log_colours: bool,
+    log_timestamps: bool,
+    log_size: float,
+) -> list[dict[str, Any]]:
+    """Return the window menu: the timestamp formats, the log toggles and three actions.
+
+    ``cmd`` gives the full command of a plugin command name. The menu has no tab names, so it
+    stays within the core's 32 items and 64 characters.
+    """
+    items = [
+        builder.menu_item(
+            "Timestamp: " + (fmt.example or "none"),
+            cmd("timestamp"),
+            str(index),
+            checked=fmt.format == date_format,
+        )
+        for index, fmt in enumerate(DATE_FORMATS)
+    ]
+    for label, name, flag in (
+        ("Log to file", "log", log_on),
+        ("Log with color codes", "log_colours", log_colours),
+        ("Log with timestamps", "log_timestamps", log_timestamps),
+    ):
+        items.append(builder.menu_item(label, cmd(name), "off" if flag else "on", checked=flag))
+    items.append(builder.menu_item(f"Log split size: {log_size_text(log_size)}"))
+    items.append(builder.menu_item("Add new tab", cmd("tab_add")))
+    items.append(builder.menu_item("Mark all tabs read", cmd("tab_read")))
+    items.append(builder.menu_item("Show settings", cmd("show")))
+    return items
