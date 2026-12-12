@@ -66,8 +66,8 @@ not required. It asks the MUD for the GMCP `Comm 1` and `Char 1` modules.
   `nonchannels <key> on|off`, so the session's permissions apply. The Mutes tab lists each mute
   with its time left and an `unmute` link. The window menu has Echo All, Echo None and Clear mute
   list. The view is sent again whenever an echo or a mute changes, and the window opens when it
-  does. `edit` opens it on a tab, and the Communication Log menu item Chat Echo settings runs it with
-  no tab. The client follows the tab `edit` selects only
+  does. `edit` opens it on a tab. The Communication Log menu has one chatecho item, Chat Echo settings,
+  which runs `edit` with no tab. The client follows the tab `edit` selects only
   when the selection changes, so a second `edit channels` after you opened another tab by hand
   does not switch back.
 - **Saving.** The echo tables and the mutes are kept in `chatecho.txt` in the plugin's data
