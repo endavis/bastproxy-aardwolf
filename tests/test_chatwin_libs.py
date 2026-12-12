@@ -445,18 +445,14 @@ def test_b13_echo_menu_items_are_commands_of_the_chatecho_plugin() -> None:
     assert [item["label"] for item in items] == [
         "Echo All",
         "Echo None",
-        "Edit Channel Echoes",
-        "Edit Non-channel Echoes",
+        "Chat Echo settings",
         "Add player to Mute List",
-        "Edit Mute List",
     ]
     assert [(item["command"], item.get("args")) for item in items] == [
         ("#bp.aardwolf.chatecho.echo", "on"),
         ("#bp.aardwolf.chatecho.echo", "off"),
-        ("#bp.aardwolf.chatecho.edit", "channels"),
-        ("#bp.aardwolf.chatecho.edit", "nonchannels"),
+        ("#bp.aardwolf.chatecho.edit", None),
         ("#bp.aardwolf.chatecho.mute", None),
-        ("#bp.aardwolf.chatecho.edit", "mutes"),
     ]
 
 
@@ -466,4 +462,4 @@ def test_b13_both_menus_together_stay_within_the_core_limits() -> None:
     assert len(menu) <= MAX_MENU_ITEMS
     assert all(len(item["label"]) <= MAX_MENU_LABEL for item in menu)
     view = build_view(builder(), [new_tab(1)], menu)
-    assert [item["label"] for item in view["menu"]][-6:][0] == "Echo All"
+    assert [item["label"] for item in view["menu"]][-4:][0] == "Echo All"

@@ -547,15 +547,13 @@ def echo_cmd(name: str) -> str:
 def build_echo_menu(builder: _ViewBuilder, cmd: Callable[[str], str]) -> list[dict[str, Any]]:
     """Return the menu items of the chatecho plugin: the echo of the chats and the mute list.
 
-    ``cmd`` gives the full command of a chatecho command name. The three edit items run ``edit``,
-    which opens the Chat Echo window on a tab; "Add player to Mute List" runs ``mute`` with no
+    ``cmd`` gives the full command of a chatecho command name. "Chat Echo settings" runs ``edit``
+    with no tab, which opens the Chat Echo window; "Add player to Mute List" runs ``mute`` with no
     player, which lists the mute list.
     """
     return [
         builder.menu_item("Echo All", cmd("echo"), "on"),
         builder.menu_item("Echo None", cmd("echo"), "off"),
-        builder.menu_item("Edit Channel Echoes", cmd("edit"), "channels"),
-        builder.menu_item("Edit Non-channel Echoes", cmd("edit"), "nonchannels"),
+        builder.menu_item("Chat Echo settings", cmd("edit")),
         builder.menu_item("Add player to Mute List", cmd("mute")),
-        builder.menu_item("Edit Mute List", cmd("edit"), "mutes"),
     ]

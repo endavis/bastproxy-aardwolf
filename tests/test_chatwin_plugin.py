@@ -913,13 +913,11 @@ def test_b10_missing_chatecho_api_is_harmless(env: Env) -> None:
 def test_d13_provider_menu_ends_with_the_echo_items(env: Env) -> None:
     view = env.plugin._provider_chat()
     labels = [item["label"] for item in view["menu"]]
-    assert labels[-6:] == [
+    assert labels[-4:] == [
         "Echo All",
         "Echo None",
-        "Edit Channel Echoes",
-        "Edit Non-channel Echoes",
+        "Chat Echo settings",
         "Add player to Mute List",
-        "Edit Mute List",
     ]
-    assert labels[-9:-6] == ["Add new tab", "Mark all tabs read", "Show settings"]
+    assert labels[-7:-4] == ["Add new tab", "Mark all tabs read", "Show settings"]
     assert len(labels) <= 32

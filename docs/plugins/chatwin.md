@@ -57,9 +57,9 @@ parser splits a command at the dot and reads only the third part as the name.
 - **Muted senders.** A chat from a player on the chatecho mute list is not stored, even when
   hiding is off.
 - **Echo menu.** The window menu ends with links to the chatecho commands: Echo All, Echo None,
-  Edit Channel Echoes, Edit Non-channel Echoes, Add player to Mute List and Edit Mute List. The three
-  edit items open the chatecho Chat Echo window on a tab; Add player to Mute List lists the mutes, so
-  mute a player with `#bp.aardwolf.chatecho.mute`.
+  Chat Echo settings and Add player to Mute List. Chat Echo settings opens the chatecho Chat Echo
+  window; Add player to Mute List lists the mutes, so mute a player with
+  `#bp.aardwolf.chatecho.mute`.
 - **Tabs.** A tab has its own captures. Its id is `t1`, `t2` and so on, and never changes or
   repeats when you remove a tab. The label is the name, or the number, and `(N)` after it when
   there are N messages you have not marked read. One tab still has the tab bar. The plugin keeps no
