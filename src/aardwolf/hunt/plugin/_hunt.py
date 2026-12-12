@@ -205,13 +205,20 @@ class HuntPlugin(BasePlugin):
             run(command)
 
     def _own_line(self, line: object) -> bool:
-        """Return True when a line going to the MUD is one the hunt itself sent or typed."""
+        """Return True when a line going to the MUD is one the hunt itself sent or typed.
+
+        Measured on a live proxy: the line the to-MUD read event carries already ends in
+        ``\\r\\n``, so the text is compared without its line ending. The owner of a line sent
+        through ``command.line.run`` is the core commands plugin, not the caller, so the owner
+        check only matches lines the hunt owns directly; the sent-text match covers the rest.
+        """
         owner = str(getattr(getattr(line, "parent", None), "owner_id", ""))
         if owner == self.plugin_id or owner.startswith(f"{self.plugin_id}:"):
             return True
-        text = getattr(line, "line", None)
-        if not isinstance(text, str):
+        raw = getattr(line, "line", None)
+        if not isinstance(raw, str):
             return False
+        text = raw.rstrip("\r\n")
         if text in self._own_sends:
             self._own_sends.remove(text)
             return True
