@@ -1,0 +1,239 @@
+---
+title: The chatwin Plugin
+description: Keep the Aardwolf channels and other chats in the tabs of a web client window
+audience:
+  - users
+  - contributors
+tags:
+  - aardwolf
+  - plugin
+  - chatwin
+---
+
+# The chatwin Plugin
+
+The `chatwin` plugin keeps the chats of Aardwolf in a web client window, Communication Log, with
+one or more tabs. A tab captures the channels and the other chat lines you choose, keeps the last
+1000 lines, and counts what you have not read. It is a port of `aard_channels_fiendish.xml`, the
+Communication Log miniwindow of the old Aardwolf client package, as it was in the owner-approved
+parity list ([#384](https://github.com/endavis/bastproxy-aardwolf/issues/384)).
+
+**Chats still show in the main output.** The plugin only copies them into the window. The old
+plugin worked with a separate mute list and echo plugin to hide chats from the main window; that is
+[#404](https://github.com/endavis/bastproxy-aardwolf/issues/404), and until it is done every chat
+shows both in the window and in the terminal.
+
+## Loading
+
+The plugin id is `plugins.aardwolf.chatwin`:
+
+```text
+#bp.core.pluginm.load plugins.aardwolf.chatwin
+```
+
+It depends on the events, triggers, settings, commands, colors and web core plugins and imports no
+plugin. It asks the MUD for the GMCP `Comm 1` module and is not required, so it does not load
+until asked.
+
+The commands have underscore names, such as `tab_add`, not the dotted `tab.add`: the core command
+parser splits a command at the dot and reads only the third part as the name.
+
+## Behaviour
+
+- **Channels.** Each GMCP `comm.channel` message goes to every tab that captures its channel. A
+  channel nobody has seen is added to every tab, captured. Each tab starts with the 51 channels of
+  the original, all captured. A channel that no tab captures is still timestamped and written to the
+  log file, but kept in no tab.
+- **Other chats.** Six triggers catch the lines that start with `Remort Auction:`, `Global Quest:`,
+  `INFO:`, `RAIDINFO:`, `CLANINFO:` and `WARFARE:` or `GENOCIDE:` (both are kept as `warfare`). A
+  seventh catches remote socials, the lines that start with `*` and a non-space. A remote social is
+  kept when the line is one style in normal white, or its first style is dark cyan or bright
+  magenta, and it is not one of three known false matches (`*Crash*, the ... smashes open.`, the
+  `*CRACK* of a whip.` line and the `*Purchase using 'buy ...'` line). Each trigger is on only while
+  some tab captures its chat. These lines are not omitted from the main output.
+- **Clan donations.** A channel message that starts `CLAN ANNOUNCEMENT: <Name> has donated`, where
+  the name is letters only, is dropped unless some tab captures `clan_donations`.
+- **Tabs.** A tab has its own captures. Its id is `t1`, `t2` and so on, and never changes or
+  repeats when you remove a tab. The label is the name, or the number, and `(N)` after it when
+  there are N messages you have not marked read. One tab still has the tab bar. The plugin keeps no
+  current tab: the client does not tell it which tab is open, so the commands that act on a tab take
+  it as an argument. A tab is named by its name (any case) first, then by its number.
+- **Timestamp.** The first line of a message gets the time in normal white, in one of seven formats.
+  A message of several lines is kept one line each, and a colour that runs over a line break carries
+  to the next line.
+- **Scrollback.** 1000 lines for each tab, the oldest dropped first. The window is one snapshot that
+  the web plugin limits to 256 KiB. When the tabs hold more than fits, with a 16 KiB margin, the oldest
+  lines of the largest tab go, until it fits; those lines are gone for good. A tab with long
+  lines holds fewer than 1000.
+- **Log file.** With `log_to_file` on, each message is appended to `ChatLog.txt` in the plugin's
+  data directory, before the timestamp is added. With `log_timestamps` on the line starts with the
+  timestamp, in `@w`; that `@w` stays when the colour codes are stripped, as in the original. A file
+  that reaches `log_file_size` MB is renamed `<epoch>-ChatLog.txt` and a new one starts. A write
+  failure is logged as an error.
+
+## Settings
+
+Changed with `#bp.aardwolf.chatwin.set <name> <value>`, or with the commands below:
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `date_format` | `[%d %b %H:%M:%S] ` | The timestamp, one of the seven formats; an empty one means none. |
+| `log_to_file` | `False` | Write the chats to `ChatLog.txt`. |
+| `log_colour_codes` | `True` | Keep the colour codes in the log file. |
+| `log_timestamps` | `True` | Put the timestamp in the log file. |
+| `log_file_size` | `0` | The size in MB at which the log file is renamed; `0` for never. |
+
+The tabs and their captures are kept in `tabs.txt` in the plugin's data directory. The scrollback
+is not kept, as in the original, but it survives a reload of the plugin.
+
+## I want to ...
+
+### ... see the chats in a window
+
+Open the `Communication Log` window of the web client. It opens by itself when a chat comes in.
+The window menu has the timestamp formats, the log switches and three actions: add a tab, mark all
+tabs read and show the settings.
+
+### ... put the clan chats in their own tab
+
+```text
+#bp.aardwolf.chatwin.tab_add Clan
+#bp.aardwolf.chatwin.tab_channels 1 clantalk off
+#bp.aardwolf.chatwin.tab_channels 1 gclan off
+#bp.aardwolf.chatwin.tab_channels Clan say off
+```
+
+`tab_add` with a name finds the tab of that name when it exists. The first command above makes
+tab 2. Both tabs start with every channel on, so turn off in each what it should not keep, one
+channel for each command.
+
+### ... see what a tab captures
+
+```text
+#bp.aardwolf.chatwin.tab_channels 2
+#bp.aardwolf.chatwin.tab_channels 2 clantalk
+#bp.aardwolf.chatwin.tab_nonchannels Clan
+```
+
+With only a tab, the command lists what it captures; with a channel, it shows that one; with
+`on` or `off` after it, it changes it.
+
+### ... stop capturing INFO: lines in every tab
+
+```text
+#bp.aardwolf.chatwin.tab_nonchannels 1 info off
+```
+
+The keys are `info`, `raidinfo`, `claninfo`, `clan_donations`, `global_quest`, `warfare`,
+`remort_auction` and `remote_socials`. When no tab captures one, its trigger goes off.
+
+### ... name, clear or remove a tab
+
+```text
+#bp.aardwolf.chatwin.tab_name 2 Clan chats
+#bp.aardwolf.chatwin.tab_name 2
+#bp.aardwolf.chatwin.tab_clear Clan
+#bp.aardwolf.chatwin.tab_remove 2
+```
+
+A name is trimmed, and an empty one clears it. The last tab cannot be removed. An unknown tab
+answers `CommLog Error 404: Tab not found.`
+
+### ... mark what I have read
+
+```text
+#bp.aardwolf.chatwin.tab_read 2
+#bp.aardwolf.chatwin.tab_read
+```
+
+With no tab, every tab is marked read.
+
+### ... choose the timestamp
+
+```text
+#bp.aardwolf.chatwin.timestamp
+#bp.aardwolf.chatwin.timestamp 3
+#bp.aardwolf.chatwin.timestamp 0
+```
+
+With no number the command lists the seven formats, the chosen one with a `*`. `0` is no timestamp.
+
+### ... write the chats to a file
+
+```text
+#bp.aardwolf.chatwin.log on
+#bp.aardwolf.chatwin.log_colours off
+#bp.aardwolf.chatwin.log_timestamps on
+#bp.aardwolf.chatwin.log_split 5
+```
+
+`log`, `log_colours` and `log_timestamps` flip the switch when you give no `on` or `off`.
+`log_split` takes the size in MB, a number; `0` never splits.
+
+### ... see the state
+
+```text
+#bp.aardwolf.chatwin.show
+```
+
+It lists the tabs with their id, name, line and unread counts, the settings and the log path.
+
+### ... store a line of my own from another plugin
+
+```python
+self.api("plugins.aardwolf.chatwin:store")("@Ra note", "Clan")
+```
+
+The API is `store(text, tab=None, add_timestamp=True, omit_log=False)`. The text has `@` colour
+codes. `tab` is a name, a number or a number as text, and `None` is tab 1. It returns `True` when the
+tab exists. An unknown name returns `False` and logs nothing. A number past the last tab returns
+`False` too, but the text is already logged, as in the original.
+
+## Web data providers
+
+| Topic | Page path | Kind |
+| :--- | :--- | :--- |
+| `aardwolf.chatwin.chat` | `/data/aardwolf/chatwin/chat` | view |
+
+The view is a tabs node with the window menu. The provider registers the hints title
+`Communication Log`, `open_on_change` true and the empty text `No chats yet`. The view sends no
+`selected` tab, as the plugin does not know the open one.
+
+## Events
+
+The plugin raises no events. It listens to the GMCP `comm.channel` event and to the changes of its
+settings.
+
+## From the original
+
+The original is `aard_channels_fiendish.xml`. What is different:
+
+| In the original | Here |
+| :--- | :--- |
+| A tab bar with the tabs. | One tab still has the tab bar. |
+| The current tab, picked by clicking. | No current tab. Commands take a `tab` argument; `tab_read` with none marks all read; `store` with none uses tab 1. |
+| Dialogs, menus with sub menus | Commands under `#bp.aardwolf.chatwin.`: `tab_add`, `tab_remove`, `tab_name`, `tab_clear`, `tab_read`, `tab_channels`, `tab_nonchannels`, `timestamp`, `log`, `log_colours`, `log_timestamps`, `log_split` and `show`. The menu is flat: toggles with a check mark and links to commands. |
+| Dotted command names (`tab.add`, `log.on`) were approved. | Core cannot parse a dotted command name, so the names have an underscore. |
+| Unseen tab marker, highlight modes (always, or only when the new message is not shown in the open tab) | A `(N)` count of messages not read, cleared by `tab_read`. The highlight mode setting is dropped with the highlight. |
+| `channels_table`, a saved copy of the channels some tab captures | Worked out from the tabs each time, not saved. It behaves the same. |
+| `remote_socials` trigger "enabled" in the XML | Gated like the other six: the original's code turns it on and off by the captures at load. |
+| Scrollback of 1000 lines in a `TextRect` | 1000 lines, and fewer when the snapshot would pass the web plugin's limit (see Behaviour). |
+| Scrollback kept only over a theme reload | Kept over a plugin reload, not saved to disk. |
+| `<World>ChatLog.txt` next to the world file | `ChatLog.txt` in the plugin's data directory. |
+| A split renames the log with `os.rename` to `<epoch>-<World>ChatLog.txt`, which fails or replaces an earlier file of the same second, depending on the platform | The split file is `<epoch>-ChatLog.txt`; when that exists the name is `<epoch>-1-ChatLog.txt`, then `-2` and so on. A split never replaces a file (a fix). |
+| ColourNote messages for a log error | The same three notes, white on red, sent to the connected clients, and an error in the plugin's log. The command replies keep the original texts. |
+| The timestamp note is shown when a format is picked in the menu | The note is the reply of `timestamp`; a change of the `date_format` setting prints none. |
+| A window that is always shown | The window opens on the first change (`open_on_change`), as the other windows do. |
+| The unseen marker is cleared when its tab is opened | The `(N)` count also counts messages for the tab that is open, because the proxy cannot tell which tab is open. Follow-up: [#405](https://github.com/endavis/bastproxy-aardwolf/issues/405), blocked by core [#1066](https://github.com/endavis/bastproxy/issues/1066). |
+| `getNamedTab` only through the API | `tab_add <name>` with the name of an existing tab reports that tab and adds none. |
+| Mute list, echo in the main window, `#sub` filter | Not built here. The mute list and the hiding of chats from the main output are [#404](https://github.com/endavis/bastproxy-aardwolf/issues/404). |
+| Font, size, window position, size, z-order, title bar, drag selection, URL menu, `chats scroll`, `resetaard` | Not built: the web client draws and owns the window. |
+| `chats show` and `chats hide` | The web client shows and hides its windows. |
+| A fixed set of channel keys and a stored `channels_table` per world | The 51 channels of the original, and any channel the MUD sends is added. |
+
+## Known gaps
+
+- Chats show in the main output as well as in the window until
+  [#404](https://github.com/endavis/bastproxy-aardwolf/issues/404).
+- There is no per-tab highlight and no open-tab tracking, so a message in the tab you are reading
+  still counts as unread until you mark it read.

@@ -312,6 +312,8 @@ pytest_add_cli_args_test_selection = [
     "tests/test_aflags_libs.py",
     "tests/test_aflags_plugin.py",
     "tests/test_bastproxy_entry_point.py",
+    "tests/test_chatwin_libs.py",
+    "tests/test_chatwin_plugin.py",
     "tests/test_config_libs.py",
     "tests/test_config_plugin.py",
     "tests/test_connect_plugin.py",
