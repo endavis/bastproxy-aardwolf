@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797078327434,
+  "lastUpdate": 1797079937442,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6839,6 +6839,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000001546521190713151",
             "extra": "mean: 6.137262119305313 usec\nrounds: 171792"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1504d1972cf252fead9de888503607680766b381",
+          "message": "fix: open doors behind a custom exit named after a direction (merges PR #402, addresses #397)\n\nfix: treat a custom exit named after a direction as that direction for doors\n\nA custom exit such as `down` beside the plain `d` won the path tie, and the\ndoor handling only knew plain letters, so a goto through a closed door sent\n`down`, learned nothing and stopped.\n\n- a direction word counts as its plain direction for door pre-steps, the\n  closed and wards lines and door learning, and a door flag is shared by the\n  plain exit and its direction-word twins\n- `cexit` refuses a bare direction letter or word, and `importmush` skips\n  such custom-exit rows and counts them as skipped\n- `cexitpurge -d` lists the custom exits named after a direction, and with\n  `-c` deletes them, so the owner removes existing ones by choice\n\nAddresses #397\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T12:51:40Z",
+          "tree_id": "fecc5d575fe50786345005344787a73ee2ccbb6d",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/1504d1972cf252fead9de888503607680766b381"
+        },
+        "date": 1797079936145,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5595544.975412951,
+            "unit": "iter/sec",
+            "range": "stddev: 1.589952108635882e-8",
+            "extra": "mean: 178.71360240942394 nsec\nrounds: 58769"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 271303.47073440714,
+            "unit": "iter/sec",
+            "range": "stddev: 5.775835622214843e-7",
+            "extra": "mean: 3.685909351963105 usec\nrounds: 142430"
           }
         ]
       }
