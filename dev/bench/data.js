@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797079937442,
+  "lastUpdate": 1797081135027,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6877,6 +6877,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.775835622214843e-7",
             "extra": "mean: 3.685909351963105 usec\nrounds: 142430"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f90d579d14019e458ebbbbfddc3a59b22cf141e1",
+          "message": "chore: test that every plugin loads through the real core loader (merges PR #403, addresses #393)\n\nPlugin tests replace core APIs with fakes that accept input the real core\nrefuses, so hunt passed CI while its initialize crashed (#392). Add one test\nthat starts the real core in a child process with a temporary\nBASTPROXY_HOME, no listeners and no MUD, then loads and unloads every plugin\npackage found under src/aardwolf. Document it in adding-a-plugin.md.\n\nAddresses #393\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T13:11:38Z",
+          "tree_id": "fab5996edde20006bf7d24acdc79114d1ed2e9f4",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/f90d579d14019e458ebbbbfddc3a59b22cf141e1"
+        },
+        "date": 1797081133973,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2728680.956746066,
+            "unit": "iter/sec",
+            "range": "stddev: 1.983244758942708e-7",
+            "extra": "mean: 366.47743574701144 nsec\nrounds: 199641"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 162833.3491761526,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000011415445089826093",
+            "extra": "mean: 6.141248123062329 usec\nrounds: 171822"
           }
         ]
       }
