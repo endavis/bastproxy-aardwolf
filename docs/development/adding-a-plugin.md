@@ -25,7 +25,8 @@ existing plugins, `connect` and `a102`, for layout.
   other plugins stay literal names. `tests/test_libs_own_plugin_id.py` enforces it.
 - **Tests:** add tests under `tests/`. A test file that imports `aardwolf` must be listed in
   `pytest_add_cli_args_test_selection` under `[tool.mutmut]` in `pyproject.toml`, or the mutmut
-  configuration test fails.
+  configuration test fails. `tests/test_plugin_load.py` loads every plugin package through the
+  real bastproxy loader with no further work; see [The load test](#the-load-test).
 - **Docs:**
   - add a page `docs/plugins/<name>.md`, laid out like the existing ones: loading, behaviour,
     APIs, events and, for a migrated plugin, a "From the old plugin" table mapping the old APIs and
@@ -37,3 +38,20 @@ existing plugins, `connect` and `a102`, for layout.
   [connect](../plugins/connect.md). The hook needs a bastproxy that includes endavis/bastproxy#589,
   so the first plugin that uses it also upgrades the locked bastproxy
   (`uv lock --upgrade-package bastproxy`) in its own PR.
+
+## The load test
+
+`tests/test_plugin_load.py` finds every plugin package under `src/aardwolf/` and, in a child
+process, starts the real bastproxy core with a temporary `BASTPROXY_HOME`, default settings, no
+listeners, no event loop and no MUD. It loads each plugin through bastproxy's `plugin.load` API,
+then unloads it. The test fails when the loader reports a bad plugin, a plugin is not loaded
+afterwards, an unload fails, an ERROR is logged, or the loader's plugin list differs from the
+packages on disk. The failure message names the plugin and the error text.
+
+A new plugin is covered without any change to the test.
+
+It guards against the fakes in the other tests accepting what the core refuses, as `hunt` did when
+it registered a `functools.partial` the real API rejects (#392).
+
+It does not cover behaviour with a live MUD: triggers, GMCP data and commands run against real
+output still need a live check.
