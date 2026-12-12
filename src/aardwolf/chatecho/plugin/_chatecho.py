@@ -15,6 +15,7 @@ from bastproxy.libs.records import (
     ProcessDataToClient,
     SendDataDirectlyToClient,
 )
+from bastproxy.libs.webview import ViewBuilder
 from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.commands import AddArgument, AddCommand, AddParser, CommandResult
 from bastproxy.plugins.core.events import RegisterToEvent
@@ -26,6 +27,9 @@ from ..libs import (
     API_GMCP_VALUE,
     API_GROUP_TOGGLE,
     API_MUD_CONNECTED,
+    API_SPANS,
+    ECHO_HINTS,
+    EDIT_TABS,
     EVENT_GMCP_COMM,
     EVENT_GMCP_STATUS,
     EVENT_PLUGIN_UNLOADED,
@@ -39,23 +43,29 @@ from ..libs import (
     INIT_NONCHANNEL_KEYS,
     NONCHANNEL_LABELS,
     NONCHANNEL_TRIGGERS,
+    PROVIDER_ECHO,
     STATE_NOTE,
     STORE_CHANNELS,
     STORE_MUTES,
     STORE_NONCHANNELS,
+    TAB_CHANNELS,
     TRIGGER_END_GAG_KEEP,
     TRIGGER_END_GAG_OMIT,
     TRIGGER_IGNORE_END,
     TRIGGER_IGNORE_LIMIT,
     TRIGGER_IGNORE_START,
+    WEB_PROVIDER_ADD,
+    WEB_PROVIDER_CHANGED,
     apply_mute,
     apply_unmute,
+    build_echo_view,
     channels_from_store,
     check_muted,
     echo_all,
     echo_status_lines,
     is_valid_name,
     mute_list_lines,
+    mute_rows,
     mutes_from_store,
     mutes_to_store,
     prune_mutes,
@@ -90,6 +100,9 @@ class ChatechoPlugin(BasePlugin):
         # the name of the last ``ig`` the client typed
         self.ignore_name = ""
         self._groups_ready = False
+        self._provider_added = False
+        # the tab the Chat Echo window shows; the ``edit`` command changes it
+        self.edit_tab = TAB_CHANNELS
         self.attributes_to_save_on_reload = ["enablers", "msg_buffer"]
 
     @RegisterPluginHook("after_load")
@@ -138,6 +151,11 @@ class ChatechoPlugin(BasePlugin):
         # reloaded while playing: no character_active hook follows
         if self.api("libs.api:character.is.active")():
             self._gmcp_on()
+        self._provider_added = bool(
+            self.api(WEB_PROVIDER_ADD)(
+                self.plugin_id, PROVIDER_ECHO, self._provider_echo, kind="view", hints=ECHO_HINTS
+            )
+        )
 
     @RegisterPluginHook("character_active")
     def _phook_character_active(self) -> None:
@@ -191,6 +209,23 @@ class ChatechoPlugin(BasePlugin):
         """Return the epoch second, as the original's os.time."""
         return int(time.time())
 
+    def _changed(self) -> None:
+        """Tell the web plugin the Chat Echo window changed, when it was accepted."""
+        if self._provider_added:
+            self.api(WEB_PROVIDER_CHANGED)(self.plugin_id, PROVIDER_ECHO)
+
+    def _provider_echo(self) -> dict[str, Any]:
+        """The Chat Echo view: the channels, the other chats and the mutes."""
+        builder = ViewBuilder(self.api(API_SPANS))
+        return build_echo_view(
+            builder,
+            self._cmd,
+            self.channels,
+            self.nonchannels,
+            mute_rows(self.mutes, self._now()),
+            self.edit_tab,
+        )
+
     def _save(self) -> None:
         """Save the tables; the mutes only when some are left after the expired ones go."""
         prune_mutes(self.mutes, self._now())
@@ -201,6 +236,7 @@ class ChatechoPlugin(BasePlugin):
         else:
             self.store.pop(STORE_MUTES, None)
         self.store.sync()
+        self._changed()
 
     def _add_trigger(
         self, name: str, regex: str, func: Callable[[], None], **kwargs: object
@@ -382,6 +418,21 @@ class ChatechoPlugin(BasePlugin):
         if name and not is_valid_name(name):
             return CommandResult(False, [f"{name} is not a player name."])
         return None
+
+    @AddCommand()
+    @AddParser(description="open the Chat Echo window on its channels, other chats or mutes tab")
+    @AddArgument(
+        "section",
+        help="the tab to show",
+        nargs="?",
+        default=TAB_CHANNELS,
+        choices=list(EDIT_TABS),
+    )
+    def _command_edit(self) -> CommandResult:
+        """Open the Chat Echo window, where each echo and each mute can be changed."""
+        self.edit_tab = str(self._args().get("section") or TAB_CHANNELS)
+        self._changed()
+        return CommandResult(True, [f"The Chat Echo window shows the {self.edit_tab} tab."])
 
     @AddCommand()
     @AddParser(description="mute a player's chats (not an ignore); with no name, list the mutes")

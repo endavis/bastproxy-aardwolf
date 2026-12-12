@@ -60,6 +60,16 @@ not required. It asks the MUD for the GMCP `Comm 1` and `Char 1` modules.
   goes to the MUD as usual and the plugin watches the answer. If the MUD says
   `You are already ignoring 10 people.`, the plugin suggests muting that player instead. After an
   ignore list, it shows the mute list.
+- **The Chat Echo window.** The plugin offers a view, `Chat Echo`, with the tabs Channels,
+  Non-channels and Mutes. Each channel and each other chat is a line with its echo, `on` or `off`,
+  as a link that turns it the other way: it runs `channels <key> on|off` or
+  `nonchannels <key> on|off`, so the session's permissions apply. The Mutes tab lists each mute
+  with its time left and an `unmute` link. The window menu has Echo All, Echo None and Clear mute
+  list. The view is sent again whenever an echo or a mute changes, and the window opens when it
+  does. `edit` opens it on a tab; the Communication Log menu items Edit Channel Echoes, Edit
+  Non-channel Echoes and Edit Mute List run it. The client follows the tab `edit` selects only
+  when the selection changes, so a second `edit channels` after you opened another tab by hand
+  does not switch back.
 - **Saving.** The echo tables and the mutes are kept in `chatecho.txt` in the plugin's data
   directory. The mutes are saved only while some are left.
 
@@ -100,7 +110,13 @@ argument lists the echo of each channel. `echo on` and `echo off` do not touch t
 
 ### ... choose which chats show
 
+Open the Chat Echo window and click the `on` or `off` of a chat. From the Communication Log
+menu, use Edit Channel Echoes or Edit Non-channel Echoes. The same from the input:
+
 ```text
+#bp.aardwolf.chatecho.edit channels
+#bp.aardwolf.chatecho.edit nonchannels
+#bp.aardwolf.chatecho.edit mutes
 #bp.aardwolf.chatecho.channels
 #bp.aardwolf.chatecho.channels gossip off
 #bp.aardwolf.chatecho.nonchannels
@@ -129,7 +145,8 @@ The original is `aard_chat_echo.xml`. What is different:
 | In the original | Here |
 | :--- | :--- |
 | Aliases `chats mute`, `chats unmute`, `chats mute clear`, `chats echo ...` | Commands `mute`, `unmute`, `mute_clear`, `echo`, `channels` and `nonchannels` under `#bp.aardwolf.chatecho.`. A player named `clear` can be muted. |
-| Dialogs for `channels` and `nonchannels` | Commands that list, or set one key on or off. |
+| Dialogs for `channels` and `nonchannels` | Commands that list, or set one key on or off, and the Chat Echo window. |
+| The Edit Channel Echoes, Edit Non-channel Echoes and Edit Mute List dialogs of the channels window | The Chat Echo window, with a link for each echo and each mute. The menu items open it on a tab. |
 | `CallPlugin(..., "enable_hiding", ...)`, `checkIfMuted` | The APIs `enable.hiding` and `check.if.muted`. |
 | Usage text with `chats echo custom` and `chats clear mute`, which matched nothing | Not carried over. |
 | The refusal of `chats echo off` quotes a Lua call | The third line says a capture plugin such as chatwin must be loaded. |

@@ -453,10 +453,10 @@ def test_b13_echo_menu_items_are_commands_of_the_chatecho_plugin() -> None:
     assert [(item["command"], item.get("args")) for item in items] == [
         ("#bp.aardwolf.chatecho.echo", "on"),
         ("#bp.aardwolf.chatecho.echo", "off"),
-        ("#bp.aardwolf.chatecho.channels", None),
-        ("#bp.aardwolf.chatecho.nonchannels", None),
+        ("#bp.aardwolf.chatecho.edit", "channels"),
+        ("#bp.aardwolf.chatecho.edit", "nonchannels"),
         ("#bp.aardwolf.chatecho.mute", None),
-        ("#bp.aardwolf.chatecho.unmute", None),
+        ("#bp.aardwolf.chatecho.edit", "mutes"),
     ]
 
 

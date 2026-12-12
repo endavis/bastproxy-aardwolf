@@ -2,8 +2,8 @@
 
 import math
 import re
-from collections.abc import Callable, Mapping
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Protocol
 
 # the GMCP events of a chat message and of the character status; copied, because a plugin
 # never imports another
@@ -19,6 +19,20 @@ API_GMCP_SEND = "libs.net.protocols:gmcp.send"
 API_GMCP_VALUE = "libs.net.protocols:gmcp.value.get"
 API_GROUP_TOGGLE = "plugins.core.triggers:group.toggle.enable"
 API_MUD_CONNECTED = "plugins.core.proxy:mud.is.connected"
+
+API_SPANS = "plugins.core.colors:colorcode.to.spans"
+WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
+WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
+PROVIDER_ECHO = "echo"
+ECHO_HINTS: dict[str, Any] = {
+    "title": "Chat Echo",
+    "open_on_change": True,
+    "empty": "No chat echo settings",
+}
+TAB_CHANNELS = "channels"
+TAB_NONCHANNELS = "nonchannels"
+TAB_MUTES = "mutes"
+EDIT_TABS = (TAB_CHANNELS, TAB_NONCHANNELS, TAB_MUTES)
 
 STORE_CHANNELS = "channels"
 STORE_NONCHANNELS = "nonchannels"
@@ -267,6 +281,134 @@ def mute_list_lines(mutes: Mutes, now: float) -> list[str]:
         lines.append("You are not currently muting anyone.")
     lines.append(MUTE_FOOTER)
     return lines
+
+
+def mute_rows(mutes: Mutes, now: float) -> list[tuple[str, str]]:
+    """Return a (name, duration) pair for each mute not expired, in the order of the list."""
+    rows = []
+    for name in sorted_mute_list(mutes, now):
+        until = mutes[name.lower()]
+        rows.append(
+            (name, "forever" if until is True else f"about {convert_time(float(until) - now)}")
+        )
+    return rows
+
+
+# the Chat Echo view
+
+
+class _ViewBuilder(Protocol):
+    """The part of the core ViewBuilder the Chat Echo view uses."""
+
+    def spans(
+        self,
+        text: str,
+        *,
+        link: Mapping[str, Any] | None = None,
+        tooltip: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """The spans of a text with ``@`` codes."""
+        ...
+
+    def link(self, command: str, args: str | Sequence[str] | None = None) -> dict[str, Any]:
+        """A link."""
+        ...
+
+    def text(self, *lines: str) -> dict[str, Any]:
+        """A text node; each argument is one line."""
+        ...
+
+    def tab(self, _ident: str, _label: str, /, *body: Mapping[str, Any]) -> dict[str, Any]:
+        """One tab of a tabs node."""
+        ...
+
+    def tabs(self, *tabs: Mapping[str, Any], selected: str | None = None) -> dict[str, Any]:
+        """A tabs node."""
+        ...
+
+    def menu_item(
+        self, label: str, command: str | None = None, args: str | Sequence[str] | None = None
+    ) -> dict[str, Any]:
+        """A window menu item."""
+        ...
+
+    def view(
+        self, *body: Mapping[str, Any], menu: Sequence[Mapping[str, Any]] | None = None
+    ) -> dict[str, Any]:
+        """The root of a view."""
+        ...
+
+
+def _echo_rows(
+    builder: _ViewBuilder,
+    table: Mapping[str, bool],
+    labels: Mapping[str, str] | None,
+    command: str,
+) -> dict[str, Any]:
+    """Return a text node: a line for each key with its echo state as a link that flips it."""
+    lines = []
+    for key in sorted(table):
+        state = table[key]
+        label = f"  ({labels[key]})" if labels and key in labels else ""
+        spans = builder.spans(f"{key:<18}")
+        spans += builder.spans(
+            "@Gon @w" if state else "@Roff@w",
+            link=builder.link(command, [key, "off" if state else "on"]),
+            tooltip=f"Click to turn {key} {'off' if state else 'on'}",
+        )
+        if label:
+            spans += builder.spans(label)
+        lines.append({"spans": spans})
+    return {"type": "text", "lines": lines}
+
+
+def build_echo_view(
+    builder: _ViewBuilder,
+    cmd: Callable[[str], str],
+    channels: Mapping[str, bool],
+    nonchannels: Mapping[str, bool],
+    mutes: list[tuple[str, str]],
+    selected: str | None = None,
+) -> dict[str, Any]:
+    """Return the Chat Echo view: tabs for the channels, the other chats and the mutes.
+
+    Each echo state is a link that runs ``channels`` or ``nonchannels`` to flip it, and each mute
+    has an ``unmute`` link. ``cmd`` gives the full command of a command name.
+    """
+    if mutes:
+        lines = []
+        for number, (name, duration) in enumerate(mutes, start=1):
+            spans = builder.spans(f"{number:3d}) {name} ({duration})  ")
+            spans += builder.spans(
+                "unmute",
+                link=builder.link(cmd("unmute"), [name]),
+                tooltip=f"Click to stop muting {name}",
+            )
+            lines.append({"spans": spans})
+        mute_node: dict[str, Any] = {"type": "text", "lines": lines}
+    else:
+        mute_node = builder.text("You are not currently muting anyone.")
+    tabs = builder.tabs(
+        builder.tab(TAB_CHANNELS, "Channels", _echo_rows(builder, channels, None, cmd("channels"))),
+        builder.tab(
+            TAB_NONCHANNELS,
+            "Non-channels",
+            _echo_rows(builder, nonchannels, NONCHANNEL_LABELS, cmd("nonchannels")),
+        ),
+        builder.tab(
+            TAB_MUTES,
+            f"Mutes ({len(mutes)})",
+            mute_node,
+            builder.text("", MUTE_FOOTER),
+        ),
+        selected=selected,
+    )
+    menu = [
+        builder.menu_item("Echo All", cmd("echo"), "on"),
+        builder.menu_item("Echo None", cmd("echo"), "off"),
+        builder.menu_item("Clear mute list", cmd("mute_clear")),
+    ]
+    return builder.view(tabs, menu=menu)
 
 
 # the store

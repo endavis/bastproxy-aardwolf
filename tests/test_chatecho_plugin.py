@@ -42,6 +42,16 @@ def strip(text: str) -> str:
     return strip_colorcodes(text)
 
 
+def to_spans(text: str) -> list[dict[str, Any]]:
+    """Convert colour codes to spans with the core colors plugin's own tokenizer."""
+    import dataclasses
+
+    from bastproxy.plugins.core.colors.libs._spans import line_spans
+    from bastproxy.plugins.core.colors.libs._tokenizer import tokenize
+
+    return [dataclasses.asdict(span) for span in line_spans(tokenize(text))]
+
+
 def to_ansi(text: str) -> str:
     """Convert colour codes as the core colors plugin does."""
     from bastproxy.plugins.core.colors.libs._tokenizer import tokenize
@@ -88,6 +98,9 @@ class FakeApi:
         self.triggers: dict[str, dict[str, Any]] = {}
         self.callbacks: dict[str, Callable[..., Any]] = {}
         self.groups: list[tuple[str, bool]] = []
+        self.provider_added: list[tuple[str, str, Any]] = []
+        self.changed: list[tuple[str, str]] = []
+        self.provider: Callable[[], dict[str, Any]] = dict
 
     def __call__(self, name: str) -> Callable[..., Any]:
         """Return the fake for an API name."""
@@ -107,8 +120,22 @@ class FakeApi:
             "plugins.core.triggers:group.toggle.enable": self._group_enable,
             "plugins.core.colors:colorcode.to.ansicode": to_ansi,
             "plugins.core.colors:colorcode.strip": strip,
+            "plugins.core.colors:colorcode.to.spans": to_spans,
+            "plugins.core.web:web.provider.add": self._provider_add,
+            "plugins.core.web:web.provider.changed.raise": self._provider_changed,
         }
         return table[name]
+
+    def _provider_changed(self, owner: str, name: str) -> bool:
+        self.changed.append((owner, name))
+        return True
+
+    def _provider_add(
+        self, owner: str, name: str, func: Callable[..., Any], **kwargs: object
+    ) -> bool:
+        self.provider_added.append((owner, name, kwargs))
+        self.provider = func
+        return True
 
     def _trigger_add(self, name: str, regex: str, **kwargs: object) -> SimpleNamespace:
         self.triggers[name] = {
@@ -925,3 +952,166 @@ def test_d10_save_drops_expired_mutes_and_the_key_when_empty(
     monkeypatch.setattr("time.time", lambda: float(NOW + 120))
     env.run("channels", "say", "off")
     assert "mutes" not in env.saved()
+
+
+# the Chat Echo view (the owner's follow-up in #404: the edit items open a window that edits)
+
+
+def view_lines(view: dict[str, Any], tab: str) -> list[dict[str, Any]]:
+    """The lines of a tab of the view."""
+    tabs = view["body"][0]["tabs"]
+    node = next(t for t in tabs if t["id"] == tab)
+    return [line for body in node["body"] for line in body["lines"]]
+
+
+def link_of(line: dict[str, Any]) -> dict[str, Any] | None:
+    """The link of a line, when one of its spans has one."""
+    return next((span["link"] for span in line["spans"] if "link" in span), None)
+
+
+def line_text(line: dict[str, Any]) -> str:
+    """The plain text of a line."""
+    return "".join(span["text"] for span in line["spans"])
+
+
+def test_view_provider_is_added_with_hints(env: Env) -> None:
+    owner, name, kwargs = env.fake.provider_added[0]
+    assert (owner, name) == (PLUGIN_ID, "echo")
+    assert kwargs["kind"] == "view"
+    assert kwargs["hints"]["title"] == "Chat Echo"
+    assert kwargs["hints"]["open_on_change"] is True
+
+
+def test_view_lists_every_channel_sorted_with_a_toggle_link(env: Env) -> None:
+    env.run("channels", "say", "off")
+    lines = view_lines(env.fake.provider(), "channels")
+    assert [line_text(line).split()[0] for line in lines] == sorted(env.plugin.channels)
+    say = next(line for line in lines if line_text(line).startswith("say "))
+    assert line_text(say).split()[1] == "off"
+    assert link_of(say) == {"command": "#bp.aardwolf.chatecho.channels", "args": ["say", "on"]}
+    gossip = next(line for line in lines if line_text(line).startswith("gossip"))
+    assert link_of(gossip) == {
+        "command": "#bp.aardwolf.chatecho.channels",
+        "args": ["gossip", "off"],
+    }
+
+
+def test_view_lists_the_non_channels_with_their_labels(env: Env) -> None:
+    lines = view_lines(env.fake.provider(), "nonchannels")
+    assert [line_text(line).split()[0] for line in lines] == sorted(INIT_NONCHANNEL_KEYS)
+    info = next(line for line in lines if line_text(line).startswith("info "))
+    assert link_of(info) == {
+        "command": "#bp.aardwolf.chatecho.nonchannels",
+        "args": ["info", "off"],
+    }
+    assert "INFO:" in line_text(info)
+
+
+def test_view_toggle_runs_the_existing_command_and_the_view_follows(env: Env) -> None:
+    """A click is the channels command with the link's args; the next view shows the new state."""
+    link = link_of(
+        next(
+            line
+            for line in view_lines(env.fake.provider(), "channels")
+            if line_text(line).startswith("tell ")
+        )
+    )
+    assert link is not None
+    env.run("channels", *link["args"])
+    assert env.plugin.channels["tell"] is False
+    tell = next(
+        line
+        for line in view_lines(env.fake.provider(), "channels")
+        if line_text(line).startswith("tell ")
+    )
+    assert link_of(tell) == {"command": "#bp.aardwolf.chatecho.channels", "args": ["tell", "on"]}
+
+
+def test_view_non_channel_toggle_turns_the_trigger_on(hiding: Env) -> None:
+    link = link_of(
+        next(
+            line
+            for line in view_lines(hiding.fake.provider(), "nonchannels")
+            if line_text(line).startswith("info ")
+        )
+    )
+    assert link is not None
+    hiding.run("nonchannels", *link["args"])
+    assert hiding.plugin.nonchannels["info"] is False
+    assert "info" in hiding.fake.enabled()
+
+
+def test_view_mutes_tab_has_an_unmute_link_and_the_duration(env: Env) -> None:
+    env.run("mute", "Alice")
+    env.run("mute", "Bob", "30")
+    lines = view_lines(env.fake.provider(), "mutes")
+    texts = [line_text(line) for line in lines]
+    assert "Alice (forever)" in texts[0] and "Bob (about 30 m)" in texts[1]
+    assert link_of(lines[0]) == {"command": "#bp.aardwolf.chatecho.unmute", "args": ["Alice"]}
+    env.run("unmute", *link_of(lines[1])["args"])  # type: ignore[index]
+    assert "bob" not in env.plugin.mutes
+
+
+def test_view_mutes_tab_when_nobody_is_muted(env: Env) -> None:
+    lines = view_lines(env.fake.provider(), "mutes")
+    assert line_text(lines[0]) == "You are not currently muting anyone."
+
+
+def test_view_expired_mutes_are_not_listed(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    env.run("mute", "Alice", "1")
+    monkeypatch.setattr("time.time", lambda: float(NOW + 120))
+    monkeypatch.setattr("aardwolf.chatecho.plugin._chatecho.time.time", lambda: float(NOW + 120))
+    assert "Alice" not in "".join(
+        line_text(item) for item in view_lines(env.fake.provider(), "mutes")
+    )
+
+
+def test_view_menu_has_echo_all_none_and_clear(env: Env) -> None:
+    menu = env.fake.provider()["menu"]
+    assert [(item["label"], item["command"], item.get("args")) for item in menu] == [
+        ("Echo All", "#bp.aardwolf.chatecho.echo", "on"),
+        ("Echo None", "#bp.aardwolf.chatecho.echo", "off"),
+        ("Clear mute list", "#bp.aardwolf.chatecho.mute_clear", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ("echo", "on"),
+        ("channels", "say", "off"),
+        ("nonchannels", "info", "off"),
+        ("mute", "Alice"),
+        ("unmute", "Alice"),
+        ("mute_clear",),
+    ],
+)
+def test_view_is_refreshed_when_settings_or_mutes_change(env: Env, words: tuple[str, ...]) -> None:
+    env.fake.changed.clear()
+    env.run(*words)
+    assert env.fake.changed == [(PLUGIN_ID, "echo")]
+
+
+def test_edit_command_selects_the_tab_and_refreshes(env: Env) -> None:
+    env.fake.changed.clear()
+    result = env.run("edit", "mutes")
+    assert result.success
+    assert env.fake.provider()["body"][0]["selected"] == "mutes"
+    assert env.fake.changed == [(PLUGIN_ID, "echo")]
+    env.run("edit")
+    assert env.fake.provider()["body"][0]["selected"] == "channels"
+
+
+def test_edit_command_refuses_an_unknown_section(env: Env) -> None:
+    with pytest.raises(argparse.ArgumentError):
+        env.run("edit", "bogus")
+
+
+def test_view_without_an_accepted_provider_is_not_announced(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    env = make_env(monkeypatch, tmp_path)
+    env.plugin._provider_added = False
+    env.fake.changed.clear()
+    env.run("echo", "on")
+    assert env.fake.changed == []

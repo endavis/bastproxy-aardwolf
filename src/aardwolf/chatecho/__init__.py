@@ -12,4 +12,5 @@ PLUGIN_DEPENDENCIES = [
     "plugins.core.triggers",
     "plugins.core.commands",
     "plugins.core.colors",
+    "plugins.core.web",
 ]
