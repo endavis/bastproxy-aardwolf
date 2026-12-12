@@ -692,6 +692,15 @@ def test_log_split_renames_file(env: Env, monkeypatch: pytest.MonkeyPatch) -> No
     assert (env.home / "1700000000-ChatLog.txt").read_text(encoding="utf-8") == f"@w{STAMP}hi\n"
     env.comm("again")
     assert not (env.home / "ChatLog.txt").exists()
+    # the same epoch again: the second split must not replace the first file
+    assert (env.home / "1700000000-ChatLog.txt").read_text(encoding="utf-8") == f"@w{STAMP}hi\n"
+    assert (env.home / "1700000000-1-ChatLog.txt").read_text(
+        encoding="utf-8"
+    ) == f"@w{STAMP}again\n"
+    env.comm("third")
+    assert (env.home / "1700000000-2-ChatLog.txt").read_text(
+        encoding="utf-8"
+    ) == f"@w{STAMP}third\n"
 
 
 def test_log_not_split_below_the_size(env: Env) -> None:

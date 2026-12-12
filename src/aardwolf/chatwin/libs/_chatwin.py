@@ -375,8 +375,14 @@ def should_split(size: int, mb: float) -> bool:
     return mb > 0 and size / BYTES_PER_MB >= mb
 
 
-def split_name(epoch: int) -> str:
-    """Return the name a full log file is renamed to."""
+def split_name(epoch: int, counter: int = 0) -> str:
+    """Return the name a full log file is renamed to.
+
+    The first choice is ``<epoch>-ChatLog.txt``; a ``counter`` above 0 gives
+    ``<epoch>-<counter>-ChatLog.txt``, for an epoch that was already used.
+    """
+    if counter > 0:
+        return f"{epoch}-{counter}-{LOG_NAME}"
     return f"{epoch}-{LOG_NAME}"
 
 

@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 from bastproxy.libs.api import AddAPI
@@ -217,7 +218,7 @@ class ChatwinPlugin(BasePlugin):
                 handle.write(text + "\n")
             size = path.stat().st_size
             if should_split(size, float(str(self._setting(SETTING_LOG_SIZE)))):
-                path.rename(path.with_name(split_name(int(time.time()))))
+                path.rename(self._free_split_path(path, int(time.time())))
         except OSError as exc:
             get_logger(self.plugin_id).error(
                 "COMMUNICATION LOG ERROR: failed to access the log file %s: %s. Fix the "
@@ -234,6 +235,14 @@ class ChatwinPlugin(BasePlugin):
                     "Fix the problem or disable Logging to File in the Communication Log plugin.",
                 ]
             )
+
+    @staticmethod
+    def _free_split_path(path: Path, epoch: int) -> Path:
+        """Return the first split file name that is free, so a split never replaces a file."""
+        counter = 0
+        while (target := path.with_name(split_name(epoch, counter))).exists():
+            counter += 1
+        return target
 
     def _notify_clients(self, lines: list[str]) -> None:
         """Send error lines, white on red and without the preamble, to the connected clients."""

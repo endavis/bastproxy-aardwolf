@@ -223,6 +223,7 @@ def test_should_split(size: int, mb: float, expected: bool) -> None:
 
 def test_split_name() -> None:
     assert split_name(1700000000) == "1700000000-ChatLog.txt"
+    assert split_name(1700000000, 2) == "1700000000-2-ChatLog.txt"
 
 
 # tabs

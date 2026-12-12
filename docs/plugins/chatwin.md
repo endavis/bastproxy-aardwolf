@@ -220,6 +220,7 @@ The original is `aard_channels_fiendish.xml`. What is different:
 | Scrollback of 1000 lines in a `TextRect` | 1000 lines, and fewer when the snapshot would pass the web plugin's limit (see Behaviour). |
 | Scrollback kept only over a theme reload | Kept over a plugin reload, not saved to disk. |
 | `<World>ChatLog.txt` next to the world file | `ChatLog.txt` in the plugin's data directory. |
+| A split renames the log with `os.rename` to `<epoch>-<World>ChatLog.txt`, which fails or replaces an earlier file of the same second, depending on the platform | The split file is `<epoch>-ChatLog.txt`; when that exists the name is `<epoch>-1-ChatLog.txt`, then `-2` and so on. A split never replaces a file (a fix). |
 | ColourNote messages for a log error | The same three notes, white on red, sent to the connected clients, and an error in the plugin's log. The command replies keep the original texts. |
 | The timestamp note is shown when a format is picked in the menu | The note is the reply of `timestamp`; a change of the `date_format` setting prints none. |
 | A window that is always shown | The window opens on the first change (`open_on_change`), as the other windows do. |
