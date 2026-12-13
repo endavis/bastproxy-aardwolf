@@ -844,13 +844,13 @@ def test_provider_builds_a_real_view(env: Env) -> None:
     assert tabs["tabs"][0]["label"] == "1 (1)"
     spans = tabs["tabs"][0]["body"][0]["lines"][0]["spans"]
     assert [span["text"] for span in spans] == [STAMP, "hello"]
-    menu = {item["label"]: item for item in view["menu"]}
-    assert menu["Timestamp: 30 Aug 13:29:49"]["checked"] is True
-    assert menu["Log to file"] == {
-        "label": "Log to file",
+    top = {item["label"]: item for item in view["menu"]}
+    stamps = {item["label"]: item for item in top["Timestamp"]["items"]}
+    assert stamps["Timestamp: 30 Aug 13:29:49"]["checked"] is True
+    assert top["Logging to File"]["items"][0] == {
+        "label": "Enable",
         "command": "#bp.aardwolf.chatwin.log",
         "args": "on",
-        "checked": False,
     }
     assert "selected" not in tabs
 
