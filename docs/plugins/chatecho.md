@@ -64,8 +64,10 @@ not required. It asks the MUD for the GMCP `Comm 1` and `Char 1` modules.
   Non-channels and Mutes. Each channel and each other chat is a line with its echo, `on` or `off`,
   as a link that turns it the other way: it runs `channels <key> on|off` or
   `nonchannels <key> on|off`, so the session's permissions apply. The Mutes tab lists each mute
-  with its time left and an `unmute` link. The window menu has Echo All, Echo None and Clear mute
-  list. The view is sent again whenever an echo or a mute changes, and the window opens when it
+  with its time left and an `unmute` link, and an `Add mute` link under the list (shown with or
+  without mutes). The window menu has Echo All, Echo None, Add player to Mute List and Clear mute
+  list. The menu item and the `Add mute` link ask for a Player and for Minutes (optional; blank
+  means forever until removed), then run `mute` with the typed values; Cancel runs nothing. The view is sent again whenever an echo or a mute changes, and the window opens when it
   does. `edit` opens it on a tab. The Communication Log menu has one chatecho item, Chat Echo settings,
   which runs `edit` with no tab. The client follows the tab `edit` selects only
   when the selection changes, so a second `edit channels` after you opened another tab by hand
@@ -92,6 +94,10 @@ its echo on.
 #bp.aardwolf.chatecho.mute
 #bp.aardwolf.chatecho.mute_clear
 ```
+
+In the Chat Echo window, the menu item Add player to Mute List and the `Add mute` link in the
+Mutes tab ask for the player and the minutes (blank mutes until removed) and run `mute` with
+them.
 
 A name is letters, digits and underscores. With no name `mute` and `unmute` list the mutes. A muted
 player is only removed from your channel output, not ignored in the game. The Communication Log
@@ -147,6 +153,7 @@ The original is `aard_chat_echo.xml`. What is different:
 | Aliases `chats mute`, `chats unmute`, `chats mute clear`, `chats echo ...` | Commands `mute`, `unmute`, `mute_clear`, `echo`, `channels` and `nonchannels` under `#bp.aardwolf.chatecho.`. A player named `clear` can be muted. |
 | Dialogs for `channels` and `nonchannels` | Commands that list, or set one key on or off, and the Chat Echo window. |
 | The Edit Channel Echoes, Edit Non-channel Echoes and Edit Mute List dialogs of the channels window | The Chat Echo window, with a link for each echo and each mute. The menu item Chat Echo settings opens it. |
+| The Add player to Mute List menu item: an input box for the name, then one for the minutes; Cancel on either does nothing, and blank minutes mute until removed | The menu item Add player to Mute List in the Chat Echo window and the `Add mute` link in its Mutes tab: one prompt with Player and Minutes (optional), then `mute`. Cancel runs nothing. |
 | `CallPlugin(..., "enable_hiding", ...)`, `checkIfMuted` | The APIs `enable.hiding` and `check.if.muted`. |
 | Usage text with `chats echo custom` and `chats clear mute`, which matched nothing | Not carried over. |
 | The refusal of `chats echo off` quotes a Lua call | The third line says a capture plugin such as chatwin must be loaded. |
