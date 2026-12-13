@@ -350,6 +350,23 @@ def test_single_tab_still_has_tabs_node() -> None:
     assert "selected" not in node
 
 
+def test_view_asks_client_to_follow_end() -> None:
+    tabs = [new_tab(1), new_tab(2)]
+    add_lines(tabs[0], ["@Rhello"])
+    view = build_view(builder(), tabs, [])
+    assert view["follow_end"] is True
+
+
+def test_follow_end_view_validates_under_core_limits() -> None:
+    from bastproxy.libs.webview import validate_view
+
+    tab = new_tab(1)
+    add_lines(tab, ["@Rhello"])
+    view = build_view(builder(), [tab], [])
+    validate_view(view)
+    assert view["follow_end"] is True
+
+
 def test_empty_tab_builds() -> None:
     view = build_view(builder(), [new_tab(1)], [])
     assert view["body"][0]["tabs"][0]["body"][0]["lines"] == []
