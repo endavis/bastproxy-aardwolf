@@ -98,8 +98,9 @@ is not kept, as in the original, but it survives a reload of the plugin.
 ### ... see the chats in a window
 
 Open the `Communication Log` window of the web client. It opens by itself when a chat comes in.
-The window menu has the timestamp formats, the log switches and three actions: add a tab, mark all
-tabs read and show the settings.
+The window menu has two submenus, Timestamp (the timestamp formats) and Logging to File (Enable or
+Disable, Log with Color Codes, Log with Timestamps and the split size), and three actions: add a
+tab, mark all tabs read and show the settings.
 
 ### ... put the clan chats in their own tab
 
@@ -219,7 +220,7 @@ The original is `aard_channels_fiendish.xml`. What is different:
 | :--- | :--- |
 | A tab bar with the tabs. | One tab still has the tab bar. |
 | The current tab, picked by clicking. | No current tab. Commands take a `tab` argument; `tab_read` with none marks all read; `store` with none uses tab 1. |
-| Dialogs, menus with sub menus | Commands under `#bp.aardwolf.chatwin.`: `tab_add`, `tab_remove`, `tab_name`, `tab_clear`, `tab_read`, `tab_channels`, `tab_nonchannels`, `timestamp`, `log`, `log_colours`, `log_timestamps`, `log_split` and `show`. The menu is flat: toggles with a check mark and links to commands. |
+| Dialogs, menus with sub menus | Commands under `#bp.aardwolf.chatwin.`: `tab_add`, `tab_remove`, `tab_name`, `tab_clear`, `tab_read`, `tab_channels`, `tab_nonchannels`, `timestamp`, `log`, `log_colours`, `log_timestamps`, `log_split` and `show`. The menu has two submenus, Timestamp and Logging to File, then links to commands; toggles carry a check mark. The Enable or Disable item of Logging to File shows the state by its label, as in the original. |
 | Dotted command names (`tab.add`, `log.on`) were approved. | Core cannot parse a dotted command name, so the names have an underscore. |
 | Unseen tab marker, highlight modes (always, or only when the new message is not shown in the open tab) | A `(N)` count of messages not read, cleared by `tab_read`. The highlight mode setting is dropped with the highlight. |
 | `channels_table`, a saved copy of the channels some tab captures | Worked out from the tabs each time, not saved. It behaves the same. |

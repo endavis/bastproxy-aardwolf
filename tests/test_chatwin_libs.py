@@ -405,38 +405,76 @@ def test_full_view_validates_under_core_limits() -> None:
     assert all(0 < len(tab.lines) < MAX_LINES for tab in tabs)
 
 
+def flat(menu: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return every menu entry, the submenu entries and their nested items alike."""
+    out: list[dict[str, Any]] = []
+    for item in menu:
+        out.append(item)
+        out.extend(item.get("items", []))
+    return out
+
+
 def test_menu_items_checked_states_and_limits() -> None:
     menu = build_menu(builder(), cmd, "[%H:%M:%S] ", True, False, True, 0.0)
-    assert len(menu) <= MAX_MENU_ITEMS
-    assert all(len(item["label"]) <= MAX_MENU_LABEL for item in menu)
-    stamps = menu[:7]
+    assert len(flat(menu)) <= MAX_MENU_ITEMS
+    assert all(len(item["label"]) <= MAX_MENU_LABEL for item in flat(menu))
+    stamps = menu[0]["items"]
+    assert len(stamps) == 7
     assert [item["checked"] for item in stamps] == [False] * 5 + [True, False]
     assert stamps[5]["command"] == cmd("timestamp")
     assert stamps[5]["args"] == "5"
-    log, colours, timestamps = menu[7:10]
-    assert (log["checked"], colours["checked"], timestamps["checked"]) == (True, False, True)
+    log, colours, timestamps, size = menu[1]["items"]
+    assert "checked" not in log
+    assert (colours["checked"], timestamps["checked"]) == (False, True)
     assert (log["command"], log["args"]) == (cmd("log"), "off")
     assert (colours["command"], colours["args"]) == (cmd("log_colours"), "on")
     assert timestamps["command"] == cmd("log_timestamps")
-    assert menu[10] == {"label": "Log split size: None"}
-    assert [item["command"] for item in menu[11:]] == [
+    assert size == {"label": "Log split size: None"}
+    assert [item["command"] for item in menu[2:]] == [
         cmd("tab_add"),
         cmd("tab_read"),
         cmd("show"),
     ]
 
 
+def test_menu_has_two_submenus_then_three_actions() -> None:
+    menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, True, True, True, 2.5)
+    assert [item["label"] for item in menu] == [
+        "Timestamp",
+        "Logging to File",
+        "Add new tab",
+        "Mark all tabs read",
+        "Show settings",
+    ]
+    assert all(set(item) == {"label", "items"} for item in menu[:2])
+    assert [item["label"] for item in menu[1]["items"]] == [
+        "Disable",
+        "Log with Color Codes",
+        "Log with Timestamps",
+        "Log split size: 2.5 MB",
+    ]
+
+
+def test_menu_enable_disable_flips_with_the_log_state() -> None:
+    off = build_menu(builder(), cmd, "", False, False, False, 0.0)[1]["items"][0]
+    on = build_menu(builder(), cmd, "", True, False, False, 0.0)[1]["items"][0]
+    assert off == {"label": "Enable", "command": cmd("log"), "args": "on"}
+    assert on == {"label": "Disable", "command": cmd("log"), "args": "off"}
+
+
 def test_menu_shows_the_split_size() -> None:
     menu = build_menu(builder(), cmd, "", False, False, False, 2.5)
-    assert menu[10]["label"] == "Log split size: 2.5 MB"
-    assert menu[0]["checked"] is True
-    assert menu[7]["args"] == "on"
+    assert menu[1]["items"][3]["label"] == "Log split size: 2.5 MB"
+    assert menu[0]["items"][0]["checked"] is True
+    assert menu[1]["items"][1]["args"] == "on"
 
 
 def test_menu_validates_in_a_real_view() -> None:
     menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, False, True, True, 0.0)
     view = build_view(builder(), [new_tab(1)], menu)
     assert len(view["menu"]) == len(menu)
+    assert view["menu"][0]["items"] == menu[0]["items"]
+    assert view["menu"][1]["items"] == menu[1]["items"]
 
 
 def test_b13_echo_menu_items_are_commands_of_the_chatecho_plugin() -> None:
@@ -451,7 +489,7 @@ def test_b13_echo_menu_items_are_commands_of_the_chatecho_plugin() -> None:
 def test_b13_both_menus_together_stay_within_the_core_limits() -> None:
     menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, True, True, True, 2.5)
     menu += build_echo_menu(builder(), echo_cmd)
-    assert len(menu) <= MAX_MENU_ITEMS
-    assert all(len(item["label"]) <= MAX_MENU_LABEL for item in menu)
+    assert len(flat(menu)) <= MAX_MENU_ITEMS
+    assert all(len(item["label"]) <= MAX_MENU_LABEL for item in flat(menu))
     view = build_view(builder(), [new_tab(1)], menu)
     assert [item["label"] for item in view["menu"]][-1] == "Chat Echo settings"

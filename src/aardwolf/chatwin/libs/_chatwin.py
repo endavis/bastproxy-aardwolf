@@ -450,8 +450,10 @@ class _ViewBuilder(Protocol):
         command: str | None = None,
         args: str | Sequence[str] | None = None,
         checked: bool | None = None,
+        *,
+        items: Sequence[Mapping[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """A window menu item."""
+        """A window menu item, or a submenu with ``items``."""
         ...
 
     def view(
@@ -512,12 +514,15 @@ def build_menu(
     log_timestamps: bool,
     log_size: float,
 ) -> list[dict[str, Any]]:
-    """Return the window menu: the timestamp formats, the log toggles and three actions.
+    """Return the window menu: two submenus and three actions.
 
-    ``cmd`` gives the full command of a plugin command name. The menu has no tab names, so it
-    stays within the core's 32 items and 64 characters.
+    The Timestamp submenu has the timestamp formats. The Logging to File submenu has the
+    Enable/Disable switch, the color and timestamp toggles and the split size. Add new tab, Mark
+    all tabs read and Show settings follow at the top level. ``cmd`` gives the full command of a
+    plugin command name. The menu has no tab names, so it stays within the core's 32 items
+    (nested items count) and 64 characters.
     """
-    items = [
+    stamps = [
         builder.menu_item(
             "Timestamp: " + (fmt.example or "none"),
             cmd("timestamp"),
@@ -526,17 +531,22 @@ def build_menu(
         )
         for index, fmt in enumerate(DATE_FORMATS)
     ]
+    logging = [
+        builder.menu_item("Disable" if log_on else "Enable", cmd("log"), "off" if log_on else "on"),
+    ]
     for label, name, flag in (
-        ("Log to file", "log", log_on),
-        ("Log with color codes", "log_colours", log_colours),
-        ("Log with timestamps", "log_timestamps", log_timestamps),
+        ("Log with Color Codes", "log_colours", log_colours),
+        ("Log with Timestamps", "log_timestamps", log_timestamps),
     ):
-        items.append(builder.menu_item(label, cmd(name), "off" if flag else "on", checked=flag))
-    items.append(builder.menu_item(f"Log split size: {log_size_text(log_size)}"))
-    items.append(builder.menu_item("Add new tab", cmd("tab_add")))
-    items.append(builder.menu_item("Mark all tabs read", cmd("tab_read")))
-    items.append(builder.menu_item("Show settings", cmd("show")))
-    return items
+        logging.append(builder.menu_item(label, cmd(name), "off" if flag else "on", checked=flag))
+    logging.append(builder.menu_item(f"Log split size: {log_size_text(log_size)}"))
+    return [
+        builder.menu_item("Timestamp", items=stamps),
+        builder.menu_item("Logging to File", items=logging),
+        builder.menu_item("Add new tab", cmd("tab_add")),
+        builder.menu_item("Mark all tabs read", cmd("tab_read")),
+        builder.menu_item("Show settings", cmd("show")),
+    ]
 
 
 def echo_cmd(name: str) -> str:
