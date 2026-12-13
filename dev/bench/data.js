@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797182408682,
+  "lastUpdate": 1797184775396,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7067,6 +7067,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.43156893209507e-7",
             "extra": "mean: 3.8384658862836103 usec\nrounds: 139548"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9994f3fa6d86ece9dd2f4e0539f40e7bbaed7f82",
+          "message": "feat: ask for the player and minutes when adding a mute from a window (merges PR #417, addresses #409)\n\nThe Chat Echo window menu gets Add player to Mute List and the Mutes tab\ngets an Add mute link. Both ask for the player (required) and the minutes\n(optional, blank mutes until removed), then run the mute command, which\ngives the original's messages. Cancel runs nothing. This uses the view\nprompts of core #1069, so uv.lock now pins core at 88539adc.\n\nAddresses #409\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-13T17:58:59Z",
+          "tree_id": "7162ad36066a07a98dd6957fd09aa9c0a1efffb3",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/9994f3fa6d86ece9dd2f4e0539f40e7bbaed7f82"
+        },
+        "date": 1797184774889,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3892773.6682287185,
+            "unit": "iter/sec",
+            "range": "stddev: 3.974617135369662e-8",
+            "extra": "mean: 256.886242362767 nsec\nrounds: 191278"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 203041.20038608785,
+            "unit": "iter/sec",
+            "range": "stddev: 9.429762397965932e-7",
+            "extra": "mean: 4.92510878628808 usec\nrounds: 109614"
           }
         ]
       }
