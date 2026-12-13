@@ -457,7 +457,10 @@ class _ViewBuilder(Protocol):
         ...
 
     def view(
-        self, *body: Mapping[str, Any], menu: Sequence[Mapping[str, Any]] | None = None
+        self,
+        *body: Mapping[str, Any],
+        menu: Sequence[Mapping[str, Any]] | None = None,
+        follow_end: bool = False,
     ) -> dict[str, Any]:
         """The root of a view."""
         ...
@@ -466,12 +469,15 @@ class _ViewBuilder(Protocol):
 def build_view(
     builder: _ViewBuilder, tabs: Sequence[Tab], menu: Sequence[Mapping[str, Any]]
 ) -> dict[str, Any]:
-    """Return the view: a tabs node, even for one tab, and the window menu."""
+    """Return the view: a tabs node, even for one tab, and the window menu.
+
+    The view asks a client to keep the bottom of a tab in view as messages arrive.
+    """
     nodes = [
         builder.tab(tab.id, tab_label(tab, number), builder.text(*tab.lines))
         for number, tab in enumerate(tabs, start=1)
     ]
-    return builder.view(builder.tabs(*nodes), menu=menu)
+    return builder.view(builder.tabs(*nodes), menu=menu, follow_end=True)
 
 
 def view_size(view: Mapping[str, Any]) -> int:

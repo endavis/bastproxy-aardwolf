@@ -273,6 +273,8 @@ ignore_names = [
     # A keyword of the `_ViewBuilder` protocol in the minimap plugin; a protocol
     # signature never reads its parameters.
     "header_rows",
+    # A keyword of the `_ViewBuilder` protocol in the chatwin plugin, for the same reason.
+    "follow_end",
     "test_*",         # Pytest test functions
     "fixture_*",      # Pytest fixtures
     "*_fixture",      # Pytest fixtures

@@ -72,6 +72,9 @@ parser splits a command at the dot and reads only the third part as the name.
   the web plugin limits to 256 KiB. When the tabs hold more than fits, with a 16 KiB margin, the oldest
   lines of the largest tab go, until it fits; those lines are gone for good. A tab with long
   lines holds fewer than 1000.
+- **Follow the end.** A tab that is scrolled to its bottom stays at the bottom when a message
+  arrives, a tab scrolled up keeps its position, and a tab opens at the bottom when it is selected.
+  The client does this from the `follow_end` flag of the view; it needs a core with `follow_end`.
 - **Log file.** With `log_to_file` on, each message is appended to `ChatLog.txt` in the plugin's
   data directory, before the timestamp is added. With `log_timestamps` on the line starts with the
   timestamp, in `@w`; that `@w` stays when the colour codes are stripped, as in the original. A file
@@ -236,7 +239,7 @@ The original is `aard_channels_fiendish.xml`. What is different:
 | `getNamedTab` only through the API | `tab_add <name>` with the name of an existing tab reports that tab and adds none. |
 | Menu items Echo All, Echo None, Edit Channel Echoes, Edit Non-channel Echoes, Add player to Mute List and Edit Mute List | One item, Chat Echo settings, which opens the Chat Echo window of chatecho. Echo All and Echo None are in that window's menu. Add player to Mute List is in that window's menu too, and its Mutes tab has an Add mute link; both prompt for the player and the minutes. |
 | Mute list and echo in the main window | The [chatecho](chatecho.md) plugin. The `#sub` filter is not built. |
-| Font, size, window position, size, z-order, title bar, drag selection, URL menu, `chats scroll`, `resetaard` | Not built: the web client draws and owns the window. |
+| Font, size, window position, size, z-order, title bar, drag selection, URL menu, `chats scroll`, `resetaard` | Not built: the web client draws and owns the window. The window follows new messages (see Follow the end); the user scrolls to the end by hand. |
 | `chats show` and `chats hide` | The web client shows and hides its windows. |
 | A fixed set of channel keys and a stored `channels_table` per world | The 51 channels of the original, and any channel the MUD sends is added. |
 
