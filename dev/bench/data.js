@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797100337735,
+  "lastUpdate": 1797121252851,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6953,6 +6953,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000011066854033479637",
             "extra": "mean: 3.671812557206888 usec\nrounds: 147493"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e02c72ffd44a23c0ceaca8ca095ae70af77259fa",
+          "message": "feat: port chat echo to hide chats from the main output, with a mute list (merges PR #407, addresses #404)\n\n* feat: port chat echo with a mute list to hide chats from the main output\n\nAdd the chatecho plugin, a port of the original chat echo plugin. It sends\ngmcpchannels on, echoes chats from GMCP, hides them from the main output\nwhile a capture plugin asks for it, and keeps the mute list with timed\nmutes. chatwin now depends on it, drops the chats of muted senders and adds\necho and mute links to its window menu.\n\nAddresses #404\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: add a Chat Echo window that edits the echo and the mutes\n\nThe Edit Channel Echoes, Edit Non-channel Echoes and Edit Mute List items of\nthe Communication Log menu only printed the state. Add a Chat Echo view to\nchatecho with tabs for the channels, the other chats and the mutes. Each echo\nis a link that runs the channels or nonchannels command to flip it, and each\nmute has an unmute link. The view is sent again when an echo or a mute\nchanges, and a new edit command opens it on a tab, which the three menu items\nnow run.\n\nAddresses #404\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: open the Chat Echo window from one chatwin menu item\n\nReplace the Edit Channel Echoes, Edit Non-channel Echoes and Edit Mute List\nitems of the Communication Log menu with one item, Chat Echo settings, that\nruns the chatecho edit command with no tab.\n\nAddresses #404\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: keep only Chat Echo settings of the chatecho items in the chatwin menu\n\nRemove Echo All, Echo None and Add player to Mute List from the\nCommunication Log menu. Echo All and Echo None stay in the Chat Echo window's\nown menu, and the mute prompt comes with #409.\n\nAddresses #404\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-13T00:20:16Z",
+          "tree_id": "93c5cfe014cbaa73ff502541d58e099e8495988e",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/e02c72ffd44a23c0ceaca8ca095ae70af77259fa"
+        },
+        "date": 1797121251599,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3004644.629311503,
+            "unit": "iter/sec",
+            "range": "stddev: 5.039611675074343e-8",
+            "extra": "mean: 332.81806115924735 nsec\nrounds: 191608"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 163973.44107973555,
+            "unit": "iter/sec",
+            "range": "stddev: 9.647589942606028e-7",
+            "extra": "mean: 6.098548602841901 usec\nrounds: 171204"
           }
         ]
       }
