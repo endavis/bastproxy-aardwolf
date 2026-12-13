@@ -67,6 +67,7 @@ lists every discovered plugin, loaded or not.
 | [move](move.md) | `plugins.aardwolf.move` | Raises an event when the character moves to another room, with the rooms and the direction. |
 | [mapper](mapper.md) | `plugins.aardwolf.mapper` | Feeds the core mapper with Aardwolf rooms, areas, room flags and walking rules. |
 | [minimap](minimap.md) | `plugins.aardwolf.minimap` | Captures the map block and shows it in a web client window. |
+| [chatecho](chatecho.md) | `plugins.aardwolf.chatecho` | Hides chats from the main output while a capture plugin shows them, and keeps the mute list. |
 | [chatwin](chatwin.md) | `plugins.aardwolf.chatwin` | Keeps the channels and other chats in the tabs of a Communication Log web client window, with unread counts and an optional log file. |
 | [statwin](statwin.md) | `plugins.aardwolf.statwin` | Shows the character's stats and its recent levels, quests, campaigns, global quests and kills in a Stats web client window. |
 | [skills](skills.md) | `plugins.aardwolf.skills` | Keeps the character's skills, spells and recoveries up to date from `slist` and raises events when an affect or recovery turns on or off. |

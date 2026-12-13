@@ -15,6 +15,9 @@ from bastproxy.plugins.core.commands import AddArgument, AddCommand, AddParser, 
 from bastproxy.plugins.core.events import RegisterToEvent
 
 from ..libs import (
+    API_CHECK_MUTED,
+    API_ENABLE_HIDING,
+    API_EXISTS,
     API_SPANS,
     API_STRIP,
     API_TOKENS,
@@ -40,9 +43,11 @@ from ..libs import (
     add_default_channels,
     add_lines,
     add_new_channel,
+    build_echo_menu,
     build_menu,
     build_view,
     captured_channels,
+    echo_cmd,
     find_tab,
     from_store,
     is_donation,
@@ -134,6 +139,13 @@ class ChatwinPlugin(BasePlugin):
             )
         )
         self._save()
+        self._enable_hiding(True)
+
+    # Runs before the base uninitialize hook (priority 100).
+    @RegisterPluginHook("uninitialize", priority=10)
+    def _phook_uninitialize(self) -> None:
+        """Stop asking for the chats to be hidden; they would vanish with no window."""
+        self._enable_hiding(False)
 
     @RegisterPluginHook("save")
     def _phook_save(self) -> None:
@@ -153,6 +165,17 @@ class ChatwinPlugin(BasePlugin):
     def _cmd(self, name: str) -> str:
         """Return the full command of one of the plugin's commands."""
         return f"#bp.{self.plugin_id.removeprefix('plugins.')}.{name}"
+
+    def _enable_hiding(self, flag: bool) -> None:
+        """Tell the chatecho plugin whether this window shows the chats, when it is loaded."""
+        if self.api(API_EXISTS)(API_ENABLE_HIDING):
+            self.api(API_ENABLE_HIDING)(flag, self.plugin_id)
+
+    def _is_muted(self, player: str) -> bool:
+        """Return True when the chatecho plugin says the player is muted."""
+        if not self.api(API_EXISTS)(API_CHECK_MUTED):
+            return False
+        return bool(self.api(API_CHECK_MUTED)(player))
 
     def _record(self) -> dict[str, Any]:
         """Return the record of the current event."""
@@ -285,6 +308,8 @@ class ChatwinPlugin(BasePlugin):
             return
         msg = str(data.get("msg") or "")
         chan = str(data.get("chan") or "")
+        if self._is_muted(str(data.get("player") or "")):
+            return
         donation = is_donation(self.api(API_STRIP)(msg))
         if donation and not nonchannel_captured(self.tabs, "clan_donations"):
             return
@@ -338,6 +363,7 @@ class ChatwinPlugin(BasePlugin):
             bool(self._setting(SETTING_LOG_TIMESTAMPS)),
             float(str(self._setting(SETTING_LOG_SIZE))),
         )
+        menu += build_echo_menu(builder, echo_cmd)
         return trim_to_fit(self.tabs, lambda: build_view(builder, self.tabs, menu))
 
     # the API

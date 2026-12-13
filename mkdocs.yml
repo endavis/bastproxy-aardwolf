@@ -137,6 +137,7 @@ nav:
       - mapper: plugins/mapper.md
       - minimap: plugins/minimap.md
       - statwin: plugins/statwin.md
+      - chatecho: plugins/chatecho.md
       - chatwin: plugins/chatwin.md
       - skills: plugins/skills.md
       - su: plugins/su.md
