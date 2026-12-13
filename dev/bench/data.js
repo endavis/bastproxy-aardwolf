@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797159239699,
+  "lastUpdate": 1797182408682,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7029,6 +7029,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 7.085780337564997e-7",
             "extra": "mean: 4.737329286604524 usec\nrounds: 110583"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1898fcf6d9b9040e4cc739459847c327f9730835",
+          "message": "chore: make port parity reviews flag platform gaps as separate decisions (merges PR #415, addresses #413)\n\nAdd the miniwindow principle, an entry-point inventory and the\nplatform gap / mechanism swap / behaviour choice classes to the\nport-plugin skill and porting-parity rule, mirrored across .claude,\n.agents and .github.\n\nAddresses #413\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-13T17:19:25Z",
+          "tree_id": "664c742032181b7d3276e110cfdba44d13d93389",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/1898fcf6d9b9040e4cc739459847c327f9730835"
+        },
+        "date": 1797182407530,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5069903.057374747,
+            "unit": "iter/sec",
+            "range": "stddev: 1.9243385308488628e-8",
+            "extra": "mean: 197.24243021676463 nsec\nrounds: 53308"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 260520.74699254308,
+            "unit": "iter/sec",
+            "range": "stddev: 5.43156893209507e-7",
+            "extra": "mean: 3.8384658862836103 usec\nrounds: 139548"
           }
         ]
       }
