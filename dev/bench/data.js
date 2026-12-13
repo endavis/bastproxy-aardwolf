@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797121252851,
+  "lastUpdate": 1797159239699,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -6991,6 +6991,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.647589942606028e-7",
             "extra": "mean: 6.098548602841901 usec\nrounds: 171204"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "49b6d51f547701db65cc8a0283f52124d66bfc42",
+          "message": "feat: group the Channels window menu into submenus (merges PR #411, addresses #408)\n\nThe Communication Log menu was one flat list of about 16 items. Group\nthe timestamp formats under Timestamp and the log switches under\nLogging to File, as the original MUSHclient window does. Add new tab,\nMark all tabs read, Show settings and Chat Echo settings stay at the\ntop level. The first Logging to File item reads Enable or Disable\nwithout a check mark, as in the original.\n\nMove the locked bastproxy core from 60024b2e to 11809546 for\nsubmenu support in ViewBuilder.menu_item.\n\nAddresses #408\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-13T10:53:17Z",
+          "tree_id": "bafe659edea57471309a7f4118ef4ac473fe04a6",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/49b6d51f547701db65cc8a0283f52124d66bfc42"
+        },
+        "date": 1797159238574,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3814618.2811300256,
+            "unit": "iter/sec",
+            "range": "stddev: 4.0130463553145186e-8",
+            "extra": "mean: 262.14942788555095 nsec\nrounds: 194629"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 211089.400694109,
+            "unit": "iter/sec",
+            "range": "stddev: 7.085780337564997e-7",
+            "extra": "mean: 4.737329286604524 usec\nrounds: 110583"
           }
         ]
       }
