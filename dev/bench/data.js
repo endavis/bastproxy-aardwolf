@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797184775396,
+  "lastUpdate": 1797196593286,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7105,6 +7105,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.429762397965932e-7",
             "extra": "mean: 4.92510878628808 usec\nrounds: 109614"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "26965fc04ad691ab7aa51317ff6fdcab6f986559",
+          "message": "fix: keep the Communication Log at its newest chats (merges PR #418, addresses #416)\n\nThe Communication Log view now sets follow_end, so the web client keeps\na tab at its bottom when a chat arrives, keeps the position of a tab the\nuser scrolled up, and opens a selected tab at the bottom. The lock moves\nto a core that accepts follow_end, and vulture is told the new\n_ViewBuilder keyword is a protocol parameter.\n\nThe original chats scroll alias stays unported: the window follows new\nchats now and the user scrolls to the end by hand.\n\nAddresses #416\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-13T21:15:51Z",
+          "tree_id": "ea0d897614bd35d7c079dedab56876bfa62ec1eb",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/26965fc04ad691ab7aa51317ff6fdcab6f986559"
+        },
+        "date": 1797196592479,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3899781.471121846,
+            "unit": "iter/sec",
+            "range": "stddev: 3.467724520687312e-8",
+            "extra": "mean: 256.42462466296377 nsec\nrounds: 191682"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 212503.67049078929,
+            "unit": "iter/sec",
+            "range": "stddev: 5.296008940909541e-7",
+            "extra": "mean: 4.705801070120075 usec\nrounds: 110828"
           }
         ]
       }
