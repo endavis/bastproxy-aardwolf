@@ -135,6 +135,7 @@ STATE_NOTE = (
 
 # a mute is the epoch second it ends, or True until removed
 Mutes = dict[str, float | bool]
+MUTE_MINUTES_HINT = "blank means forever until removed"
 
 
 def lua_round(value: float) -> int:
@@ -310,7 +311,24 @@ class _ViewBuilder(Protocol):
         """The spans of a text with ``@`` codes."""
         ...
 
-    def link(self, command: str, args: str | Sequence[str] | None = None) -> dict[str, Any]:
+    def prompt_field(
+        self,
+        name: str,
+        label: str,
+        *,
+        placeholder: str | None = None,
+        default: str | None = None,
+        required: bool = True,
+    ) -> dict[str, Any]:
+        """A field of a prompt."""
+        ...
+
+    def link(
+        self,
+        command: str,
+        args: str | Sequence[str] | None = None,
+        prompt: Sequence[Mapping[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         """A link."""
         ...
 
@@ -327,7 +345,12 @@ class _ViewBuilder(Protocol):
         ...
 
     def menu_item(
-        self, label: str, command: str | None = None, args: str | Sequence[str] | None = None
+        self,
+        label: str,
+        command: str | None = None,
+        args: str | Sequence[str] | None = None,
+        *,
+        prompt: Sequence[Mapping[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """A window menu item."""
         ...
@@ -362,6 +385,14 @@ def _echo_rows(
     return {"type": "text", "lines": lines}
 
 
+def _mute_prompt(builder: _ViewBuilder) -> list[dict[str, Any]]:
+    """Return the prompt of the mute menu item and link: the player, then the minutes."""
+    return [
+        builder.prompt_field("player", "Player"),
+        builder.prompt_field("minutes", "Minutes", placeholder=MUTE_MINUTES_HINT, required=False),
+    ]
+
+
 def build_echo_view(
     builder: _ViewBuilder,
     cmd: Callable[[str], str],
@@ -375,6 +406,12 @@ def build_echo_view(
     Each echo state is a link that runs ``channels`` or ``nonchannels`` to flip it, and each mute
     has an ``unmute`` link. ``cmd`` gives the full command of a command name.
     """
+    add_mute = builder.spans(
+        "Add mute",
+        link=builder.link(cmd("mute"), [], _mute_prompt(builder)),
+        tooltip="Click to mute a player; leave the minutes blank to mute until removed",
+    )
+    add_line = {"spans": add_mute}
     if mutes:
         lines = []
         for number, (name, duration) in enumerate(mutes, start=1):
@@ -385,9 +422,11 @@ def build_echo_view(
                 tooltip=f"Click to stop muting {name}",
             )
             lines.append({"spans": spans})
+        lines.append(add_line)
         mute_node: dict[str, Any] = {"type": "text", "lines": lines}
     else:
         mute_node = builder.text("You are not currently muting anyone.")
+        mute_node["lines"].append(add_line)
     tabs = builder.tabs(
         builder.tab(TAB_CHANNELS, "Channels", _echo_rows(builder, channels, None, cmd("channels"))),
         builder.tab(
@@ -406,6 +445,7 @@ def build_echo_view(
     menu = [
         builder.menu_item("Echo All", cmd("echo"), "on"),
         builder.menu_item("Echo None", cmd("echo"), "off"),
+        builder.menu_item("Add player to Mute List", cmd("mute"), [], prompt=_mute_prompt(builder)),
         builder.menu_item("Clear mute list", cmd("mute_clear")),
     ]
     return builder.view(tabs, menu=menu)

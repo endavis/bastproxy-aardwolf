@@ -58,8 +58,8 @@ parser splits a command at the dot and reads only the third part as the name.
   hiding is off.
 - **Echo menu.** The window menu ends with one item, Chat Echo settings, which opens the
   chatecho Chat Echo window. Echo All and Echo None are in that window's own menu, and a player is
-  muted with `#bp.aardwolf.chatecho.mute`. A prompt for the name comes with
-  [#409](https://github.com/endavis/bastproxy-aardwolf/issues/409).
+  muted with the Add player to Mute List item in that window's menu (or its Mutes tab `Add mute`
+  link), or with `#bp.aardwolf.chatecho.mute`.
 - **Tabs.** A tab has its own captures. Its id is `t1`, `t2` and so on, and never changes or
   repeats when you remove a tab. The label is the name, or the number, and `(N)` after it when
   there are N messages you have not marked read. One tab still has the tab bar. The plugin keeps no
@@ -234,7 +234,7 @@ The original is `aard_channels_fiendish.xml`. What is different:
 | A window that is always shown | The window opens on the first change (`open_on_change`), as the other windows do. |
 | The unseen marker is cleared when its tab is opened | The `(N)` count also counts messages for the tab that is open, because the proxy cannot tell which tab is open. Follow-up: [#405](https://github.com/endavis/bastproxy-aardwolf/issues/405), blocked by core [#1066](https://github.com/endavis/bastproxy/issues/1066). |
 | `getNamedTab` only through the API | `tab_add <name>` with the name of an existing tab reports that tab and adds none. |
-| Menu items Echo All, Echo None, Edit Channel Echoes, Edit Non-channel Echoes, Add player to Mute List and Edit Mute List | One item, Chat Echo settings, which opens the Chat Echo window of chatecho. Echo All and Echo None are in that window's menu. Add player to Mute List returns with a name prompt in [#409](https://github.com/endavis/bastproxy-aardwolf/issues/409). |
+| Menu items Echo All, Echo None, Edit Channel Echoes, Edit Non-channel Echoes, Add player to Mute List and Edit Mute List | One item, Chat Echo settings, which opens the Chat Echo window of chatecho. Echo All and Echo None are in that window's menu. Add player to Mute List is in that window's menu too, and its Mutes tab has an Add mute link; both prompt for the player and the minutes. |
 | Mute list and echo in the main window | The [chatecho](chatecho.md) plugin. The `#sub` filter is not built. |
 | Font, size, window position, size, z-order, title bar, drag selection, URL menu, `chats scroll`, `resetaard` | Not built: the web client draws and owns the window. |
 | `chats show` and `chats hide` | The web client shows and hides its windows. |

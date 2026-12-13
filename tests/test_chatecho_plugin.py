@@ -1066,13 +1066,64 @@ def test_view_expired_mutes_are_not_listed(env: Env, monkeypatch: pytest.MonkeyP
     )
 
 
-def test_view_menu_has_echo_all_none_and_clear(env: Env) -> None:
+def test_view_menu_has_echo_all_none_mute_prompt_and_clear(env: Env) -> None:
     menu = env.fake.provider()["menu"]
     assert [(item["label"], item["command"], item.get("args")) for item in menu] == [
         ("Echo All", "#bp.aardwolf.chatecho.echo", "on"),
         ("Echo None", "#bp.aardwolf.chatecho.echo", "off"),
+        ("Add player to Mute List", "#bp.aardwolf.chatecho.mute", []),
         ("Clear mute list", "#bp.aardwolf.chatecho.mute_clear", None),
     ]
+    assert [(f["name"], f["label"], f.get("required", True)) for f in menu[2]["prompt"]] == [
+        ("player", "Player", True),
+        ("minutes", "Minutes", False),
+    ]
+    assert "prompt" not in menu[3]
+
+
+def test_view_mutes_tab_add_mute_link_with_and_without_mutes(env: Env) -> None:
+    def add_link() -> dict[str, Any]:
+        lines = view_lines(env.fake.provider(), "mutes")
+        found = [line for line in lines if line_text(line) == "Add mute"]
+        assert len(found) == 1
+        link = link_of(found[0])
+        assert link is not None
+        return link
+
+    empty = add_link()
+    env.run("mute", "Alice")
+    full = add_link()
+    assert empty == full
+    assert full["command"] == "#bp.aardwolf.chatecho.mute" and full["args"] == []
+    assert [(f["name"], f.get("required", True)) for f in full["prompt"]] == [
+        ("player", True),
+        ("minutes", False),
+    ]
+    assert full["prompt"] == env.fake.provider()["menu"][2]["prompt"]
+
+
+def test_view_with_the_mute_prompts_passes_core_validation(env: Env) -> None:
+    from bastproxy.libs.webview import validate_view
+
+    validate_view(env.fake.provider())
+    env.run("mute", "Alice")
+    validate_view(env.fake.provider())
+
+
+def test_mute_with_prompt_style_values(env: Env) -> None:
+    """A client sends the typed values as positional arguments; Cancel sends nothing."""
+    timed = env.run("mute", "Ann", "5")
+    assert env.plugin.mutes == {"ann": NOW + 300}
+    assert timed.message[1] == "Muting Ann for 5 minutes."
+    forever = env.run("mute", "Bob")  # blank minutes are dropped: forever
+    assert forever.message[1] == "Muting Bob until removed."
+    assert env.plugin.mutes["bob"] is True
+
+
+def test_mute_with_prompt_values_rejects_bad_minutes(env: Env) -> None:
+    result = env.run("mute", "Ann", "soon")
+    assert result.success is False and result.message == ["soon is not a number of minutes."]
+    assert env.plugin.mutes == {}
 
 
 @pytest.mark.parametrize(
