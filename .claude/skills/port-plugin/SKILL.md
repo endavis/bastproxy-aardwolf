@@ -17,6 +17,18 @@ names the original plugin file, ask before doing anything else. The `porting-par
 short self-check for this skill, and the `verified-claims` rule applies to every statement you make
 about what the original does.
 
+## What a ported window is for
+
+The point of a miniwindow is to use the plugin's functionality from the window. A ported window must
+let the user do from the window everything the original window let them do: view, change settings,
+add, remove, rename, pick and toggle. If a ported window only displays data while its actions move
+to typed commands, it is not a port of the window.
+
+An original window action (menu, dialog, click or input box) that the port does not offer from its
+window is a gap by default. When core or the web client lacks the feature, the plan proposes adding
+that feature first and names the core or web-client issues to file; it does not default to "make it
+a command". Typed `#bp` commands are added alongside the window controls, never instead.
+
 ## Instructions
 
 ### Step 1: Read the original plugin file
@@ -36,17 +48,34 @@ Watch for the two places a summary loses behaviour:
 Put a table in the issue or the plan, one row per original behaviour or branch, with line
 references into the original plugin file and the planned port behaviour:
 
-| Original behaviour or branch | Original line(s) | Planned port behaviour | Difference |
-| :--- | :--- | :--- | :--- |
+| Original behaviour or branch | Original line(s) | Planned port behaviour | Where in the port | Class | Difference |
+| :--- | :--- | :--- | :--- | :--- | :--- |
 
 Include every trigger, alias, timer, option, error path and early return, not only the main path.
 A row with no planned port behaviour is a difference: the port would drop it.
+
+Inventory every user entry point of the original as rows too: each menu item, submenu, dialog or
+input box, alias, hotspot or click, and keyboard shortcut, with its line references. Add a "Where
+in the port" column saying where the user does the same thing, and a "Class" column (platform gap,
+mechanism swap or behaviour choice, see Step 3). Mark any action the port's window cannot perform.
 
 ### Step 3: Take every difference to the owner
 
 Any difference between the original and the port, whether changed, missing or added, is an
 ask-first decision for the owner. Stop and ask with the specifics. Record each approved difference
-in the table with the approval. Make no unflagged "improvements": a cleaner design, a fixed typo in
+in the table with the approval.
+
+Class every difference by where the user acts:
+
+- **Mechanism swap**: the same action from the same place. A window menu item stays a window menu
+  item, a click stays a click, an alias becomes a `#bp` command.
+- **Platform gap**: the action moves from the window to a typed command, or disappears, because
+  core or the web client lacks a feature. This is also a behaviour change.
+- **Behaviour choice**: any other difference the owner decides.
+
+Ask one owner question per platform gap, stating the user-visible loss and offering "add it to core
+or the web client first" as an option. Never bundle a gap into an accept-all. Mechanism swaps may be
+batched in one question. Make no unflagged "improvements": a cleaner design, a fixed typo in
 a pattern, a rule that looks dead or a safer default is still a difference.
 
 ### Step 4: Write one test per original branch
@@ -60,7 +89,10 @@ summary's mistakes. Include the Lua-truthiness and dynamic-string cases from Ste
 
 Before opening the PR, start a separate agent and give it only the original plugin file and the
 port, with no summary, no parity table and no list of what to look for. Ask it to list every
-behavioural difference. Put the list in the PR body, each item marked **approved** (it is in the
+behavioural difference. You then check its list against the entry-point inventory from Step 2:
+every entry point with no same-place equivalent must appear. Put the list in the PR body, with the
+entry points that have no same-place equivalent (gaps) listed apart from other differences, each
+item marked **approved** (it is in the
 table with the owner's approval) or **fixed** (with the commit). An item that is neither is an
 unflagged difference: stop and ask.
 
