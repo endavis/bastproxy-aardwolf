@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797196593286,
+  "lastUpdate": 1797250813677,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7143,6 +7143,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.296008940909541e-7",
             "extra": "mean: 4.705801070120075 usec\nrounds: 110828"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9fae7b392eb7c938a9897ec33e382dc0fe176697",
+          "message": "feat: name, remove and clear Communication Log tabs from the window menu (merges PR #423, addresses #412)\n\nAdd Name This Tab, Remove This Tab and Clear Tab to the window menu, each\nwith a tab dropdown that starts on the shown tab. Name This Tab prefills the\nname box with the chosen tab's name or number. Remove This Tab is greyed out\nwith one tab. Add new tab asks for an optional name and the window switches to\nthe new tab through the tabs node's selected, which changes only on a real add\n(or when the removed tab was the one it names, so it stays valid). The web\nclient shows the neighbour when the shown tab is removed.\n\nThe commands accept a tab id first, then a name or number. tab_name and\ntab_add refuse names over 128 characters; the dropdowns list at most 64 tabs.\nBump bastproxy in uv.lock to core main for fill and default_from.\n\nAddresses #412\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-14T12:19:24Z",
+          "tree_id": "6c0d47c2b6e41d1af1d90cf79fcc22558d351caf",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/9fae7b392eb7c938a9897ec33e382dc0fe176697"
+        },
+        "date": 1797250812847,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5067128.55099633,
+            "unit": "iter/sec",
+            "range": "stddev: 1.4899189300751294e-8",
+            "extra": "mean: 197.35043031489184 nsec\nrounds: 52357"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 258524.85070404547,
+            "unit": "iter/sec",
+            "range": "stddev: 5.321951541778421e-7",
+            "extra": "mean: 3.8681000966703265 usec\nrounds: 139665"
           }
         ]
       }
