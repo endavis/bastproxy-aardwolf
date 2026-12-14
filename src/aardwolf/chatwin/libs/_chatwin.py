@@ -164,6 +164,10 @@ MAX_VIEW_BYTES = 262_144
 VIEW_MARGIN = 16_384
 MAX_MENU_ITEMS = 32
 MAX_MENU_LABEL = 64
+# the core's limits of a prompt: text of a field, choices of a dropdown
+MAX_PROMPT_TEXT = 128
+MAX_PROMPT_CHOICES = 64
+MAX_TAB_NAME = 128
 BYTES_PER_MB = 1048576
 
 SETTING_DATE_FORMAT = "date_format"
@@ -294,6 +298,29 @@ def find_tab(tabs: Sequence[Tab], name_or_number: str | int) -> int | None:
     return None
 
 
+def find_command_tab(tabs: Sequence[Tab], wanted: str) -> int | None:
+    """Return the index of the tab a command names: its id first, then name, then number."""
+    for index, tab in enumerate(tabs):
+        if tab.id == wanted:
+            return index
+    return find_tab(tabs, wanted)
+
+
+def pick_selected(tabs: Sequence[Tab], value: object) -> str:
+    """Return ``value`` when it is the id of a tab, else the id of the first tab."""
+    if isinstance(value, str) and any(tab.id == value for tab in tabs):
+        return value
+    return tabs[0].id
+
+
+def neighbour_index(length: int, index: int) -> int:
+    """Return the index to show after removing the tab at ``index``, of ``length`` tabs left.
+
+    It is the tab that took the place of the removed one, else the new last tab.
+    """
+    return index if index < length else length - 1
+
+
 def name_tab(tab: Tab, name: str) -> None:
     """Name a tab; the name is trimmed and an empty one clears it."""
     tab.name = name.strip() or None
@@ -303,6 +330,11 @@ def tab_label(tab: Tab, number: int) -> str:
     """Return the label of a tab: its name or number, and the unread count when there is one."""
     base = tab.name or str(number)
     return f"{base} ({tab.unread})" if tab.unread > 0 else base
+
+
+def prompt_text(text: str) -> str:
+    """Return a text fit for a prompt: control characters (line breaks too) as spaces, cut."""
+    return _CONTROLS_RE.sub(" ", text)[:MAX_PROMPT_TEXT]
 
 
 # the text of a message
@@ -440,8 +472,23 @@ class _ViewBuilder(Protocol):
         """One tab of a tabs node."""
         ...
 
-    def tabs(self, *tabs: Mapping[str, Any]) -> dict[str, Any]:
+    def tabs(self, *tabs: Mapping[str, Any], selected: str | None = None) -> dict[str, Any]:
         """A tabs node."""
+        ...
+
+    def prompt_field(
+        self,
+        name: str,
+        label: str,
+        *,
+        placeholder: str | None = None,
+        default: str | None = None,
+        required: bool = True,
+        choices: Sequence[tuple[str, str] | tuple[str, str, str]] | None = None,
+        default_selected_tab: bool = False,
+        default_from: str | None = None,
+    ) -> dict[str, Any]:
+        """A field of a prompt."""
         ...
 
     def menu_item(
@@ -452,6 +499,7 @@ class _ViewBuilder(Protocol):
         checked: bool | None = None,
         *,
         items: Sequence[Mapping[str, Any]] | None = None,
+        prompt: Sequence[Mapping[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """A window menu item, or a submenu with ``items``."""
         ...
@@ -467,9 +515,14 @@ class _ViewBuilder(Protocol):
 
 
 def build_view(
-    builder: _ViewBuilder, tabs: Sequence[Tab], menu: Sequence[Mapping[str, Any]]
+    builder: _ViewBuilder,
+    tabs: Sequence[Tab],
+    menu: Sequence[Mapping[str, Any]],
+    selected: str | None = None,
 ) -> dict[str, Any]:
     """Return the view: a tabs node, even for one tab, and the window menu.
+
+    ``selected`` is the id of the tab a client should show; a client applies it when it changes.
 
     The view asks a client to keep the bottom of a tab in view as messages arrive.
     """
@@ -477,7 +530,7 @@ def build_view(
         builder.tab(tab.id, tab_label(tab, number), builder.text(*tab.lines))
         for number, tab in enumerate(tabs, start=1)
     ]
-    return builder.view(builder.tabs(*nodes), menu=menu, follow_end=True)
+    return builder.view(builder.tabs(*nodes, selected=selected), menu=menu, follow_end=True)
 
 
 def view_size(view: Mapping[str, Any]) -> int:
@@ -519,14 +572,16 @@ def build_menu(
     log_colours: bool,
     log_timestamps: bool,
     log_size: float,
+    *,
+    tab_items: Sequence[Mapping[str, Any]] = (),
 ) -> list[dict[str, Any]]:
-    """Return the window menu: two submenus and three actions.
+    """Return the window menu: two submenus, the tab items and three actions.
 
     The Timestamp submenu has the timestamp formats. The Logging to File submenu has the
-    Enable/Disable switch, the color and timestamp toggles and the split size. Add new tab, Mark
-    all tabs read and Show settings follow at the top level. ``cmd`` gives the full command of a
-    plugin command name. The menu has no tab names, so it stays within the core's 32 items
-    (nested items count) and 64 characters.
+    Enable/Disable switch, the color and timestamp toggles and the split size. The ``tab_items``
+    (``build_tab_menu``), Add new tab, Mark all tabs read and Show settings follow at the top
+    level. ``cmd`` gives the full command of a plugin command name. The items stay within the
+    core's 32 items (nested items count) and 64 characters.
     """
     stamps = [
         builder.menu_item(
@@ -549,10 +604,66 @@ def build_menu(
     return [
         builder.menu_item("Timestamp", items=stamps),
         builder.menu_item("Logging to File", items=logging),
-        builder.menu_item("Add new tab", cmd("tab_add")),
+        *(dict(item) for item in tab_items),
+        builder.menu_item(
+            "Add new tab",
+            cmd("tab_add"),
+            [],
+            prompt=[builder.prompt_field("name", "Name", required=False)],
+        ),
         builder.menu_item("Mark all tabs read", cmd("tab_read")),
         builder.menu_item("Show settings", cmd("show")),
     ]
+
+
+def tab_choices(
+    tabs: Sequence[Tab], fill: bool = False
+) -> list[tuple[str, str] | tuple[str, str, str]]:
+    """Return the dropdown choices of the tabs: the id, the name or number, and the fill.
+
+    At most ``MAX_PROMPT_CHOICES`` tabs are offered. The fill, when asked for, is the label, which
+    a later field of the prompt can start on.
+    """
+    choices: list[tuple[str, str] | tuple[str, str, str]] = []
+    for number, tab in enumerate(tabs[:MAX_PROMPT_CHOICES], start=1):
+        label = prompt_text(tab.name or str(number))
+        choices.append((tab.id, label, label) if fill else (tab.id, label))
+    return choices
+
+
+def build_tab_menu(
+    builder: _ViewBuilder, cmd: Callable[[str], str], tabs: Sequence[Tab]
+) -> list[dict[str, Any]]:
+    """Return the menu items that name, remove and clear a tab, each asking for the tab.
+
+    The dropdown of each starts on the tab the client shows. Name This Tab has a name field that
+    starts on the name of the chosen tab, and may be left blank to clear the name. Remove This Tab
+    is display-only while there is one tab.
+    """
+
+    def pick(fill: bool = False) -> dict[str, Any]:
+        return builder.prompt_field(
+            "tab",
+            "Tab",
+            choices=tab_choices(tabs, fill),
+            default_selected_tab=True,
+        )
+
+    name_item = builder.menu_item(
+        "Name This Tab",
+        cmd("tab_name"),
+        [],
+        prompt=[
+            pick(True),
+            builder.prompt_field("name", "Name", required=False, default_from="tab"),
+        ],
+    )
+    if len(tabs) < 2:
+        remove_item = builder.menu_item("Remove This Tab")
+    else:
+        remove_item = builder.menu_item("Remove This Tab", cmd("tab_remove"), [], prompt=[pick()])
+    clear_item = builder.menu_item("Clear Tab", cmd("tab_clear"), [], prompt=[pick()])
+    return [name_item, remove_item, clear_item]
 
 
 def echo_cmd(name: str) -> str:

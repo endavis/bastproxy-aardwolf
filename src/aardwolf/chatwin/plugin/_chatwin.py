@@ -27,6 +27,7 @@ from ..libs import (
     EVENT_GMCP_COMM,
     GMCP_MODULES,
     LOG_NAME,
+    MAX_TAB_NAME,
     NONCHANNEL_LABELS,
     NONCHANNEL_TRIGGERS,
     NOT_FOUND,
@@ -45,9 +46,11 @@ from ..libs import (
     add_new_channel,
     build_echo_menu,
     build_menu,
+    build_tab_menu,
     build_view,
     captured_channels,
     echo_cmd,
+    find_command_tab,
     find_tab,
     from_store,
     is_donation,
@@ -55,9 +58,11 @@ from ..libs import (
     log_size_text,
     log_text,
     name_tab,
+    neighbour_index,
     new_tab,
     next_tab_number,
     nonchannel_captured,
+    pick_selected,
     remove_controls,
     should_split,
     split_message,
@@ -69,6 +74,8 @@ from ..libs import (
 
 STORE_TABS = "tabs"
 STORE_NEXT_ID = "next_id"
+STORE_SELECTED = "selected"
+TAB_TOO_LONG = f"A tab name is at most {MAX_TAB_NAME} characters."
 
 
 class ChatwinPlugin(BasePlugin):
@@ -85,9 +92,11 @@ class ChatwinPlugin(BasePlugin):
         if not self.tabs:
             self.tabs.append(new_tab(self.next_id))
             self.next_id += 1
+        # the tab a client is asked to show: one value for every client
+        self.selected_tab = pick_selected(self.tabs, self.store.get(STORE_SELECTED))
         self._provider_added = False
         # the scrollback is not saved to disk, but survives a reload
-        self.attributes_to_save_on_reload = ["tabs", "next_id"]
+        self.attributes_to_save_on_reload = ["tabs", "next_id", "selected_tab"]
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -190,6 +199,7 @@ class ChatwinPlugin(BasePlugin):
         """Save the tabs and their captures."""
         self.store[STORE_TABS] = to_store(self.tabs)
         self.store[STORE_NEXT_ID] = self.next_id
+        self.store[STORE_SELECTED] = pick_selected(self.tabs, self.selected_tab)
         self.store.sync()
 
     def _add_trigger(self, name: str, regex: str, func: Callable[[], None]) -> None:
@@ -362,9 +372,21 @@ class ChatwinPlugin(BasePlugin):
             bool(self._setting(SETTING_LOG_COLOURS)),
             bool(self._setting(SETTING_LOG_TIMESTAMPS)),
             float(str(self._setting(SETTING_LOG_SIZE))),
+            tab_items=build_tab_menu(builder, self._cmd, self.tabs),
         )
         menu += build_echo_menu(builder, echo_cmd)
-        return trim_to_fit(self.tabs, lambda: build_view(builder, self.tabs, menu))
+        selected = pick_selected(self.tabs, self.selected_tab)
+        return trim_to_fit(self.tabs, lambda: build_view(builder, self.tabs, menu, selected))
+
+    def _follow_removed(self, removed: str, index: int) -> None:
+        """Keep ``selected`` naming a tab after a removal.
+
+        It changes only when it named the removed tab, and then to the tab that took the removed
+        one's place, else the new last tab. The web client shows the neighbour itself, but core
+        refuses a ``selected`` that names no tab.
+        """
+        if self.selected_tab == removed:
+            self.selected_tab = self.tabs[neighbour_index(len(self.tabs), index)].id
 
     # the API
 
@@ -402,7 +424,7 @@ class ChatwinPlugin(BasePlugin):
 
     def _tab_arg(self) -> int | None:
         """Return the index of the tab the command names, None when there is none."""
-        return find_tab(self.tabs, str(self._args().get("tab", "")))
+        return find_command_tab(self.tabs, str(self._args().get("tab", "")))
 
     @staticmethod
     def _not_found() -> CommandResult:
@@ -414,12 +436,15 @@ class ChatwinPlugin(BasePlugin):
     def _command_tab_add(self) -> CommandResult:
         """Add a tab; with a name, return the tab of that name when there is one."""
         name = str(self._args().get("name", "")).strip()
+        if len(name) > MAX_TAB_NAME:
+            return CommandResult(False, [TAB_TOO_LONG])
         existing = find_tab(self.tabs, name) if name else None
         if existing is not None:
             return CommandResult(True, [f"Tab {existing + 1} already has that name."])
         tab = new_tab(self.next_id)
         self.next_id += 1
         self.tabs.append(tab)
+        self.selected_tab = tab.id
         add_default_channels(self.tabs)
         if name:
             name_tab(tab, name)
@@ -428,7 +453,7 @@ class ChatwinPlugin(BasePlugin):
 
     @AddCommand()
     @AddParser(description="remove a tab")
-    @AddArgument("tab", help="the name or number of the tab")
+    @AddArgument("tab", help="the id, name or number of the tab")
     def _command_tab_remove(self) -> CommandResult:
         """Remove a tab; the last tab stays."""
         index = self._tab_arg()
@@ -436,21 +461,26 @@ class ChatwinPlugin(BasePlugin):
             return CommandResult(False, ["The only tab cannot be removed."])
         if index is None:
             return self._not_found()
+        removed = self.tabs[index].id
         del self.tabs[index]
+        self._follow_removed(removed, index)
         # the original's removeTab (L408-423) leaves the triggers as they were
         self._updated()
         return CommandResult(True, [f"Removed tab {index + 1}."])
 
     @AddCommand()
     @AddParser(description="name a tab; with no name, clear its name")
-    @AddArgument("tab", help="the name or number of the tab")
+    @AddArgument("tab", help="the id, name or number of the tab")
     @AddArgument("name", help="the new name", nargs="*", default=[])
     def _command_tab_name(self) -> CommandResult:
         """Name a tab."""
         index = self._tab_arg()
         if index is None:
             return self._not_found()
-        name_tab(self.tabs[index], " ".join(self._args().get("name") or []))
+        wanted = " ".join(self._args().get("name") or [])
+        if len(wanted.strip()) > MAX_TAB_NAME:
+            return CommandResult(False, [TAB_TOO_LONG])
+        name_tab(self.tabs[index], wanted)
         self._updated()
         name = self.tabs[index].name
         return CommandResult(
@@ -460,7 +490,7 @@ class ChatwinPlugin(BasePlugin):
 
     @AddCommand()
     @AddParser(description="clear the chats of a tab")
-    @AddArgument("tab", help="the name or number of the tab")
+    @AddArgument("tab", help="the id, name or number of the tab")
     def _command_tab_clear(self) -> CommandResult:
         """Clear the scrollback of a tab."""
         index = self._tab_arg()
@@ -473,7 +503,7 @@ class ChatwinPlugin(BasePlugin):
 
     @AddCommand()
     @AddParser(description="mark a tab, or all tabs, read")
-    @AddArgument("tab", help="the name or number of the tab", nargs="?", default="")
+    @AddArgument("tab", help="the id, name or number of the tab", nargs="?", default="")
     def _command_tab_read(self) -> CommandResult:
         """Clear the unread count of a tab, or of every tab."""
         if not str(self._args().get("tab", "")):
@@ -509,7 +539,7 @@ class ChatwinPlugin(BasePlugin):
 
     @AddCommand()
     @AddParser(description="list the channels a tab captures, or turn one on or off")
-    @AddArgument("tab", help="the name or number of the tab")
+    @AddArgument("tab", help="the id, name or number of the tab")
     @AddArgument("key", help="the channel", nargs="?", default="")
     @AddArgument("state", help="on or off", nargs="?", default=None, choices=["on", "off"])
     def _command_tab_channels(self) -> CommandResult:
@@ -526,7 +556,7 @@ class ChatwinPlugin(BasePlugin):
 
     @AddCommand()
     @AddParser(description="list the non-channel chats a tab captures, or turn one on or off")
-    @AddArgument("tab", help="the name or number of the tab")
+    @AddArgument("tab", help="the id, name or number of the tab")
     @AddArgument("key", help="the chat, as listed", nargs="?", default="")
     @AddArgument("state", help="on or off", nargs="?", default=None, choices=["on", "off"])
     def _command_tab_nonchannels(self) -> CommandResult:

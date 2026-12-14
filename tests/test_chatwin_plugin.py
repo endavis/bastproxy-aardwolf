@@ -852,7 +852,7 @@ def test_provider_builds_a_real_view(env: Env) -> None:
         "command": "#bp.aardwolf.chatwin.log",
         "args": "on",
     }
-    assert "selected" not in tabs
+    assert tabs["selected"] == "t1"
 
 
 def test_provider_trims_an_oversized_scrollback(env: Env) -> None:
@@ -916,3 +916,160 @@ def test_d13_provider_menu_ends_with_the_echo_items(env: Env) -> None:
     assert labels[-1:] == ["Chat Echo settings"]
     assert labels[-4:-1] == ["Add new tab", "Mark all tabs read", "Show settings"]
     assert len(labels) <= 32
+
+
+# the tab menu, the selected tab and the open tabs (#412)
+
+
+def selected(env: Env) -> str:
+    """The id of the tab the view asks clients to show."""
+    return str(env.plugin._provider_chat()["body"][0]["selected"])
+
+
+def test_selected_starts_on_the_first_tab(env: Env) -> None:
+    assert selected(env) == "t1"
+
+
+def test_selected_moves_on_each_real_add(env: Env) -> None:
+    env.run("tab_add")
+    assert selected(env) == "t2"
+    env.run("tab_add", "Clan")
+    assert selected(env) == "t3"
+
+
+def test_selected_not_moved_by_other_changes(env: Env) -> None:
+    env.run("tab_add")
+    env.run("tab_add", "Clan")
+    env.run("tab_read", "t1")
+    env.run("tab_name", "t1", "Main")
+    env.run("tab_clear", "t1")
+    env.run("tab_add", "clan")
+    env.run("tab_remove", "t2")
+    env.comm("hi")
+    assert selected(env) == "t3"
+    env.plugin.selected_tab = "t1"
+    env.run("tab_add", "Clan")
+    env.run("tab_name", "t3", "x")
+    env.run("tab_read")
+    env.comm("hi again")
+    assert selected(env) == "t1"
+
+
+def test_selected_persists_and_bad_stored_id_falls_back(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(time, "strftime", lambda fmt, *a: STAMP if fmt else "")
+    first = make_env(monkeypatch, tmp_path)
+    first.run("tab_add")
+    assert selected(make_env(monkeypatch, tmp_path)) == "t2"
+    first.plugin.store["selected"] = "gone"
+    first.plugin.store.sync()
+    assert selected(make_env(monkeypatch, tmp_path)) == "t1"
+
+
+def test_commands_accept_tab_ids(env: Env) -> None:
+    env.run("tab_add")
+    env.run("tab_name", "t2", "Clan")
+    assert env.plugin.tabs[1].name == "Clan"
+    env.plugin.tabs[1].lines.append("x")
+    env.run("tab_clear", "t2")
+    assert env.lines(1) == []
+    assert env.run("tab_remove", "t2").success
+    assert [tab.id for tab in env.plugin.tabs] == ["t1"]
+
+
+def test_long_names_are_refused(env: Env) -> None:
+    long = "x" * 129
+    assert not env.run("tab_name", "t1", long).success
+    assert env.plugin.tabs[0].name is None
+    assert not env.run("tab_add", long).success
+    assert len(env.plugin.tabs) == 1
+    assert env.run("tab_name", "t1", "x" * 128).success
+    assert env.run("tab_add", "y" * 128).success
+
+
+def test_blank_name_clears_the_name(env: Env) -> None:
+    env.run("tab_name", "t1", "Main")
+    env.run("tab_name", "t1", "")
+    assert env.plugin.tabs[0].name is None
+
+
+def test_last_tab_is_not_removed(env: Env) -> None:
+    assert not env.run("tab_remove", "t1").success
+    assert len(env.plugin.tabs) == 1
+
+
+def test_menu_follows_renames_and_greys_remove(env: Env) -> None:
+    def items() -> dict[str, Any]:
+        return {item["label"]: item for item in env.plugin._provider_chat()["menu"]}
+
+    assert "command" not in items()["Remove This Tab"]
+    env.run("tab_add")
+    env.run("tab_name", "t2", "Clan")
+    menu = items()
+    choices = menu["Name This Tab"]["prompt"][0]["choices"]
+    assert choices[1] == {"value": "t2", "label": "Clan", "fill": "Clan"}
+    assert menu["Remove This Tab"]["command"] == "#bp.aardwolf.chatwin.tab_remove"
+    env.run("tab_remove", "t2")
+    assert "command" not in items()["Remove This Tab"]
+    assert len(items()["Name This Tab"]["prompt"][0]["choices"]) == 1
+
+
+def check_view(env: Env) -> None:
+    """The view passes core's validation, which refuses a ``selected`` naming no tab."""
+    from bastproxy.libs.webview import validate_view
+
+    validate_view(env.plugin._provider_chat())
+
+
+def three_tabs(env: Env) -> None:
+    env.run("tab_add")
+    env.run("tab_add")
+    env.plugin.selected_tab = "t1"
+
+
+def test_removing_a_tab_that_is_not_selected_leaves_selected_alone(env: Env) -> None:
+    three_tabs(env)
+    env.plugin.selected_tab = "t3"
+    env.run("tab_remove", "t2")
+    assert selected(env) == "t3"
+    env.run("tab_remove", "t1")
+    assert selected(env) == "t3"
+
+
+def test_removing_the_selected_middle_tab_selects_the_neighbour(env: Env) -> None:
+    three_tabs(env)
+    env.plugin.selected_tab = "t2"
+    env.run("tab_remove", "t2")
+    assert selected(env) == "t3"
+    check_view(env)
+
+
+def test_removing_the_selected_last_tab_selects_the_new_last(env: Env) -> None:
+    three_tabs(env)
+    env.plugin.selected_tab = "t3"
+    env.run("tab_remove", "t3")
+    assert selected(env) == "t2"
+    check_view(env)
+
+
+def test_removing_the_selected_first_tab_selects_the_one_after(env: Env) -> None:
+    three_tabs(env)
+    env.run("tab_remove", "t1")
+    assert selected(env) == "t2"
+    check_view(env)
+
+
+def test_a_remove_changes_selected_only_when_it_named_the_removed_tab(env: Env) -> None:
+    three_tabs(env)
+    for removed in ("t2", "t3"):
+        before = selected(env)
+        env.run("tab_remove", removed)
+        assert selected(env) == before
+
+
+def test_view_validates_after_add_rename_remove(env: Env) -> None:
+    env.run("tab_add", "Clan")
+    env.run("tab_name", "t1", "n" * 128)
+    env.run("tab_remove", "t2")
+    assert selected(env) == "t1"

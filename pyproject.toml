@@ -275,6 +275,9 @@ ignore_names = [
     "header_rows",
     # A keyword of the `_ViewBuilder` protocol in the chatwin plugin, for the same reason.
     "follow_end",
+    # Keywords of `prompt_field` in the same chatwin protocol, for the same reason.
+    "default_selected_tab",
+    "default_from",
     "test_*",         # Pytest test functions
     "fixture_*",      # Pytest fixtures
     "*_fixture",      # Pytest fixtures
