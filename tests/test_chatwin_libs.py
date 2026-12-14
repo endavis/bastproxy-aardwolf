@@ -17,6 +17,8 @@ from aardwolf.chatwin.libs import (
     MAX_LINES,
     MAX_MENU_ITEMS,
     MAX_MENU_LABEL,
+    MAX_PROMPT_CHOICES,
+    MAX_PROMPT_TEXT,
     NONCHANNEL_LABELS,
     NOT_RSOCIALS,
     Tab,
@@ -25,23 +27,29 @@ from aardwolf.chatwin.libs import (
     add_new_channel,
     build_echo_menu,
     build_menu,
+    build_tab_menu,
     build_view,
     captured_channels,
     echo_cmd,
+    find_command_tab,
     find_tab,
     from_store,
     is_donation,
     is_remote_social,
     log_text,
     name_tab,
+    neighbour_index,
     new_tab,
     next_tab_number,
     nonchannel_captured,
+    pick_selected,
+    prompt_text,
     remove_controls,
     should_split,
     split_message,
     split_name,
     stamp,
+    tab_choices,
     tab_label,
     to_store,
     trim_to_fit,
@@ -510,3 +518,125 @@ def test_b13_both_menus_together_stay_within_the_core_limits() -> None:
     assert all(len(item["label"]) <= MAX_MENU_LABEL for item in flat(menu))
     view = build_view(builder(), [new_tab(1)], menu)
     assert [item["label"] for item in view["menu"]][-1] == "Chat Echo settings"
+
+
+# the tab items of the menu (#412)
+
+
+def test_prompt_text_flattens_line_breaks_and_cuts() -> None:
+    assert prompt_text("a\nb\r\nc") == "a b  c"
+    assert prompt_text("x" * 300) == "x" * MAX_PROMPT_TEXT
+
+
+def test_tab_choices_name_or_number_with_fill() -> None:
+    tabs = tabs_of(2)
+    name_tab(tabs[1], "Clan\nchat")
+    assert tab_choices(tabs) == [("t1", "1"), ("t2", "Clan chat")]
+    assert tab_choices(tabs, fill=True) == [("t1", "1", "1"), ("t2", "Clan chat", "Clan chat")]
+
+
+def test_tab_choices_cut_long_old_names_and_limit_to_64() -> None:
+    tabs = tabs_of(70)
+    tabs[0].name = "n" * 300
+    choices = tab_choices(tabs)
+    assert len(choices) == MAX_PROMPT_CHOICES
+    assert choices[0][1] == "n" * MAX_PROMPT_TEXT
+
+
+def test_find_command_tab_id_first_then_name_then_number() -> None:
+    tabs = tabs_of(3)
+    name_tab(tabs[0], "t3")
+    name_tab(tabs[1], "Clan")
+    assert find_command_tab(tabs, "t3") == 2  # the id wins over a name equal to another id
+    assert find_command_tab(tabs, "clan") == 1
+    assert find_command_tab(tabs, "1") == 0
+    assert find_command_tab(tabs, "t9") is None
+
+
+@pytest.mark.parametrize("value", ["t9", None, 3, ["t2"]])
+def test_pick_selected_invalid_gives_first(value: object) -> None:
+    assert pick_selected(tabs_of(2), value) == "t1"
+
+
+def test_pick_selected_keeps_a_valid_id() -> None:
+    assert pick_selected(tabs_of(2), "t2") == "t2"
+
+
+@pytest.mark.parametrize(("length", "index", "expected"), [(3, 0, 0), (3, 1, 1), (2, 2, 1)])
+def test_neighbour_index(length: int, index: int, expected: int) -> None:
+    assert neighbour_index(length, index) == expected
+
+
+def test_build_tab_menu_prompts() -> None:
+    tabs = tabs_of(2)
+    name_tab(tabs[0], "Main")
+    name_item, remove_item, clear_item = build_tab_menu(builder(), cmd, tabs)
+    assert [item["label"] for item in (name_item, remove_item, clear_item)] == [
+        "Name This Tab",
+        "Remove This Tab",
+        "Clear Tab",
+    ]
+    assert (name_item["command"], name_item["args"]) == (cmd("tab_name"), [])
+    pick, name = name_item["prompt"]
+    assert pick["choices"] == [
+        {"value": "t1", "label": "Main", "fill": "Main"},
+        {"value": "t2", "label": "2", "fill": "2"},
+    ]
+    assert pick["default_selected_tab"] is True
+    assert name["default_from"] == "tab"
+    assert name["required"] is False
+    assert (remove_item["command"], clear_item["command"]) == (cmd("tab_remove"), cmd("tab_clear"))
+    for item in (remove_item, clear_item):
+        (field,) = item["prompt"]
+        assert field["default_selected_tab"] is True
+        assert field["choices"] == [{"value": "t1", "label": "Main"}, {"value": "t2", "label": "2"}]
+
+
+def test_build_tab_menu_remove_is_display_only_with_one_tab() -> None:
+    _, remove_item, clear_item = build_tab_menu(builder(), cmd, tabs_of(1))
+    assert remove_item == {"label": "Remove This Tab"}
+    assert clear_item["command"] == cmd("tab_clear")
+
+
+def test_menu_with_tab_items_order_and_limits() -> None:
+    items = build_tab_menu(builder(), cmd, tabs_of(2))
+    menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, True, True, True, 2.5, tab_items=items)
+    menu += build_echo_menu(builder(), echo_cmd)
+    assert [item["label"] for item in menu] == [
+        "Timestamp",
+        "Logging to File",
+        "Name This Tab",
+        "Remove This Tab",
+        "Clear Tab",
+        "Add new tab",
+        "Mark all tabs read",
+        "Show settings",
+        "Chat Echo settings",
+    ]
+    assert len(flat(menu)) == 20
+    assert len(flat(menu)) <= MAX_MENU_ITEMS
+    assert all(len(item["label"]) <= MAX_MENU_LABEL for item in flat(menu))
+    add = menu[5]
+    assert (add["command"], add["args"]) == (cmd("tab_add"), [])
+    assert [(f["name"], f["required"]) for f in add["prompt"]] == [("name", False)]
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_full_view_with_tab_items_validates(count: int) -> None:
+    tabs = tabs_of(count)
+    tabs[0].name = "n" * 300
+    items = build_tab_menu(builder(), cmd, tabs)
+    menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, True, True, True, 0.0, tab_items=items)
+    view = build_view(builder(), tabs, menu, selected=tabs[-1].id)
+    assert view["body"][0]["selected"] == tabs[-1].id
+
+
+def test_full_view_with_64_tabs_validates() -> None:
+    tabs = tabs_of(64)
+    items = build_tab_menu(builder(), cmd, tabs)
+    menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, True, True, True, 0.0, tab_items=items)
+    assert build_view(builder(), tabs, menu)["body"][0]["tabs"]
+
+
+def test_build_view_without_selected_sends_none() -> None:
+    assert "selected" not in build_view(builder(), tabs_of(1), [])["body"][0]

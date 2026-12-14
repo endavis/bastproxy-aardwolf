@@ -152,8 +152,8 @@ wheels = [
 
 [[package]]
 name = "bastproxy"
-version = "0.0.1.dev1634+g6a2817fd0"
-source = { git = "https://github.com/endavis/bastproxy?rev=main#6a2817fd09b7368426db88f1440be939e0cca88c" }
+version = "0.0.1.dev1636+g55f7e26b0"
+source = { git = "https://github.com/endavis/bastproxy?rev=main#55f7e26b0fb575740457184cabc0bbb83d2b171f" }
 dependencies = [
     { name = "dumper" },
     { name = "humanize" },

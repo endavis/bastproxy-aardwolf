@@ -62,9 +62,31 @@ parser splits a command at the dot and reads only the third part as the name.
   link), or with `#bp.aardwolf.chatecho.mute`.
 - **Tabs.** A tab has its own captures. Its id is `t1`, `t2` and so on, and never changes or
   repeats when you remove a tab. The label is the name, or the number, and `(N)` after it when
-  there are N messages you have not marked read. One tab still has the tab bar. The plugin keeps no
-  current tab: the client does not tell it which tab is open, so the commands that act on a tab take
-  it as an argument. A tab is named by its name (any case) first, then by its number.
+  there are N messages you have not marked read. One tab still has the tab bar. The commands that
+  act on a tab take it as an argument, and the menu items ask for it in a dropdown that starts on the
+  tab you have open. A tab is named by its id (`t1`) first, then by its name (any case), then by its
+  number.
+- **Tab menu.** Name This Tab, Remove This Tab and Clear Tab each ask for the tab in a dropdown of
+  the tab names (the number for an unnamed tab). Name This Tab also asks for the name, which starts
+  on the name of the tab picked in the dropdown (it changes when you pick another tab); leave it
+  blank to clear the name. Remove This Tab is greyed out while there is one tab. Add new tab asks
+  for an optional name, and the window then shows the new tab. The dropdowns are rebuilt from the
+  tabs each time the window is built.
+- **Limits.** A tab name is at most 128 characters; `tab_name` and `tab_add` refuse a longer one.
+  The core limits a dropdown to 64 choices, so only the first 64 tabs are offered by the menu; the
+  commands still reach every tab by id, name or number. A name shown in a prompt has its line breaks
+  replaced and is cut to 128 characters, for a name stored before the limit.
+- **Shown tab.** The view always sends `selected`, one tab id for every client, which a client
+  applies when it changes. It starts on the first tab, is kept in `tabs.txt` and over a reload, and
+  changes only when a tab is added (to the new tab; `tab_add` with the name of an existing tab adds
+  none and changes nothing) or when a tab is removed (see below). Renaming, clearing, marking read,
+  new messages and removing another tab never move it.
+- **Removing the shown tab.** The web client shows the neighbour itself when a removal drops the
+  tab a window shows ([webclient #192](https://github.com/endavis/bastproxy-webclient/issues/192)),
+  so the plugin does not track which tab each client has open. It only keeps `selected` valid, as
+  core refuses a `selected` that names no tab: when the removed tab is the one `selected` names, it
+  moves to the tab that took its place (the new last tab when it was last); otherwise `selected` is
+  left alone.
 - **Timestamp.** The first line of a message gets the time in normal white, in one of seven formats.
   A message of several lines is kept one line each, and a colour that runs over a line break carries
   to the next line.
@@ -102,8 +124,8 @@ is not kept, as in the original, but it survives a reload of the plugin.
 
 Open the `Communication Log` window of the web client. It opens by itself when a chat comes in.
 The window menu has two submenus, Timestamp (the timestamp formats) and Logging to File (Enable or
-Disable, Log with Color Codes, Log with Timestamps and the split size), and three actions: add a
-tab, mark all tabs read and show the settings.
+Disable, Log with Color Codes, Log with Timestamps and the split size), then Name This Tab, Remove
+This Tab and Clear Tab, and three actions: add a tab, mark all tabs read and show the settings.
 
 ### ... put the clan chats in their own tab
 
@@ -140,14 +162,17 @@ The keys are `info`, `raidinfo`, `claninfo`, `clan_donations`, `global_quest`, `
 
 ### ... name, clear or remove a tab
 
+From the window menu, pick Name This Tab, Remove This Tab or Clear Tab and choose the tab. Or with
+commands, naming the tab by id, name or number:
+
 ```text
 #bp.aardwolf.chatwin.tab_name 2 Clan chats
 #bp.aardwolf.chatwin.tab_name 2
 #bp.aardwolf.chatwin.tab_clear Clan
-#bp.aardwolf.chatwin.tab_remove 2
+#bp.aardwolf.chatwin.tab_remove t2
 ```
 
-A name is trimmed, and an empty one clears it. The last tab cannot be removed. An unknown tab
+A name is trimmed, and an empty one clears it; it is at most 128 characters. The last tab cannot be removed. An unknown tab
 answers `CommLog Error 404: Tab not found.`
 
 ### ... mark what I have read
@@ -207,8 +232,11 @@ tab exists. An unknown name returns `False` and logs nothing. A number past the 
 | `aardwolf.chatwin.chat` | `/data/aardwolf/chatwin/chat` | view |
 
 The view is a tabs node with the window menu. The provider registers the hints title
-`Communication Log`, `open_on_change` true and the empty text `No chats yet`. The view sends no
-`selected` tab, as the plugin does not know the open one.
+`Communication Log`, `open_on_change` true and the empty text `No chats yet`. The tabs node always
+carries `selected` (see Shown tab). The tab prompts need a core with the prompt dropdowns
+([#1069](https://github.com/endavis/bastproxy/issues/1069),
+[#1073](https://github.com/endavis/bastproxy/issues/1073),
+[#1077](https://github.com/endavis/bastproxy/issues/1077)) and the tab `selected` node.
 
 ## Events
 
@@ -222,7 +250,10 @@ The original is `aard_channels_fiendish.xml`. What is different:
 | In the original | Here |
 | :--- | :--- |
 | A tab bar with the tabs. | One tab still has the tab bar. |
-| The current tab, picked by clicking. | No current tab. Commands take a `tab` argument; `tab_read` with none marks all read; `store` with none uses tab 1. |
+| The current tab, picked by clicking. | The menu items pick the tab in a dropdown that starts on the tab the client has open (a client that has not clicked a tab is unknown, so it starts on the first). Commands take a `tab` argument (id, name or number); `tab_read` with none marks all read; `store` with none uses tab 1. |
+| Menu items Name This Tab, Remove This Tab and Clear Tab act on the current tab, and Name This Tab asks for a name starting on the current name. | The same labels, each asking for the tab in a dropdown; the name field starts on the name of the picked tab. Remove This Tab is greyed out with one tab. A dropdown holds at most 64 tabs. |
+| Add new tab adds a tab and then shows it. | Add new tab asks for an optional name, adds the tab and the window shows it (`selected`). A name over 128 characters is refused. |
+| Removing a tab shows the neighbour tab. | The web client shows the neighbour (the tab that took its place, else the new last tab) in a window that showed the removed tab. The plugin moves `selected` there only when it named the removed tab, so the view stays valid. |
 | Dialogs, menus with sub menus | Commands under `#bp.aardwolf.chatwin.`: `tab_add`, `tab_remove`, `tab_name`, `tab_clear`, `tab_read`, `tab_channels`, `tab_nonchannels`, `timestamp`, `log`, `log_colours`, `log_timestamps`, `log_split` and `show`. The menu has two submenus, Timestamp and Logging to File, then links to commands; toggles carry a check mark. The Enable or Disable item of Logging to File shows the state by its label, as in the original. |
 | Dotted command names (`tab.add`, `log.on`) were approved. | Core cannot parse a dotted command name, so the names have an underscore. |
 | Unseen tab marker, highlight modes (always, or only when the new message is not shown in the open tab) | A `(N)` count of messages not read, cleared by `tab_read`. The highlight mode setting is dropped with the highlight. |
@@ -235,7 +266,7 @@ The original is `aard_channels_fiendish.xml`. What is different:
 | ColourNote messages for a log error | The same three notes, white on red, sent to the connected clients, and an error in the plugin's log. The command replies keep the original texts. |
 | The timestamp note is shown when a format is picked in the menu | The note is the reply of `timestamp`; a change of the `date_format` setting prints none. |
 | A window that is always shown | The window opens on the first change (`open_on_change`), as the other windows do. |
-| The unseen marker is cleared when its tab is opened | The `(N)` count also counts messages for the tab that is open, because the proxy cannot tell which tab is open. Follow-up: [#405](https://github.com/endavis/bastproxy-aardwolf/issues/405), blocked by core [#1066](https://github.com/endavis/bastproxy/issues/1066). |
+| The unseen marker is cleared when its tab is opened | The `(N)` count also counts messages for the tab that is open; the plugin does not know which tab a client has open, so it does not clear the count on it. Follow-up: [#405](https://github.com/endavis/bastproxy-aardwolf/issues/405), blocked by core [#1066](https://github.com/endavis/bastproxy/issues/1066). |
 | `getNamedTab` only through the API | `tab_add <name>` with the name of an existing tab reports that tab and adds none. |
 | Menu items Echo All, Echo None, Edit Channel Echoes, Edit Non-channel Echoes, Add player to Mute List and Edit Mute List | One item, Chat Echo settings, which opens the Chat Echo window of chatecho. Echo All and Echo None are in that window's menu. Add player to Mute List is in that window's menu too, and its Mutes tab has an Add mute link; both prompt for the player and the minutes. |
 | Mute list and echo in the main window | The [chatecho](chatecho.md) plugin. The `#sub` filter is not built. |
@@ -245,5 +276,6 @@ The original is `aard_channels_fiendish.xml`. What is different:
 
 ## Known gaps
 
-- There is no per-tab highlight and no open-tab tracking, so a message in the tab you are reading
-  still counts as unread until you mark it read.
+- There is no per-tab highlight, and the open tab does not clear its unread count, so a message in
+  the tab you are reading still counts as unread until you mark it read
+  ([#405](https://github.com/endavis/bastproxy-aardwolf/issues/405)).
