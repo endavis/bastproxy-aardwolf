@@ -181,6 +181,13 @@ def _resolve(node: ast.expr, module: Path, names: dict[str, Path]) -> Path | Non
         elif base is not None and node.func.attr == "joinpath" and not node.keywords:
             parts = _str_constants(node.args)
             resolved = base.joinpath(*parts) if parts else None
+    elif (
+        isinstance(node, ast.Attribute)
+        and node.attr == "__file__"
+        and isinstance(node.value, ast.Name)
+        and (REPO_ROOT / "src" / node.value.id / "__init__.py").is_file()
+    ):
+        resolved = REPO_ROOT / "src" / node.value.id / "__init__.py"
     elif isinstance(node, ast.Attribute) and node.attr == "parent":
         base = _resolve(node.value, module, names)
         resolved = base.parent if base is not None else None
@@ -211,7 +218,8 @@ def _repo_paths_read(source: str, module: Path) -> set[tuple[str, ...]]:
     """Return the repository paths *source* builds, as parts relative to ``REPO_ROOT``.
 
     A static heuristic, not a proof. Anchors resolve to real paths when they trace
-    back to ``__file__`` through ``Path(...)``, ``.parent``, ``.parents[n]``,
+    back to ``__file__``, or to ``<package>.__file__`` of a package under ``src/``
+    (``aardwolf.__file__``), through ``Path(...)``, ``.parent``, ``.parents[n]``,
     ``.resolve()``, ``.absolute()``, ``/ "str"``, ``.joinpath("str", ...)`` and
     names bound to those, in any scope (no control-flow tracking). A relative
     ``Path("str")`` or ``open("str")`` resolves against the working directory, which
@@ -483,6 +491,17 @@ def test_the_path_scanner_resolves_anchors_to_repository_paths(
     source = 'Path(__file__).resolve().parents[3] / "docs" / "usage" / "basics.md"\n'
 
     assert _repo_paths_read(source, module) == {("docs", "usage", "basics.md")}
+
+
+def test_the_path_scanner_anchors_on_a_package_file_attribute() -> None:
+    module = TESTS / "test_x.py"
+    doc = 'Path(aardwolf.__file__).resolve().parents[2] / "docs" / "plugins" / "hunt.md"\n'
+
+    assert _repo_paths_read(doc, module) == {("docs", "plugins", "hunt.md")}
+    inside = 'Path(aardwolf.__file__).resolve().parent / "hunt"\n'
+    reported = _repo_paths_read(inside, module)
+    assert reported <= {("src", "aardwolf", "hunt")}
+    assert all(_is_copied(parts, {("src",)}) for parts in reported)
 
 
 def test_the_path_scanner_does_not_flag_reads_under_tests() -> None:

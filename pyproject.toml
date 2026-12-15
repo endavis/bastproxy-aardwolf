@@ -410,6 +410,9 @@ pytest_add_cli_args_test_selection = [
     "tests/test_whois_parse.py",
     "tests/test_whois_plugin.py",
 ]
+# docs/plugins/hunt.md is read by a selected test (a directory entry, not the file:
+# see above); docs/plugins/ is the narrowest directory holding it (#426).
+also_copy = ["docs/plugins/"]
 # mutmut passes -x to pytest itself. --assert=plain skips assertion rewriting,
 # which mutmut has no use for: it reads only whether the tests pass (#839).
 pytest_add_cli_args = ["--assert=plain"]
