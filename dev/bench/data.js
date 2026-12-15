@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797327635904,
+  "lastUpdate": 1797333998926,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7219,6 +7219,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000014350130794290884",
             "extra": "mean: 5.442133646173337 usec\nrounds: 104526"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "cac1ae8969b08c850d89a8a83e5df4b6cf5c5459",
+          "message": "fix: copy docs/plugins into mutmut's run and catch package-file doc reads (merges PR #427, addresses #426)\n\nfix: keep the mutation run from stopping at a hunt test that reads docs/\n\nmutmut's stats run failed on test_automapper_help_does_not_say_mapper_area,\nwhich reads docs/plugins/hunt.md, a file the mutants/ copy lacks. The guard\ntest missed it because its static scan only anchored on the bare __file__,\nnot on <package>.__file__.\n\n- add docs/plugins/ to [tool.mutmut] also_copy (a directory entry; a file\n  entry under a subdirectory crashes mutmut 3.8)\n- teach the scan in test_mutmut_config.py the <package>.__file__ anchor and\n  add a self-test for it\n\nAddresses #426\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-15T11:25:49Z",
+          "tree_id": "5d08ebffc9926020127152120300378e85069da6",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/cac1ae8969b08c850d89a8a83e5df4b6cf5c5459"
+        },
+        "date": 1797333997871,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4160686.9188939636,
+            "unit": "iter/sec",
+            "range": "stddev: 2.994666038259285e-8",
+            "extra": "mean: 240.34492849219959 nsec\nrounds: 199323"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 214023.24296865857,
+            "unit": "iter/sec",
+            "range": "stddev: 4.5191583519688076e-7",
+            "extra": "mean: 4.672389718655181 usec\nrounds: 111075"
           }
         ]
       }
