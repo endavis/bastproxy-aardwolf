@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797250813677,
+  "lastUpdate": 1797327635904,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7181,6 +7181,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.321951541778421e-7",
             "extra": "mean: 3.8681000966703265 usec\nrounds: 139665"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4a1a512683d0501c595fa8d2e7c46534e51d7d83",
+          "message": "chore(deps): Bump pip-licenses from 5.5.5 to 6.0.1 (merges PR #422)\n\nBumps [pip-licenses](https://github.com/raimon49/pip-licenses) from 5.5.5 to 6.0.1.\n- [Release notes](https://github.com/raimon49/pip-licenses/releases)\n- [Changelog](https://github.com/raimon49/pip-licenses/blob/master/CHANGELOG.md)\n- [Commits](https://github.com/raimon49/pip-licenses/compare/v-5.5.5...v-6.0.1)\n\n---\nupdated-dependencies:\n- dependency-name: pip-licenses\n  dependency-version: 6.0.1\n  dependency-type: direct:production\n  update-type: version-update:semver-major\n...\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-15T09:39:57Z",
+          "tree_id": "b6b978fab2f8f9c088d4499e81d3bc55d59fe9cc",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/4a1a512683d0501c595fa8d2e7c46534e51d7d83"
+        },
+        "date": 1797327635399,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3544828.904325281,
+            "unit": "iter/sec",
+            "range": "stddev: 3.773477085045329e-8",
+            "extra": "mean: 282.10106241794455 nsec\nrounds: 194477"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 183751.45944884227,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000014350130794290884",
+            "extra": "mean: 5.442133646173337 usec\nrounds: 104526"
           }
         ]
       }
