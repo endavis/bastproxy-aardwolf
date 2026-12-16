@@ -10,10 +10,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from aardwolf.chatwin.libs import (
+    CAPTURE_ITEM_BUDGET,
     DATE_FORMATS,
     DEFAULT_DATE_FORMAT,
     INIT_CHANNEL_KEYS,
     INIT_NONCHANNEL_KEYS,
+    MAX_CAPTURE_CHOICES,
     MAX_LINES,
     MAX_MENU_ITEMS,
     MAX_MENU_LABEL,
@@ -25,11 +27,17 @@ from aardwolf.chatwin.libs import (
     add_default_channels,
     add_lines,
     add_new_channel,
+    build_capture_menu,
     build_echo_menu,
     build_menu,
     build_tab_menu,
     build_view,
+    capture_choices,
+    capture_digest,
+    capture_tab_choices,
+    capture_tab_options,
     captured_channels,
+    choices_digest,
     echo_cmd,
     find_command_tab,
     find_tab,
@@ -53,6 +61,7 @@ from aardwolf.chatwin.libs import (
     tab_label,
     to_store,
     trim_to_fit,
+    view_size,
 )
 
 if TYPE_CHECKING:
@@ -640,3 +649,165 @@ def test_full_view_with_64_tabs_validates() -> None:
 
 def test_build_view_without_selected_sends_none() -> None:
     assert "selected" not in build_view(builder(), tabs_of(1), [])["body"][0]
+
+
+# the tab capture dialogs
+
+
+def capture_items(tabs: list[Tab]) -> list[dict[str, Any]]:
+    """The two items of the Tab Capture Settings submenu."""
+    (submenu,) = build_capture_menu(builder(), cmd, tabs)
+    assert submenu["label"] == "Tab Capture Settings"
+    return list(submenu["items"])
+
+
+def test_capture_choices_channels_sorted_by_key_union_of_tabs() -> None:
+    tabs = tabs_of(2)
+    tabs[1].channels["zork"] = False
+    choices = capture_choices(tabs, False)
+    assert [value for value, _ in choices] == sorted([*INIT_CHANNEL_KEYS, "zork"])
+    assert all(value == label for value, label in choices)
+
+
+def test_capture_choices_nonchannels_sorted_by_label_any_case() -> None:
+    choices = capture_choices(tabs_of(1), True)
+    assert {value for value, _ in choices} == set(INIT_NONCHANNEL_KEYS)
+    labels = [label for _, label in choices]
+    assert labels == sorted(labels, key=str.casefold)
+    assert ("warfare", "WARFARE:") in choices
+    assert ("clan_donations", "Clan Donations") in choices
+
+
+def test_capture_choices_skip_keys_a_prompt_cannot_carry_and_cap() -> None:
+    tab = new_tab(1)
+    tab.channels.update({"": True, "a\nb": True, "x" * 129: True, "ok": True})
+    assert capture_choices([tab], False) == [("ok", "ok")]
+    tab.channels = {f"c{number:04d}": True for number in range(MAX_CAPTURE_CHOICES + 40)}
+    choices = capture_choices([tab], False)
+    assert len(choices) == MAX_CAPTURE_CHOICES
+    assert choices[0] == ("c0000", "c0000")
+
+
+def test_choices_digest_is_12_hex_and_tracks_the_list() -> None:
+    digest = choices_digest(["a", "b"])
+    assert len(digest) == 12
+    assert int(digest, 16) >= 0
+    assert digest == choices_digest(["a", "b"])
+    assert digest != choices_digest(["a", "b", "c"])
+    assert digest != choices_digest(["b", "a"])
+    assert choices_digest(["ab"]) != choices_digest(["a", "b"])
+
+
+def test_capture_tab_choices_fill_is_what_the_tab_captures() -> None:
+    tabs = tabs_of(2)
+    tabs[0].name = "Main"
+    tabs[0].channels["say"] = False
+    tabs[1].channels["tell"] = False
+    values = [value for value, _ in capture_choices(tabs, False)]
+    first, second = capture_tab_choices(tabs, values, False)
+    assert first[:2] == ("t1", "Main")
+    assert second[:2] == ("t2", "2")
+    assert "say" not in first[2]
+    assert "say" in second[2]
+    assert "tell" in first[2]
+    assert "tell" not in second[2]
+    assert list(first[2]) == [value for value in values if value != "say"]
+    assert list(first[3]) == values
+
+
+def test_capture_tab_options_are_the_keys_the_tab_has() -> None:
+    tabs = tabs_of(2)
+    del tabs[1].channels["say"]
+    values = [value for value, _ in capture_choices(tabs, False)]
+    options = capture_tab_options(tabs, values, False)
+    assert set(options) == {"t1", "t2"}
+    assert "say" in options["t1"]
+    assert "say" not in options["t2"]
+    assert options["t1"] == values
+
+
+def test_capture_digest_tracks_the_list_and_each_tab_keys() -> None:
+    tabs = tabs_of(2)
+    values = [value for value, _ in capture_choices(tabs, False)]
+    base = capture_digest(values, capture_tab_options(tabs, values, False))
+    assert len(base) == 12
+    del tabs[1].channels["say"]
+    assert capture_digest(values, capture_tab_options(tabs, values, False)) != base
+
+
+def test_capture_menu_shape() -> None:
+    tabs = tabs_of(2)
+    channels, nonchannels = capture_items(tabs)
+    assert channels["label"] == "Edit Channel Captures"
+    assert nonchannels["label"] == "Edit Non-channel Captures"
+    assert channels["command"] == cmd("tab_set_channels")
+    assert nonchannels["command"] == cmd("tab_set_nonchannels")
+    for item, nonchannel in ((channels, False), (nonchannels, True)):
+        values = [value for value, _ in capture_choices(tabs, nonchannel)]
+        options = capture_tab_options(tabs, values, nonchannel)
+        assert item["args"] == ["--listed", capture_digest(values, options), "--"]
+        tab_field, keys_field = item["prompt"]
+        assert tab_field["name"] == "tab"
+        assert tab_field["default_selected_tab"] is True
+        assert [c["value"] for c in tab_field["choices"]] == ["t1", "t2"]
+        assert all(isinstance(c["fill"], list) for c in tab_field["choices"])
+        assert keys_field["name"] == "keys"
+        assert keys_field["multiple"] is True
+        assert keys_field["required"] is False
+        assert keys_field["default_from"] == "tab"
+        assert [c["value"] for c in keys_field["choices"]] == values
+    labels = {c["value"]: c["label"] for c in nonchannels["prompt"][1]["choices"]}
+    assert labels["warfare"] == "WARFARE:"
+
+
+def test_menu_with_capture_items_is_23_items() -> None:
+    tabs = tabs_of(2)
+    items = [*build_tab_menu(builder(), cmd, tabs), *build_capture_menu(builder(), cmd, tabs)]
+    menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, True, True, True, 2.5, tab_items=items)
+    menu += build_echo_menu(builder(), echo_cmd)
+    assert len(flat(menu)) == 23
+    assert len(flat(menu)) <= MAX_MENU_ITEMS
+    assert all(len(item["label"]) <= MAX_MENU_LABEL for item in flat(menu))
+    assert [item["label"] for item in menu][5] == "Tab Capture Settings"
+
+
+@pytest.mark.parametrize("count", [1, 3, 64])
+def test_full_view_with_capture_items_validates(count: int) -> None:
+    tabs = tabs_of(count)
+    tabs[0].name = "n" * 300
+    tabs[0].channels["-odd"] = True
+    items = [*build_tab_menu(builder(), cmd, tabs), *build_capture_menu(builder(), cmd, tabs)]
+    menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, True, True, True, 0.0, tab_items=items)
+    view = build_view(builder(), tabs, menu, selected=tabs[-1].id)
+    assert view_size(view) < CAPTURE_ITEM_BUDGET * 4
+    submenu = next(item for item in view["menu"] if item["label"] == "Tab Capture Settings")
+    assert all("command" in item for item in submenu["items"])
+
+
+def test_capture_item_with_nothing_to_list_is_display_only() -> None:
+    tab = new_tab(1)
+    channels, nonchannels = capture_items([tab])
+    assert channels == {"label": "Edit Channel Captures"}
+    assert nonchannels == {"label": "Edit Non-channel Captures"}
+
+
+def test_capture_item_over_the_budget_is_display_only() -> None:
+    tabs = tabs_of(64)
+    for tab in tabs:
+        tab.channels = {f"{'k' * 11}{number:03d}": True for number in range(MAX_CAPTURE_CHOICES)}
+    channels, why, nonchannels = capture_items(tabs)
+    assert channels == {"label": "Edit Channel Captures: too many tabs or channels"}
+    assert why == {"label": f"Type {cmd('tab_set_channels')}"}
+    assert nonchannels["command"] == cmd("tab_set_nonchannels")
+    assert all(len(item["label"]) <= MAX_MENU_LABEL for item in (channels, why))
+    # the whole view still builds and validates with the item left out
+    items = [*build_tab_menu(builder(), cmd, tabs), *build_capture_menu(builder(), cmd, tabs)]
+    menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, True, True, True, 0.0, tab_items=items)
+    assert build_view(builder(), tabs, menu)["body"][0]["tabs"]
+
+
+def test_capture_item_at_the_probe_size_is_kept_within_budget() -> None:
+    tabs = tabs_of(64)
+    channels, _ = capture_items(tabs)
+    assert channels["command"] == cmd("tab_set_channels")
+    assert view_size(channels) <= CAPTURE_ITEM_BUDGET

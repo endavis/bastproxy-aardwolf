@@ -72,9 +72,31 @@ parser splits a command at the dot and reads only the third part as the name.
   blank to clear the name. Remove This Tab is greyed out while there is one tab. Add new tab asks
   for an optional name, and the window then shows the new tab. The dropdowns are rebuilt from the
   tabs each time the window is built.
+- **Tab Capture Settings.** A submenu with Edit Channel Captures and Edit Non-channel Captures.
+  Each opens a dialog with a Tab dropdown, which starts on the tab you have open, and a list of
+  tick boxes. The list shows only the keys the picked tab has, ticked as it captures them; both
+  change when you pick another tab. OK sets that tab's captures at once with `tab_set_channels` or
+  `tab_set_nonchannels`; Cancel runs nothing. The channels are sorted by key and the non-channel
+  chats by their label (`INFO:`, `Clan Donations` and so on). A ticked key is on and an unticked key
+  is off, so a tick never adds a key the tab lacks; OK on a dialog you did not change changes
+  nothing. Other tabs are never touched. OK changes only the keys the dialog showed for that tab,
+  which the command finds through the digest it carries (`--listed`): a channel learned while the
+  dialog was open keeps its capture. The plugin remembers the last 16 dialogs of each kind; one
+  older than that, or opened before a plugin reload, is applied against the whole list of keys
+  instead. An unknown key refuses the whole change. The typed commands may name any key of the
+  whole list, and then add it to the tab. Needs a web client with multi-select prompts
+  (bastproxy-webclient#202) and per-tab lists (bastproxy-webclient#218); a client with only #202
+  shows the whole list of keys for every tab, and one with neither skips the item.
 - **Limits.** A tab name is at most 128 characters; `tab_name` and `tab_add` refuse a longer one.
   The core limits a dropdown to 64 choices, so only the first 64 tabs are offered by the menu; the
-  commands still reach every tab by id, name or number. A name shown in a prompt has its line breaks
+  commands still reach every tab by id, name or number. The capture dialogs list at most 256 keys
+  (the core limit of a multi-select), and a dialog item is built only while it takes at most 85
+  KiB of the view (a third of its limit); a larger one is replaced by two display-only lines,
+  "Edit Channel Captures: too many tabs or channels" and "Type #bp.aardwolf.chatwin.tab_set_channels"
+  (the same for the non-channel chats), so the scrollback keeps its room. A key with a line break
+  or more than 128 characters is not listed in a dialog; the typed commands still reach it. 64 tabs with the 51 default channels take about
+  65 KB (the Edit Channel Captures item, with each tab's own keys), so 64 tabs still fit; 64 tabs
+  with 100 keys of 11 characters take about 187 KB and show the typed-command lines. A name shown in a prompt has its line breaks
   replaced and is cut to 128 characters, for a name stored before the limit.
 - **Shown tab.** The view always sends `selected`, one tab id for every client, which a client
   applies when it changes. It starts on the first tab, is kept in `tabs.txt` and over a reload, and
@@ -124,7 +146,7 @@ is not kept, as in the original, but it survives a reload of the plugin.
 
 Open the `Communication Log` window of the web client. It opens by itself when a chat comes in.
 The window menu has two submenus, Timestamp (the timestamp formats) and Logging to File (Enable or
-Disable, Log with Color Codes, Log with Timestamps and the split size), then Name This Tab, Remove
+Disable, Log with Color Codes, Log with Timestamps and the split size), then Name This Tab, Tab Capture Settings, Remove
 This Tab and Clear Tab, and three actions: add a tab, mark all tabs read and show the settings.
 
 ### ... put the clan chats in their own tab
@@ -139,6 +161,22 @@ This Tab and Clear Tab, and three actions: add a tab, mark all tabs read and sho
 `tab_add` with a name finds the tab of that name when it exists. The first command above makes
 tab 2. Both tabs start with every channel on, so turn off in each what it should not keep, one
 channel for each command.
+
+### ... pick the channels of a tab from a window
+
+In the window menu, open Tab Capture Settings, then Edit Channel Captures. Pick the tab, tick the
+channels it should keep and press OK. For the chats that are not on a channel (INFO:, WARFARE:
+and so on) use Edit Non-channel Captures. The same from a command, with the ticked keys after
+the tab; a key that starts with `-` goes after a `--`:
+
+```text
+#bp.aardwolf.chatwin.tab_set_channels -- Clan clantalk gclan
+```
+
+Every channel not named is turned off in that tab, so this is easier from the dialog. When the
+window shows "Edit Channel Captures: too many tabs or channels" instead of the dialog, this command
+is the way to do it. To change
+one channel by hand, use `tab_channels` (below).
 
 ### ... see what a tab captures
 
@@ -252,9 +290,10 @@ The original is `aard_channels_fiendish.xml`. What is different:
 | A tab bar with the tabs. | One tab still has the tab bar. |
 | The current tab, picked by clicking. | The menu items pick the tab in a dropdown that starts on the tab the client has open (a client that has not clicked a tab is unknown, so it starts on the first). Commands take a `tab` argument (id, name or number); `tab_read` with none marks all read; `store` with none uses tab 1. |
 | Menu items Name This Tab, Remove This Tab and Clear Tab act on the current tab, and Name This Tab asks for a name starting on the current name. | The same labels, each asking for the tab in a dropdown; the name field starts on the name of the picked tab. Remove This Tab is greyed out with one tab. A dropdown holds at most 64 tabs. |
+| Channels are turned on or off in the original's channel dialogs: Tab Capture Settings, after Name This Tab, with Edit Channel Captures and Edit Non-channel Captures; each lists the current tab's own keys. | The same submenu, position and labels, each dialog with a Tab dropdown (starting on the tab the client shows, else tab 1) and tick boxes, set with one command; Cancel runs nothing. Platform gaps, accepted: a dialog lists at most 256 keys, and a key with a line break or over 128 characters is left out (core prompt limits; the typed `tab_set_channels` and `tab_set_nonchannels` reach them); the dropdown shows at most 64 tabs. A dialog that would take over 85 KiB of the view shows two display-only lines saying why and giving the typed command. The list shows only the picked tab's own keys (core `options`, bastproxy#1098; needs bastproxy-webclient#218, an older client shows every tab's keys), so a tick never adds a key. OK changes only the keys the dialog showed for that tab, and a channel learned meanwhile keeps its default (captured), so there is no refusal. Needs bastproxy-webclient#202 and #218. |
 | Add new tab adds a tab and then shows it. | Add new tab asks for an optional name, adds the tab and the window shows it (`selected`). A name over 128 characters is refused. |
 | Removing a tab shows the neighbour tab. | The web client shows the neighbour (the tab that took its place, else the new last tab) in a window that showed the removed tab. The plugin moves `selected` there only when it named the removed tab, so the view stays valid. |
-| Dialogs, menus with sub menus | Commands under `#bp.aardwolf.chatwin.`: `tab_add`, `tab_remove`, `tab_name`, `tab_clear`, `tab_read`, `tab_channels`, `tab_nonchannels`, `timestamp`, `log`, `log_colours`, `log_timestamps`, `log_split` and `show`. The menu has two submenus, Timestamp and Logging to File, then links to commands; toggles carry a check mark. The Enable or Disable item of Logging to File shows the state by its label, as in the original. |
+| Dialogs, menus with sub menus | Commands under `#bp.aardwolf.chatwin.`: `tab_add`, `tab_remove`, `tab_name`, `tab_clear`, `tab_read`, `tab_channels`, `tab_nonchannels`, `tab_set_channels`, `tab_set_nonchannels`, `timestamp`, `log`, `log_colours`, `log_timestamps`, `log_split` and `show`. The menu has two submenus, Timestamp and Logging to File, then links to commands; toggles carry a check mark. The Enable or Disable item of Logging to File shows the state by its label, as in the original. |
 | Dotted command names (`tab.add`, `log.on`) were approved. | Core cannot parse a dotted command name, so the names have an underscore. |
 | Unseen tab marker, highlight modes (always, or only when the new message is not shown in the open tab) | A `(N)` count of messages not read, cleared by `tab_read`. The highlight mode setting is dropped with the highlight. |
 | `channels_table`, a saved copy of the channels some tab captures | Worked out from the tabs each time, not saved. It behaves the same. |
