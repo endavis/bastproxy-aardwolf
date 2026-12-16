@@ -771,9 +771,11 @@ def test_capture_item_over_the_budget_is_display_only() -> None:
     tabs = tabs_of(64)
     for tab in tabs:
         tab.channels = {f"{'k' * 11}{number:03d}": True for number in range(MAX_CAPTURE_CHOICES)}
-    channels, nonchannels = capture_items(tabs)
-    assert channels == {"label": "Edit Channel Captures"}
+    channels, why, nonchannels = capture_items(tabs)
+    assert channels == {"label": "Edit Channel Captures: too many tabs or channels"}
+    assert why == {"label": f"Type {cmd('tab_set_channels')}"}
     assert nonchannels["command"] == cmd("tab_set_nonchannels")
+    assert all(len(item["label"]) <= MAX_MENU_LABEL for item in (channels, why))
     # the whole view still builds and validates with the item left out
     items = [*build_tab_menu(builder(), cmd, tabs), *build_capture_menu(builder(), cmd, tabs)]
     menu = build_menu(builder(), cmd, DEFAULT_DATE_FORMAT, True, True, True, 0.0, tab_items=items)

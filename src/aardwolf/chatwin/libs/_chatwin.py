@@ -720,9 +720,11 @@ def build_capture_menu(
     """Return the Tab Capture Settings submenu: dialogs that set the captures of one tab.
 
     Each dialog has a Tab dropdown and a multi-select list of the channels, or of the non-channel
-    chats, ticked as the chosen tab captures them. The fixed args are the digest of the list and
-    ``--``, so a stale list is refused and a key that starts with ``-`` is not an option. An item
-    is display-only when it has nothing to list or would take more than ``CAPTURE_ITEM_BUDGET``.
+    chats, ticked as the chosen tab captures them. The fixed args are the digest of the list, which
+    the plugin maps back to the keys the dialog showed, and ``--``, so a key that starts with
+    ``-`` is not an option. An item with nothing to list is display-only. One that would take more
+    than ``CAPTURE_ITEM_BUDGET`` is display-only too, with a line that says why and gives the
+    typed command.
     """
     items: list[dict[str, Any]] = []
     for label, name, nonchannel in (
@@ -731,7 +733,7 @@ def build_capture_menu(
     ):
         choices = capture_choices(tabs, nonchannel)
         values = [value for value, _ in choices]
-        item = builder.menu_item(label)
+        item = [builder.menu_item(label)]
         if choices:
             full = builder.menu_item(
                 label,
@@ -755,8 +757,14 @@ def build_capture_menu(
                 ],
             )
             if view_size(full) <= CAPTURE_ITEM_BUDGET:
-                item = full
-        items.append(item)
+                item = [full]
+            else:
+                noun = "chats" if nonchannel else "channels"
+                item = [
+                    builder.menu_item(f"{label}: too many tabs or {noun}"),
+                    builder.menu_item(f"Type {cmd(name)}"),
+                ]
+        items.extend(item)
     return [builder.menu_item("Tab Capture Settings", items=items)]
 
 

@@ -78,7 +78,7 @@ from ..libs import (
 STORE_TABS = "tabs"
 STORE_NEXT_ID = "next_id"
 STORE_SELECTED = "selected"
-STALE_LIST = "The list changed since the dialog opened; open it again."
+MAX_SHOWN = 16
 TAB_TOO_LONG = f"A tab name is at most {MAX_TAB_NAME} characters."
 
 
@@ -98,6 +98,8 @@ class ChatwinPlugin(BasePlugin):
             self.next_id += 1
         # the tab a client is asked to show: one value for every client
         self.selected_tab = pick_selected(self.tabs, self.store.get(STORE_SELECTED))
+        # the keys of the capture dialogs built lately, by digest: channels, then non-channels
+        self.shown: dict[bool, dict[str, list[str]]] = {False: {}, True: {}}
         self._provider_added = False
         # the scrollback is not saved to disk, but survives a reload
         self.attributes_to_save_on_reload = ["tabs", "next_id", "selected_tab"]
@@ -368,6 +370,9 @@ class ChatwinPlugin(BasePlugin):
     def _provider_chat(self) -> dict[str, Any]:
         """The chat view: a tab for each tab, trimmed to what the web plugin accepts."""
         builder = ViewBuilder(self.api(API_SPANS))
+        tab_menu = build_tab_menu(builder, self._cmd, self.tabs)
+        for nonchannel in (False, True):
+            self._remember_shown(nonchannel)
         menu = build_menu(
             builder,
             self._cmd,
@@ -377,13 +382,28 @@ class ChatwinPlugin(BasePlugin):
             bool(self._setting(SETTING_LOG_TIMESTAMPS)),
             float(str(self._setting(SETTING_LOG_SIZE))),
             tab_items=[
-                *build_tab_menu(builder, self._cmd, self.tabs),
+                tab_menu[0],
                 *build_capture_menu(builder, self._cmd, self.tabs),
+                *tab_menu[1:],
             ],
         )
         menu += build_echo_menu(builder, echo_cmd)
         selected = pick_selected(self.tabs, self.selected_tab)
         return trim_to_fit(self.tabs, lambda: build_view(builder, self.tabs, menu, selected))
+
+    def _remember_shown(self, nonchannel: bool) -> None:
+        """Remember the keys a dialog built now lists, by digest, for the command of its OK.
+
+        Only the last ``MAX_SHOWN`` lists are kept, so a dialog that is far out of date, or one
+        from before a reload, falls back to the current list.
+        """
+        values = [value for value, _ in capture_choices(self.tabs, nonchannel)]
+        digest = choices_digest(values)
+        shown = self.shown[nonchannel]
+        shown.pop(digest, None)
+        shown[digest] = values
+        while len(shown) > MAX_SHOWN:
+            del shown[next(iter(shown))]
 
     def _follow_removed(self, removed: str, index: int) -> None:
         """Keep ``selected`` naming a tab after a removal.
@@ -581,17 +601,17 @@ class ChatwinPlugin(BasePlugin):
     def _set_captures(self, nonchannel: bool) -> CommandResult:
         """Set the captures of one tab from the ticks of a dialog.
 
-        The listed keys are those of the dialog: a stale digest or an unknown key refuses the
-        whole change. A ticked key is on; an unticked one the tab has is off; one it lacks stays
-        absent; a key outside the list is untouched.
+        Only the keys the dialog showed change: a ticked one is on, an unticked one is off. A key
+        learned after the dialog was built keeps its capture. A ``--listed`` digest names the list
+        the dialog showed; with none, or one no longer remembered, the current list is used. An
+        unknown key refuses the whole change.
         """
         index = self._tab_arg()
         if index is None:
             return self._not_found()
         args = self._args()
-        values = [value for value, _ in capture_choices(self.tabs, nonchannel)]
-        if str(args.get("listed", "")) != choices_digest(values):
-            return CommandResult(False, [STALE_LIST])
+        current = [value for value, _ in capture_choices(self.tabs, nonchannel)]
+        values = self.shown[nonchannel].get(str(args.get("listed") or ""), current)
         keys = [str(key) for key in args.get("keys") or []]
         unknown = [key for key in keys if key not in values]
         if unknown:
@@ -611,7 +631,7 @@ class ChatwinPlugin(BasePlugin):
 
     @AddCommand()
     @AddParser(description="set the channels a tab captures at once; the dialog of the window")
-    @AddArgument("--listed", help="the digest of the channels the dialog listed", required=True)
+    @AddArgument("--listed", help="the digest of the channels the dialog listed", default="")
     @AddArgument("tab", help="the id, name or number of the tab")
     @AddArgument("keys", help="the channels to capture", nargs="*", default=[])
     def _command_tab_set_channels(self) -> CommandResult:
@@ -620,7 +640,7 @@ class ChatwinPlugin(BasePlugin):
 
     @AddCommand()
     @AddParser(description="set the non-channel chats a tab captures at once; the window dialog")
-    @AddArgument("--listed", help="the digest of the chats the dialog listed", required=True)
+    @AddArgument("--listed", help="the digest of the chats the dialog listed", default="")
     @AddArgument("tab", help="the id, name or number of the tab")
     @AddArgument("keys", help="the chats to capture, as listed", nargs="*", default=[])
     def _command_tab_set_nonchannels(self) -> CommandResult:

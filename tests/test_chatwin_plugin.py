@@ -1098,7 +1098,11 @@ def apply(env: Env, tab: str, *keys: str, nonchannel: bool = False) -> "CommandR
 def test_menu_has_the_capture_submenu(env: Env) -> None:
     view = env.plugin._provider_chat()
     labels = [item["label"] for item in view["menu"]]
-    assert labels.index("Tab Capture Settings") == labels.index("Clear Tab") + 1
+    assert labels.index("Tab Capture Settings") == labels.index("Name This Tab") + 1
+    assert labels[labels.index("Tab Capture Settings") + 1 :][:2] == [
+        "Remove This Tab",
+        "Clear Tab",
+    ]
     submenu = view["menu"][labels.index("Tab Capture Settings")]
     assert [item["label"] for item in submenu["items"]] == [
         "Edit Channel Captures",
@@ -1140,18 +1144,36 @@ def test_set_channels_unknown_key_refuses_everything(env: Env) -> None:
     assert env.fake.changes == []
 
 
-def test_set_channels_stale_digest_refuses_the_change(env: Env) -> None:
+def test_set_channels_applies_only_the_keys_the_dialog_showed(env: Env) -> None:
     args, _ = dialog(env)
     env.comm("hello", "newchan")
-    before = dict(env.plugin.tabs[0].channels)
+    assert env.plugin.tabs[0].channels["newchan"] is True
     result = env.run("tab_set_channels", *args, "t1", "say")
-    assert not result.success
-    assert result.message == ["The list changed since the dialog opened; open it again."]
-    assert env.plugin.tabs[0].channels == before
-    # a fresh dialog lists the new channel and works
+    assert result.success
+    channels = env.plugin.tabs[0].channels
+    # the channel learned while the dialog was open keeps its default
+    assert channels["newchan"] is True
+    assert channels["say"] is True
+    assert channels["tell"] is False
+    # a fresh dialog lists the new channel, and OK without a tick turns it off
     assert "newchan" in dialog(env)[1]
     assert apply(env, "t1", "say").success
     assert env.plugin.tabs[0].channels["newchan"] is False
+
+
+def test_set_channels_with_an_unremembered_digest_uses_the_current_list(env: Env) -> None:
+    env.comm("hello", "newchan")
+    assert env.run("tab_set_channels", "--listed", "000000000000", "--", "t1", "say").success
+    channels = env.plugin.tabs[0].channels
+    assert channels["newchan"] is False
+    assert channels["say"] is True
+
+
+def test_remembered_dialog_lists_are_bounded(env: Env) -> None:
+    for number in range(40):
+        env.comm("hi", f"chan{number}")
+        env.plugin._provider_chat()
+    assert len(env.plugin.shown[False]) <= 16
 
 
 def test_set_channels_key_starting_with_a_dash_goes_through_the_separator(env: Env) -> None:
@@ -1233,15 +1255,22 @@ def test_set_nonchannels_untouched_other_tab_keeps_triggers(env: Env) -> None:
     assert all(env.plugin.tabs[1].nonchannels.values())
 
 
-def test_set_nonchannels_unknown_key_and_stale_digest_refused(env: Env) -> None:
+def test_set_nonchannels_unknown_key_refused_and_unremembered_digest_uses_the_current_list(
+    env: Env,
+) -> None:
     before = dict(env.plugin.tabs[0].nonchannels)
     assert not apply(env, "t1", "nosuch", nonchannel=True).success
+    assert env.plugin.tabs[0].nonchannels == before
     args, _ = dialog(env, nonchannel=True)
-    assert not env.run("tab_set_nonchannels", "--listed", "000000000000", "--", "t1").success
     assert env.run("tab_set_nonchannels", *args, "t1", "info").success
     assert env.plugin.tabs[0].nonchannels != before
+    assert env.run("tab_set_nonchannels", "--listed", "000000000000", "--", "t1", "warfare").success
+    assert env.plugin.tabs[0].nonchannels["warfare"] is True
+    assert env.plugin.tabs[0].nonchannels["info"] is False
 
 
-def test_set_commands_require_listed(env: Env) -> None:
-    with pytest.raises(argparse.ArgumentError):
-        env.run("tab_set_channels", "t1", "say")
+def test_set_commands_work_typed_without_listed(env: Env) -> None:
+    assert env.run("tab_set_channels", "t1", "say").success
+    channels = env.plugin.tabs[0].channels
+    assert channels["say"] is True
+    assert channels["tell"] is False
