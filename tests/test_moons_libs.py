@@ -167,10 +167,10 @@ def test_old_wording_no_longer_matches(line: str) -> None:
 
 
 def test_model_constants() -> None:
-    """The cycles and the ticks up are those of the original."""
+    """The cycles and ticks up are those measured on the current Aardwolf (owner-approved)."""
     assert (CYCLE, UP) == (
-        {"black": 50, "grey": 30, "white": 65},
-        {"black": 13, "grey": 8, "white": 17},
+        {"black": 48, "grey": 28, "white": 60},
+        {"black": 13, "grey": 8, "white": 16},
     )
     assert MOONS == ("black", "grey", "white")
 
@@ -179,9 +179,9 @@ def test_is_up_boundaries() -> None:
     """A moon is up while the position is below its ticks up, wrapping at the cycle."""
     assert is_up("black", 12, 0)
     assert not is_up("black", 13, 0)
-    assert is_up("black", 49, 1)
-    assert is_up("black", 49, 13)
-    assert not is_up("black", 49, 14)
+    assert is_up("black", 47, 1)
+    assert is_up("black", 47, 13)
+    assert not is_up("black", 47, 14)
 
 
 def test_new_moons_and_all_known() -> None:
@@ -241,13 +241,13 @@ def test_lost_note_text() -> None:
 
 def test_advance_only_known_moons_and_wraps() -> None:
     """Known moons move on one tick and wrap at their cycle; unknown ones stay unknown."""
-    now = moons(49, None, 64)
+    now = moons(47, None, 59)
     advance(now)
     assert now == {"black": 0, "grey": None, "white": 0}
     now = moons(29, 0, 10)
     advance(now)
     assert now == {"black": 30, "grey": 1, "white": 11}
-    now["grey"] = 29
+    now["grey"] = 27
     advance(now)
     assert now["grey"] == 0
 
@@ -258,39 +258,61 @@ def test_next_union_unknown() -> None:
     assert next_union(moons(0, 0, None)) == (None, None)
 
 
+def brute_union(now: Moons) -> tuple[int, int]:
+    """Find the next union by stepping tick by tick, from the cycles alone (a cross-check)."""
+
+    def all_up(tick: int) -> bool:
+        return all(((now[moon] or 0) + tick) % CYCLE[moon] < UP[moon] for moon in MOONS)
+
+    offset = 0
+    while not all_up(offset):
+        offset += 1
+    duration = 1
+    while all_up(offset + duration):
+        duration += 1
+    return offset, duration
+
+
 def test_next_union_all_zero_and_all_eight() -> None:
-    """All at 0: up now for 8 ticks. All at 8: the next one is 202 ticks away for 2."""
+    """All at 0: up now for 8 ticks. All at 8: the next one is 52 ticks away for 1."""
     assert next_union(moons(0, 0, 0)) == (0, 8)
-    assert next_union(moons(8, 8, 8)) == (202, 2)
+    assert next_union(moons(8, 8, 8)) == (52, 1)
+    assert brute_union(moons(0, 0, 0)) == (0, 8)
+    assert brute_union(moons(8, 8, 8)) == (52, 1)
 
 
 def test_next_union_run_table() -> None:
-    """The runs of the 1950 tick period, from the all-zero start, and the tick before each."""
+    """The runs of the 1680 tick period (lcm of 48, 28 and 60), from the all-zero start."""
     runs = [
         (0, 8),
-        (210, 2),
-        (455, 3),
-        (600, 2),
-        (660, 3),
-        (1050, 7),
-        (1110, 3),
-        (1500, 8),
-        (1560, 3),
+        (60, 1),
+        (252, 1),
+        (480, 4),
+        (672, 4),
+        (728, 5),
+        (1152, 4),
+        (1204, 8),
+        (1260, 1),
     ]
     for start, length in runs:
-        state = moons(start % 50, start % 30, start % 65)
+        state = moons(start % 48, start % 28, start % 60)
         assert next_union(state) == (0, length)
         if start:
-            before = moons((start - 1) % 50, (start - 1) % 30, (start - 1) % 65)
+            before = moons((start - 1) % 48, (start - 1) % 28, (start - 1) % 60)
             assert next_union(before) == (1, length)
-    # every position of the period finds a union at or before the next run
+
+
+def test_next_union_matches_a_brute_force_search_everywhere() -> None:
+    """For every position of the 1680 tick period the search equals the tick by tick one."""
     state = moons(0, 0, 0)
-    for _ in range(1950):
+    for _ in range(1680):
         offset, duration = next_union(state)
         assert offset is not None
         assert duration is not None
-        assert offset <= 1560
+        assert (offset, duration) == brute_union(state)
+        assert offset <= 1260
         advance(state)
+    assert state == moons(0, 0, 0)
 
 
 def test_step_countdown_unknown_stays_nil() -> None:
@@ -305,7 +327,7 @@ def test_step_countdown_nil_with_union_now() -> None:
 
 def test_step_countdown_nil_with_union_later() -> None:
     """Nil countdown and a union later: the countdown is set, with no announcement."""
-    assert step_countdown(moons(8, 8, 8), None, None) == (202, 2, None)
+    assert step_countdown(moons(8, 8, 8), None, None) == (52, 1, None)
 
 
 def test_step_countdown_decrements() -> None:
@@ -327,7 +349,7 @@ def test_step_countdown_during_union() -> None:
 def test_step_countdown_recomputes_at_zero_duration() -> None:
     """When the duration runs out the next union is searched."""
     state = moons(8, 8, 8)
-    assert step_countdown(state, 0, 1) == (202, 2, None)
+    assert step_countdown(state, 0, 1) == (52, 1, None)
 
 
 # text
@@ -374,7 +396,7 @@ def test_plain_plot() -> None:
     """The plot command's text: the cells in brackets and the moon name."""
     lines = plain_plot(moons(0, 0, 0), 4)
     assert lines == ["[OOOOO] black", "[OOOOO] grey", "[OOOOO] white"]
-    lines = plain_plot(moons(12, 7, 16), 3)
+    lines = plain_plot(moons(12, 7, 15), 3)
     assert lines == ["[O...] black", "[O...] grey", "[O...] white"]
 
 
@@ -451,9 +473,9 @@ def test_view_known_union_later() -> None:
     view = build_moons_view(builder(), moons(8, 8, 8), 10, COLOURS, menu)
     lines = view["body"][0]["lines"]
     assert lines[3]["spans"][0]["text"] == (
-        f"{TEXT_COLOUR}Next Union in 202 ticks (1h:41m) for 2 ticks (1m)."
+        f"{TEXT_COLOUR}Next Union in 52 ticks (26m) for 1 ticks (30s)."
     )
-    assert view["badge"][0]["text"] == " Moons: 202-2 "
+    assert view["badge"][0]["text"] == " Moons: 52-1 "
 
 
 def test_hints_open_on_first_view_only() -> None:

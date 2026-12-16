@@ -44,10 +44,11 @@ UNKNOWN_TEXT = "The cycle of one or more moons is unknown."
 # a window that opens the first time it has data; the user's shown or hidden state stands after
 MOONS_HINTS: dict[str, Any] = {"title": "Moons", "open_on_first_view": True}
 
-# the moons in the order of the rows: name, cycle, ticks up
+# the moons in the order of the rows; the cycles and ticks up are measured on the current Aardwolf
+# (the original had 50/13, 30/8 and 65/17)
 MOONS: tuple[str, ...] = ("black", "grey", "white")
-CYCLE: dict[str, int] = {"black": 50, "grey": 30, "white": 65}
-UP: dict[str, int] = {"black": 13, "grey": 8, "white": 17}
+CYCLE: dict[str, int] = {"black": 48, "grey": 28, "white": 60}
+UP: dict[str, int] = {"black": 13, "grey": 8, "white": 16}
 TOOLTIPS: dict[str, str] = {"black": "Black moon", "grey": "Grey moon", "white": "White moon"}
 
 SETTING_PLOTLENGTH = "plotlength"

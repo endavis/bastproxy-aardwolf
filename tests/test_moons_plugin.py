@@ -395,7 +395,7 @@ def test_tick_unknown_moon_no_view_and_no_note(env: Env) -> None:
 def test_tick_advances_before_the_countdown(env: Env) -> None:
     """The moons move first, so the countdown sees the new positions."""
     env.load()
-    env.known(49, 29, 64)
+    env.known(47, 27, 59)
     env.plugin._eventcb_tick()
     assert env.plugin.now == {"black": 0, "grey": 0, "white": 0}
     assert (env.plugin.countdown, env.plugin.countdowndur) == (0, 8)
@@ -406,7 +406,7 @@ def test_tick_advances_before_the_countdown(env: Env) -> None:
 def test_tick_note_every_union_tick(env: Env) -> None:
     """While the moons are up each tick tells the ticks left."""
     env.load()
-    env.known(49, 29, 64)
+    env.known(47, 27, 59)
     env.plugin._eventcb_tick()
     env.plugin._eventcb_tick()
     env.plugin._eventcb_tick()
@@ -427,7 +427,7 @@ def test_tick_countdown_to_the_union_and_recompute(env: Env) -> None:
     assert (env.plugin.countdown, env.plugin.countdowndur) == (0, 1)
     assert env.notes == ["@GThree moons are up for 1 ticks!@w"]
     env.plugin._eventcb_tick()
-    assert (env.plugin.countdown, env.plugin.countdowndur) == (201, 2)
+    assert (env.plugin.countdown, env.plugin.countdowndur) == (51, 1)
 
 
 def test_trigger_then_tick_and_tick_then_trigger(env: Env) -> None:
@@ -523,7 +523,7 @@ def test_command_plot(env: Env) -> None:
     env.load()
     result = env.command(env.plugin._command_plot)
     assert result.message == [UNKNOWN_TEXT]
-    env.known(12, 7, 16)
+    env.known(12, 7, 15)
     env.fake.settings["plotlength"] = 3
     result = env.command(env.plugin._command_plot)
     assert result.message == ["[O...] black", "[O...] grey", "[O...] white"]
@@ -534,7 +534,7 @@ def test_command_union(env: Env) -> None:
     env.load()
     assert env.command(env.plugin._command_union).message == ["nil\tnil"]
     env.known(8, 8, 8)
-    assert env.command(env.plugin._command_union).message == ["202\t2"]
+    assert env.command(env.plugin._command_union).message == ["52\t1"]
     env.known(0, 0, 0)
     assert env.command(env.plugin._command_union).message == ["0\t8"]
 
@@ -554,7 +554,7 @@ def test_command_report_with_channel(env: Env) -> None:
     result = env.command(env.plugin._command_report, channel="clan")
     assert result.success
     assert result.message == []
-    assert env.mud == ["clan Next Union in 202 ticks (1h:41m) for 2 ticks (1m)."]
+    assert env.mud == ["clan Next Union in 52 ticks (26m) for 1 ticks (30s)."]
 
 
 def test_command_report_default_channel_and_now(env: Env) -> None:

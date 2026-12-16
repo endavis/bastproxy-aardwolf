@@ -29,7 +29,7 @@ plugins and on [connect](connect.md). It has no API.
 
 ## Behaviour
 
-- **The model.** The black moon has a 50 tick cycle and is up for 13 ticks, grey 30 and 8, white 65 and 17.
+- **The model.** The black moon has a 48 tick cycle and is up for 13 ticks, grey 28 and 8, white 60 and 16. These are the values measured on the current Aardwolf, not the original's (50/13, 30/8, 65/17); the owner approved the change ([#380 comment](https://github.com/endavis/bastproxy-aardwolf/issues/380#issuecomment-7788774049)).
   A moon is up while its position is below its ticks up. A position is nothing until the plugin has seen the
   moon rise or fall; `0` is a known position.
 - **Two lines teach the position.** `You see the <moon> moon rise in the <east|west>.` puts the moon at 0;
@@ -134,7 +134,7 @@ not built, approved by the owner. A row marked "owner-approved" was approved on 
 
 | # | In the original | Here | Class |
 | :-- | :-- | :-- | :-- |
-| 1 | Moons black 50/13, grey 30/8, white 65/17; up when `(now+i) % cycle < up` | `libs` constants and `is_up` | same |
+| 1 | Moons black 50/13, grey 30/8, white 65/17; up when `(now+i) % cycle < up` | black 48/13, grey 28/8, white 60/16, measured on the current Aardwolf (owner-approved, [#380 comment](https://github.com/endavis/bastproxy-aardwolf/issues/380#issuecomment-7788774049)); same up test | swap |
 | 2 | Trigger `moonsetting`: unknown moon set to `up-1`, redraw; regex `^You notice the (black\|grey\|white) moon falling to the (ea\|we)st.$` | `_trigger_set`; regex `^You notice the (black\|grey\|white) moon starting to fall to the (ea\|we)st\.$` (Aardwolf's current wording, owner-approved, [#380 comment](https://github.com/endavis/bastproxy-aardwolf/issues/380#issuecomment-7788164834)) | swap |
 | 3 | `moonsetting` when already `up-1`: no change, no redraw | same | same |
 | 4 | `moonsetting` mismatch: `up-1`, print `moonbot: lost the <moon> moon, had to reset`, redraw | same; the text is a note to the clients | swap |
