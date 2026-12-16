@@ -1186,14 +1186,56 @@ def test_set_channels_key_starting_with_a_dash_goes_through_the_separator(env: E
     assert channels["tell"] is False
 
 
-def test_set_channels_absent_keys_stay_absent_and_ticked_are_added(env: Env) -> None:
+def second_tab_without_say_and_tell(env: Env) -> None:
     env.run("tab_add")
     del env.plugin.tabs[1].channels["say"]
     del env.plugin.tabs[1].channels["tell"]
-    assert apply(env, "t2", "say").success
+
+
+def test_dialog_lists_only_the_keys_each_tab_has(env: Env) -> None:
+    second_tab_without_say_and_tell(env)
+    view = env.plugin._provider_chat()
+    submenu = next(item for item in view["menu"] if item["label"] == "Tab Capture Settings")
+    tab_field, keys_field = submenu["items"][0]["prompt"]
+    options = {c["value"]: c["options"] for c in tab_field["choices"]}
+    assert "say" in options["t1"]
+    assert "say" not in options["t2"]
+    assert "tell" not in options["t2"]
+    assert "gossip" in options["t2"]
+    # the list itself is the union, and every fill is one of the tab's own options
+    assert "say" in [c["value"] for c in keys_field["choices"]]
+    assert all(set(c["fill"]) <= set(c["options"]) for c in tab_field["choices"])
+
+
+def test_set_channels_from_a_dialog_cannot_add_a_key_the_tab_lacks(env: Env) -> None:
+    second_tab_without_say_and_tell(env)
+    result = apply(env, "t2", "say", "gossip")
+    assert not result.success
+    assert result.message == ["Unknown channel: say"]
+    assert "say" not in env.plugin.tabs[1].channels
+    assert apply(env, "t2", "gossip").success
     channels = env.plugin.tabs[1].channels
-    assert channels["say"] is True
+    assert channels["gossip"] is True
+    assert channels["chant"] is False
+    assert "say" not in channels
     assert "tell" not in channels
+
+
+def test_set_channels_typed_may_add_a_key_the_tab_lacks(env: Env) -> None:
+    second_tab_without_say_and_tell(env)
+    assert env.run("tab_set_channels", "t2", "say").success
+    assert env.plugin.tabs[1].channels["say"] is True
+
+
+def test_set_channels_each_tab_is_applied_against_its_own_shown_keys(env: Env) -> None:
+    second_tab_without_say_and_tell(env)
+    args, _ = dialog(env)
+    assert env.run("tab_set_channels", *args, "t1", "say").success
+    assert env.run("tab_set_channels", *args, "t2", "gossip").success
+    assert env.plugin.tabs[0].channels["say"] is True
+    assert env.plugin.tabs[0].channels["gossip"] is False
+    assert env.plugin.tabs[1].channels["gossip"] is True
+    assert "say" not in env.plugin.tabs[1].channels
 
 
 def test_set_channels_untouched_dialog_changes_nothing(env: Env) -> None:

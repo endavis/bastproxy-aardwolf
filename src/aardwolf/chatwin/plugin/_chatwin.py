@@ -50,8 +50,9 @@ from ..libs import (
     build_tab_menu,
     build_view,
     capture_choices,
+    capture_digest,
+    capture_tab_options,
     captured_channels,
-    choices_digest,
     echo_cmd,
     find_command_tab,
     find_tab,
@@ -99,7 +100,7 @@ class ChatwinPlugin(BasePlugin):
         # the tab a client is asked to show: one value for every client
         self.selected_tab = pick_selected(self.tabs, self.store.get(STORE_SELECTED))
         # the keys of the capture dialogs built lately, by digest: channels, then non-channels
-        self.shown: dict[bool, dict[str, list[str]]] = {False: {}, True: {}}
+        self.shown: dict[bool, dict[str, dict[str, list[str]]]] = {False: {}, True: {}}
         self._provider_added = False
         # the scrollback is not saved to disk, but survives a reload
         self.attributes_to_save_on_reload = ["tabs", "next_id", "selected_tab"]
@@ -398,10 +399,11 @@ class ChatwinPlugin(BasePlugin):
         from before a reload, falls back to the current list.
         """
         values = [value for value, _ in capture_choices(self.tabs, nonchannel)]
-        digest = choices_digest(values)
+        options = capture_tab_options(self.tabs, values, nonchannel)
+        digest = capture_digest(values, options)
         shown = self.shown[nonchannel]
         shown.pop(digest, None)
-        shown[digest] = values
+        shown[digest] = options
         while len(shown) > MAX_SHOWN:
             del shown[next(iter(shown))]
 
@@ -611,7 +613,9 @@ class ChatwinPlugin(BasePlugin):
             return self._not_found()
         args = self._args()
         current = [value for value, _ in capture_choices(self.tabs, nonchannel)]
-        values = self.shown[nonchannel].get(str(args.get("listed") or ""), current)
+        # a dialog shows the keys its tab has; a typed command may name any key of the list
+        remembered = self.shown[nonchannel].get(str(args.get("listed") or ""), {})
+        values = remembered.get(self.tabs[index].id, current)
         keys = [str(key) for key in args.get("keys") or []]
         unknown = [key for key in keys if key not in values]
         if unknown:

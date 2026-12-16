@@ -167,7 +167,7 @@ MAX_MENU_ITEMS = 32
 MAX_MENU_LABEL = 64
 # a capture item that would take more than this of a view is display-only, so the scrollback
 # always has room
-CAPTURE_ITEM_BUDGET = MAX_VIEW_BYTES // 4
+CAPTURE_ITEM_BUDGET = MAX_VIEW_BYTES // 3
 # the core's limits of a prompt: text of a field, choices of a dropdown
 MAX_PROMPT_TEXT = 128
 MAX_PROMPT_CHOICES = 64
@@ -490,7 +490,12 @@ class _ViewBuilder(Protocol):
         placeholder: str | None = None,
         default: str | Sequence[str] | None = None,
         required: bool = True,
-        choices: Sequence[tuple[str, str] | tuple[str, str, str | Sequence[str]]] | None = None,
+        choices: Sequence[
+            tuple[str, str]
+            | tuple[str, str, str | Sequence[str]]
+            | tuple[str, str, str | Sequence[str] | None, Sequence[str]]
+        ]
+        | None = None,
         default_selected_tab: bool = False,
         default_from: str | None = None,
         multiple: bool = False,
@@ -697,20 +702,41 @@ def capture_choices(tabs: Sequence[Tab], nonchannel: bool) -> list[tuple[str, st
     return labelled[:MAX_CAPTURE_CHOICES]
 
 
-def choices_digest(values: Sequence[str]) -> str:
-    """Return 12 hex characters naming a list of values, to tell a stale dialog from a fresh one."""
+def choices_digest(values: Sequence[object]) -> str:
+    """Return 12 hex characters naming a list, to tell a stale dialog from a fresh one."""
     return hashlib.sha256(json.dumps(list(values)).encode("utf-8")).hexdigest()[:12]
+
+
+def capture_tab_options(
+    tabs: Sequence[Tab], values: Sequence[str], nonchannel: bool
+) -> dict[str, list[str]]:
+    """Return, for each tab the dropdown offers, the listed keys the tab has, in list order."""
+    options: dict[str, list[str]] = {}
+    for tab in tabs[:MAX_PROMPT_CHOICES]:
+        captures = tab.nonchannels if nonchannel else tab.channels
+        options[tab.id] = [value for value in values if value in captures]
+    return options
+
+
+def capture_digest(values: Sequence[str], options: Mapping[str, Sequence[str]]) -> str:
+    """Return the digest of a dialog: its list of keys and the keys each tab shows."""
+    return choices_digest([list(values), [[ident, list(keys)] for ident, keys in options.items()]])
 
 
 def capture_tab_choices(
     tabs: Sequence[Tab], values: Sequence[str], nonchannel: bool
-) -> list[tuple[str, str, Sequence[str]]]:
-    """Return the dropdown choices of the tabs, each filled with the listed keys it captures."""
-    choices: list[tuple[str, str, Sequence[str]]] = []
+) -> list[tuple[str, str, Sequence[str], Sequence[str]]]:
+    """Return the dropdown choices of the tabs.
+
+    Each has the keys the tab captures as its fill (what is ticked) and the keys the tab has as its
+    ``options`` (what the list shows), so a tick can never add a key the tab lacks.
+    """
+    options = capture_tab_options(tabs, values, nonchannel)
+    choices: list[tuple[str, str, Sequence[str], Sequence[str]]] = []
     for number, tab in enumerate(tabs[:MAX_PROMPT_CHOICES], start=1):
         captures = tab.nonchannels if nonchannel else tab.channels
-        fill = [value for value in values if captures.get(value, False)]
-        choices.append((tab.id, prompt_text(tab.name or str(number)), fill))
+        fill = [value for value in options[tab.id] if captures.get(value, False)]
+        choices.append((tab.id, prompt_text(tab.name or str(number)), fill, options[tab.id]))
     return choices
 
 
@@ -720,8 +746,10 @@ def build_capture_menu(
     """Return the Tab Capture Settings submenu: dialogs that set the captures of one tab.
 
     Each dialog has a Tab dropdown and a multi-select list of the channels, or of the non-channel
-    chats, ticked as the chosen tab captures them. The fixed args are the digest of the list, which
-    the plugin maps back to the keys the dialog showed, and ``--``, so a key that starts with
+    chats. The list holds every key some tab has, but each tab choice carries ``options``, the keys
+    that tab has, so the dialog shows only the chosen tab's own keys, ticked as it captures them.
+    The fixed args are the digest of the dialog, which the plugin maps back to the keys each tab
+    showed, and ``--``, so a key that starts with
     ``-`` is not an option. An item with nothing to list is display-only. One that would take more
     than ``CAPTURE_ITEM_BUDGET`` is display-only too, with a line that says why and gives the
     typed command.
@@ -735,10 +763,11 @@ def build_capture_menu(
         values = [value for value, _ in choices]
         item = [builder.menu_item(label)]
         if choices:
+            options = capture_tab_options(tabs, values, nonchannel)
             full = builder.menu_item(
                 label,
                 cmd(name),
-                ["--listed", choices_digest(values), "--"],
+                ["--listed", capture_digest(values, options), "--"],
                 prompt=[
                     builder.prompt_field(
                         "tab",

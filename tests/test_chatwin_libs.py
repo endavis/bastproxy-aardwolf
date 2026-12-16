@@ -33,7 +33,9 @@ from aardwolf.chatwin.libs import (
     build_tab_menu,
     build_view,
     capture_choices,
+    capture_digest,
     capture_tab_choices,
+    capture_tab_options,
     captured_channels,
     choices_digest,
     echo_cmd,
@@ -710,6 +712,27 @@ def test_capture_tab_choices_fill_is_what_the_tab_captures() -> None:
     assert "tell" in first[2]
     assert "tell" not in second[2]
     assert list(first[2]) == [value for value in values if value != "say"]
+    assert list(first[3]) == values
+
+
+def test_capture_tab_options_are_the_keys_the_tab_has() -> None:
+    tabs = tabs_of(2)
+    del tabs[1].channels["say"]
+    values = [value for value, _ in capture_choices(tabs, False)]
+    options = capture_tab_options(tabs, values, False)
+    assert set(options) == {"t1", "t2"}
+    assert "say" in options["t1"]
+    assert "say" not in options["t2"]
+    assert options["t1"] == values
+
+
+def test_capture_digest_tracks_the_list_and_each_tab_keys() -> None:
+    tabs = tabs_of(2)
+    values = [value for value, _ in capture_choices(tabs, False)]
+    base = capture_digest(values, capture_tab_options(tabs, values, False))
+    assert len(base) == 12
+    del tabs[1].channels["say"]
+    assert capture_digest(values, capture_tab_options(tabs, values, False)) != base
 
 
 def test_capture_menu_shape() -> None:
@@ -721,7 +744,8 @@ def test_capture_menu_shape() -> None:
     assert nonchannels["command"] == cmd("tab_set_nonchannels")
     for item, nonchannel in ((channels, False), (nonchannels, True)):
         values = [value for value, _ in capture_choices(tabs, nonchannel)]
-        assert item["args"] == ["--listed", choices_digest(values), "--"]
+        options = capture_tab_options(tabs, values, nonchannel)
+        assert item["args"] == ["--listed", capture_digest(values, options), "--"]
         tab_field, keys_field = item["prompt"]
         assert tab_field["name"] == "tab"
         assert tab_field["default_selected_tab"] is True
