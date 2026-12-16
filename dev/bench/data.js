@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797333998926,
+  "lastUpdate": 1797441544389,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7257,6 +7257,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.5191583519688076e-7",
             "extra": "mean: 4.672389718655181 usec\nrounds: 111075"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "fdc3fc9ac6866101b335dc939598f372ffff8c02",
+          "message": "feat: pick a Communication Log tab's captures from the window menu (merges PR #429, addresses #414)\n\n* chore: move the core pin to the multi-select prompt field\n\nAddresses #414\n\nThe Tab Capture Settings dialogs of the Communication Log need the\nmulti-select prompt field of bastproxy core (endavis/bastproxy#1086),\nwhich the pinned commit 55f7e26b lacks. Move the pin to f74952cd.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: pick a Communication Log tab's captures from the window menu\n\nAddresses #414\n\nA Tab Capture Settings submenu holds Edit Channel Captures and Edit\nNon-channel Captures, as in the original window. Each opens a dialog\nwith a Tab dropdown that starts on the shown tab and a multi-select\nlist ticked from the chosen tab's captures. OK applies all ticks at\nonce through the new tab_set_channels and tab_set_nonchannels\ncommands; Cancel changes nothing.\n\n- A stale list (a channel learned while the dialog was open) refuses\n  the change, so nothing is turned off unseen.\n- An item that would not fit in a quarter of the view is shown\n  display-only, so scrollback always has room.\n- Needs a web client with multi-select support\n  (bastproxy-webclient#202).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: apply capture dialogs to the keys they showed, and place the submenu\n\nAddresses #414\n\nFollows the parity review decisions recorded on #414.\n\n- OK changes only the keys the dialog showed: ticked on, unticked off.\n  A channel learned while the dialog was open keeps its capture. The\n  plugin maps the --listed digest back to the shown keys (last 16\n  lists); the stale-list refusal is gone.\n- An oversized dialog is replaced by two display-only lines that say\n  why and give the typed command.\n- Tab Capture Settings sits right after Name This Tab.\n- The docs describe the union list truthfully, add the parity row and\n  name the pending per-tab list gap (bastproxy#1098,\n  bastproxy-webclient#216).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* chore: move the core pin to the per-choice option lists\n\nAddresses #414\n\nThe capture dialogs of the Communication Log need the per-choice\n`options` of a prompt field (endavis/bastproxy#1098), which the pinned\ncommit f74952cd lacks. Move the pin to 21fec2fc. Only the bastproxy\nentry of uv.lock changes.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* feat: list only the picked tab's own keys in the capture dialogs\n\nAddresses #414\n\nEach Tab choice of the Edit Channel Captures and Edit Non-channel\nCaptures dialogs now carries `options` (bastproxy#1098): the keys that\ntab has. The list itself stays the union of every tab's keys, as the\nlabel master list, so a client shows only the picked tab's own keys\nand a tick can never add a key the tab lacks.\n\n- The --listed digest now covers the list and each tab's own keys; the\n  plugin remembers them per tab, so OK still changes only the keys the\n  dialog showed for that tab. A typed command may still name any key of\n  the list.\n- The size guard threshold is a third of the view limit: the options\n  grow an item, and 64 tabs with the default channels take about 65 KB.\n- The docs drop the pending platform gap, fix the text on keys a tab\n  lacks and note that a client older than bastproxy-webclient#218 shows\n  the whole list.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-16T17:18:24Z",
+          "tree_id": "45617e0c51542cce7e882453eb720568272ac2dd",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/fdc3fc9ac6866101b335dc939598f372ffff8c02"
+        },
+        "date": 1797441543112,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4255775.337616358,
+            "unit": "iter/sec",
+            "range": "stddev: 1.6878346570143533e-8",
+            "extra": "mean: 234.9748096806482 nsec\nrounds: 43716"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 211161.47511928,
+            "unit": "iter/sec",
+            "range": "stddev: 5.343608961892947e-7",
+            "extra": "mean: 4.7357123236382215 usec\nrounds: 110706"
           }
         ]
       }
