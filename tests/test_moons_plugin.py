@@ -9,9 +9,6 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock
 
 import pytest
-from bastproxy.libs.records import NetworkData
-from bastproxy.libs.webview import MAX_MENU_ITEMS, validate_view
-from bastproxy.plugins.core.commands import CommandResult
 
 import aardwolf
 from aardwolf.moons.libs import (
@@ -24,6 +21,9 @@ from aardwolf.moons.libs import (
 )
 
 if TYPE_CHECKING:
+    from bastproxy.libs.records import NetworkData
+    from bastproxy.plugins.core.commands import CommandResult
+
     from aardwolf.moons.plugin._moons import MoonsPlugin
 
 PLUGIN_ID = "plugins.aardwolf.moons"
@@ -130,7 +130,7 @@ class Env:
         self.fake.record = {"groups": (moon, "ea")}
         self.plugin._trigger_set() if trigger == "set" else self.plugin._trigger_rise()
 
-    def command(self, handler: Callable[[], CommandResult], **args: object) -> CommandResult:
+    def command(self, handler: Callable[[], "CommandResult"], **args: object) -> "CommandResult":
         """Run a command handler with these arguments."""
         self.fake.args = dict(args)
         return handler()
@@ -143,6 +143,8 @@ class Env:
         """Return the window as the provider serves it."""
         assert self.fake.snapshot is not None
         view = self.fake.snapshot()
+        from bastproxy.libs.webview import validate_view
+
         validate_view(view)
         assert isinstance(view, dict)
         return view
@@ -158,14 +160,14 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Env]:
     mud: list[str] = []
 
     class FakeClient:
-        def __init__(self, message: NetworkData) -> None:
+        def __init__(self, message: "NetworkData") -> None:
             self.message = message
 
         def __call__(self) -> None:
             notes.extend(str(item.line) for item in self.message)
 
     class FakeMud:
-        def __init__(self, message: NetworkData) -> None:
+        def __init__(self, message: "NetworkData") -> None:
             self.message = message
 
         def __call__(self) -> None:
@@ -508,6 +510,8 @@ def test_window_menu_validates_with_background_set(env: Env) -> None:
     view = env.view()
     count = len(view["menu"]) + sum(len(item.get("items", [])) for item in view["menu"])
     assert count == 25
+    from bastproxy.libs.webview import MAX_MENU_ITEMS
+
     assert count <= MAX_MENU_ITEMS
 
 

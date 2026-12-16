@@ -8,7 +8,22 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
-from bastproxy.libs.webview import MAX_WINDOW_LINES, PROMPT_COLOUR_RE, WINDOW_POSITIONS
+# Copies of core's `bastproxy.libs.webview` constants: a libs module imports no bastproxy, so
+# collecting its tests needs no BASTPROXY_HOME; a test checks the copies against core.
+PROMPT_COLOUR_PATTERN = r"@(?:[krgybmcwDRGYBMCW]|x(?:[01][0-9]{2}|2[0-4][0-9]|25[0-5]))"
+PROMPT_COLOUR_RE = re.compile(PROMPT_COLOUR_PATTERN)
+MAX_WINDOW_LINES = 1000
+WINDOW_POSITIONS = (
+    "top_left",
+    "top",
+    "top_right",
+    "left",
+    "center",
+    "right",
+    "bottom_left",
+    "bottom",
+    "bottom_right",
+)
 
 # the trigger regexes of the original, character for character (the unescaped . and the unused
 # (ea|we) group included)

@@ -1,16 +1,12 @@
 """Tests for the pure helpers of the moons plugin."""
 
 import re
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from bastproxy.libs.webview import (
-    MAX_MENU_ITEMS,
-    WINDOW_POSITIONS,
-    ViewBuilder,
-    validate_view,
-)
 
+import aardwolf.moons.libs
 from aardwolf.moons.libs import (
     COLOUR_SETTINGS,
     CYCLE,
@@ -21,6 +17,7 @@ from aardwolf.moons.libs import (
     TEXT_COLOUR,
     UNKNOWN_TEXT,
     UP,
+    WINDOW_POSITIONS,
     Moons,
     advance,
     all_known,
@@ -47,6 +44,9 @@ from aardwolf.moons.libs import (
     union_message,
 )
 
+if TYPE_CHECKING:
+    from bastproxy.libs.webview import ViewBuilder
+
 COLOURS = {"black": "@x017", "white": "@W", "grey": "@x242", "three": "@G", "three_bg": ""}
 
 
@@ -55,8 +55,17 @@ def moons(black: int | None, grey: int | None, white: int | None) -> Moons:
     return {"black": black, "grey": grey, "white": white}
 
 
-def builder() -> ViewBuilder:
+def validate_view(view: dict[str, Any]) -> None:
+    """Check a view with core's validator; bastproxy is imported here, not at collection."""
+    from bastproxy.libs.webview import validate_view as core_validate
+
+    core_validate(view)
+
+
+def builder() -> "ViewBuilder":
     """Return a real ViewBuilder with a converter that keeps the text as one span."""
+    from bastproxy.libs.webview import ViewBuilder
+
     return ViewBuilder(lambda text: [{"text": text, "fg": None, "bg": None, "bold": False}])
 
 
@@ -448,6 +457,8 @@ def test_menu_has_25_entries_and_validates() -> None:
     """The menu has 25 entries, within the core's cap, and passes the real validator."""
     menu = build_menu(builder(), cmd, dict.fromkeys(COLOUR_SETTINGS, ""))
     assert len(_walk(menu)) == 25
+    from bastproxy.libs.webview import MAX_MENU_ITEMS
+
     assert len(_walk(menu)) <= MAX_MENU_ITEMS
     view = build_moons_view(builder(), moons(0, 0, 0), 66, COLOURS, menu)
     validate_view(view)
@@ -595,3 +606,23 @@ def test_position_value_and_label() -> None:
     for bad in ("", "middle", "TOP", None, 3):
         assert position_value(bad) is None
     assert position_label("top_left") == "Top Left"
+
+
+def test_constants_copy_core() -> None:
+    """The copies of core's constants in the libs equal core's."""
+    from bastproxy.libs import webview
+
+    from aardwolf.moons.libs import MAX_WINDOW_LINES, PROMPT_COLOUR_PATTERN
+
+    assert PROMPT_COLOUR_PATTERN == webview.PROMPT_COLOUR_PATTERN
+    assert MAX_WINDOW_LINES == webview.MAX_WINDOW_LINES
+    assert WINDOW_POSITIONS == webview.WINDOW_POSITIONS
+
+
+def test_libs_import_no_bastproxy() -> None:
+    """The libs module needs no bastproxy, so collecting its tests needs no BASTPROXY_HOME."""
+    source = Path(aardwolf.moons.libs.__file__ or "").parent
+    for path in source.glob("*.py"):
+        assert (
+            "import bastproxy" not in path.read_text() and "from bastproxy" not in path.read_text()
+        )
