@@ -40,7 +40,8 @@ plugins and on [connect](connect.md). It has no API.
   (owner-approved, [#380 comment](https://github.com/endavis/bastproxy-aardwolf/issues/380#issuecomment-7788164834)). The original's wording no longer matches.
 - **Ticks.** The plugin asks for the GMCP `Comm` module (`Comm 1`) and listens to the `comm.tick` event
   (`ev_libs.net.mud_gmcp_comm.tick`). Each tick moves the known moons one position on, then steps the
-  countdown to the next union. While the moons are up, each tick tells the clients `Three moons are up for N
+  countdown to the next union. A rise or fall line that moves a moon clears the countdown, so the next tick
+  recomputes it ([#380 comment](https://github.com/endavis/bastproxy-aardwolf/issues/380#issuecomment-7788822923)). While the moons are up, each tick tells the clients `Three moons are up for N
   ticks!` (N is the ticks left) and redraws the window.
 - **The window.** Three rows, Black, Grey and White, with no label (each has a tooltip naming the moon):
   `[`, `plotlength + 1` cells and `]`. A cell is an `O` in the colour of the moon where it is up, a `.`
@@ -141,7 +142,7 @@ not built, approved by the owner. A row marked "owner-approved" was approved on 
 | 5 | Trigger `moonrising`: unknown moon set to 0, redraw; regex `^You see the (black\|grey\|white) moon rising in the (ea\|we)st.$` | `_trigger_rise`; regex `^You see the (black\|grey\|white) moon rise in the (ea\|we)st\.$` (Aardwolf's current wording, owner-approved, [#380 comment](https://github.com/endavis/bastproxy-aardwolf/issues/380#issuecomment-7788164834)) | swap |
 | 6 | `moonrising` with the moon at 0: no change | same | same |
 | 7 | `moonrising` mismatch: 0, the lost message, redraw | same; a note | swap |
-| 8 | The triggers never touch the countdown (stale until the run ends) | kept (owner-approved) | choice |
+| 8 | The triggers never touch the countdown (stale until the run ends) | a trigger that moves a moon (a first-time set and a lost-moon reset included) clears the countdown; the next tick recomputes it, so the note agrees with the window (owner-approved, replaces Q9, [#380 comment](https://github.com/endavis/bastproxy-aardwolf/issues/380#issuecomment-7788822923)). A trigger that changes nothing leaves it | choice |
 | 9 | `OnPluginBroadcast` of the GMCP handler with `comm.tick` | event `ev_libs.net.mud_gmcp_comm.tick`, `Comm 1` asked for | swap |
 | 10 | `ontick`: each known moon `(now+1) % cycle`, before the countdown | `advance` | same |
 | 11 | countdown nil: `nextunion()`, note when `countdown == 0 and dur > 0`; nil while a moon is unknown | `step_countdown` | same |

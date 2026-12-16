@@ -356,15 +356,59 @@ def test_rise_mismatch_notes_the_loss(env: Env) -> None:
     assert env.fake.changes == [(PLUGIN_ID, "window")]
 
 
-def test_triggers_do_not_touch_the_countdown(env: Env) -> None:
-    """Neither line changes the countdown, even after a lost moon."""
+def test_trigger_that_changes_nothing_leaves_the_countdown(env: Env) -> None:
+    """A line that finds the moon where it was expected does not touch the countdown."""
     env.load()
-    env.known(5, 5, 5)
+    env.known(0, 7, 5)
     env.plugin.countdown = 7
     env.plugin.countdowndur = 3
     env.line("rise", "black")
     env.line("set", "grey")
     assert (env.plugin.countdown, env.plugin.countdowndur) == (7, 3)
+    assert env.fake.changes == []
+
+
+def prime_countdown(env: Env, countdown: int, duration: int) -> None:
+    """Set the countdown state; a helper so a type checker keeps the attribute type wide."""
+    env.plugin.countdown = countdown
+    env.plugin.countdowndur = duration
+
+
+@pytest.mark.parametrize(
+    ("trigger", "moon", "known"),
+    [
+        ("rise", "black", (None, 5, 5)),
+        ("set", "grey", (5, None, 5)),
+        ("rise", "white", (5, 5, 3)),
+        ("set", "black", (5, 5, 5)),
+    ],
+)
+def test_trigger_that_moves_a_moon_clears_the_countdown(
+    env: Env, trigger: str, moon: str, known: tuple[int | None, int | None, int | None]
+) -> None:
+    """A first-time set and a lost-moon reset both clear the countdown."""
+    env.load()
+    env.plugin.now = dict(zip(("black", "grey", "white"), known, strict=True))
+    prime_countdown(env, 7, 3)
+    env.line(trigger, moon)
+    assert (env.plugin.countdown, env.plugin.countdowndur) == (None, None)
+    assert env.fake.changes == [(PLUGIN_ID, "window")]
+
+
+def test_lost_moon_mid_union_uses_the_recomputed_duration(env: Env) -> None:
+    """After a reset in the middle of a union the next tick announces the recomputed length."""
+    env.load()
+    env.known(3, 3, 3)
+    env.plugin.countdown = 0
+    env.plugin.countdowndur = 9
+    env.line("rise", "black")
+    assert env.notes == ["moonbot: lost the black moon, had to reset"]
+    env.plugin._eventcb_tick()
+    # the moons are at 1, 4 and 4: the grey moon is up for 4 more ticks (4 to 7)
+    assert env.plugin.now == {"black": 1, "grey": 4, "white": 4}
+    assert (env.plugin.countdown, env.plugin.countdowndur) == (0, 4)
+    assert env.notes[-1] == "@GThree moons are up for 4 ticks!@w"
+    assert "3 moons are up for 4 ticks" in str(env.view())
 
 
 def test_trigger_with_no_groups_is_ignored(env: Env) -> None:

@@ -197,7 +197,11 @@ class MoonsPlugin(BasePlugin):
         return None
 
     def _moon_line(self, apply: Callable[[Moons, str], tuple[bool, bool]]) -> None:
-        """Apply a moon line to the state; redraw when it changed, tell when a moon was lost."""
+        """Apply a moon line to the state; redraw when it changed, tell when a moon was lost.
+
+        A moon that moved clears the countdown, so the next tick recomputes it from the moons and
+        the note agrees with the window (owner-approved, replaces the original's stale countdown).
+        """
         moon = self._moon()
         if moon is None:
             return
@@ -205,6 +209,8 @@ class MoonsPlugin(BasePlugin):
         if lost:
             self._client([lost_note(moon)])
         if changed:
+            self.countdown = None
+            self.countdowndur = None
             self._changed()
 
     def _trigger_set(self) -> None:
