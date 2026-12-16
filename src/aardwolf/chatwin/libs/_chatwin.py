@@ -1,5 +1,6 @@
 """Pure helpers for the chatwin plugin: the tabs, the chat text, the log and the view."""
 
+import hashlib
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -164,9 +165,14 @@ MAX_VIEW_BYTES = 262_144
 VIEW_MARGIN = 16_384
 MAX_MENU_ITEMS = 32
 MAX_MENU_LABEL = 64
+# a capture item that would take more than this of a view is display-only, so the scrollback
+# always has room
+CAPTURE_ITEM_BUDGET = MAX_VIEW_BYTES // 4
 # the core's limits of a prompt: text of a field, choices of a dropdown
 MAX_PROMPT_TEXT = 128
 MAX_PROMPT_CHOICES = 64
+# a multi-select list holds more: the core allows 256 choices
+MAX_CAPTURE_CHOICES = 256
 MAX_TAB_NAME = 128
 BYTES_PER_MB = 1048576
 
@@ -482,11 +488,12 @@ class _ViewBuilder(Protocol):
         label: str,
         *,
         placeholder: str | None = None,
-        default: str | None = None,
+        default: str | Sequence[str] | None = None,
         required: bool = True,
-        choices: Sequence[tuple[str, str] | tuple[str, str, str]] | None = None,
+        choices: Sequence[tuple[str, str] | tuple[str, str, str | Sequence[str]]] | None = None,
         default_selected_tab: bool = False,
         default_from: str | None = None,
+        multiple: bool = False,
     ) -> dict[str, Any]:
         """A field of a prompt."""
         ...
@@ -664,6 +671,93 @@ def build_tab_menu(
         remove_item = builder.menu_item("Remove This Tab", cmd("tab_remove"), [], prompt=[pick()])
     clear_item = builder.menu_item("Clear Tab", cmd("tab_clear"), [], prompt=[pick()])
     return [name_item, remove_item, clear_item]
+
+
+def _valid_key(key: str) -> bool:
+    """Return True when a capture key can be a prompt value: one line of 1 to 128 characters."""
+    return bool(key) and prompt_text(key) == key
+
+
+def capture_choices(tabs: Sequence[Tab], nonchannel: bool) -> list[tuple[str, str]]:
+    """Return the ``(key, label)`` choices of the capture list: the keys of every tab.
+
+    Channels are sorted by key; non-channels by label, any case, and show their label. A key a
+    prompt cannot carry is left out, and at most ``MAX_CAPTURE_CHOICES`` are kept.
+    """
+    keys = {
+        key
+        for tab in tabs
+        for key in (tab.nonchannels if nonchannel else tab.channels)
+        if _valid_key(key)
+    }
+    if not nonchannel:
+        return [(key, key) for key in sorted(keys)][:MAX_CAPTURE_CHOICES]
+    labelled = [(key, prompt_text(NONCHANNEL_LABELS.get(key, key)) or key) for key in keys]
+    labelled.sort(key=lambda pair: (pair[1].casefold(), pair[0]))
+    return labelled[:MAX_CAPTURE_CHOICES]
+
+
+def choices_digest(values: Sequence[str]) -> str:
+    """Return 12 hex characters naming a list of values, to tell a stale dialog from a fresh one."""
+    return hashlib.sha256(json.dumps(list(values)).encode("utf-8")).hexdigest()[:12]
+
+
+def capture_tab_choices(
+    tabs: Sequence[Tab], values: Sequence[str], nonchannel: bool
+) -> list[tuple[str, str, Sequence[str]]]:
+    """Return the dropdown choices of the tabs, each filled with the listed keys it captures."""
+    choices: list[tuple[str, str, Sequence[str]]] = []
+    for number, tab in enumerate(tabs[:MAX_PROMPT_CHOICES], start=1):
+        captures = tab.nonchannels if nonchannel else tab.channels
+        fill = [value for value in values if captures.get(value, False)]
+        choices.append((tab.id, prompt_text(tab.name or str(number)), fill))
+    return choices
+
+
+def build_capture_menu(
+    builder: _ViewBuilder, cmd: Callable[[str], str], tabs: Sequence[Tab]
+) -> list[dict[str, Any]]:
+    """Return the Tab Capture Settings submenu: dialogs that set the captures of one tab.
+
+    Each dialog has a Tab dropdown and a multi-select list of the channels, or of the non-channel
+    chats, ticked as the chosen tab captures them. The fixed args are the digest of the list and
+    ``--``, so a stale list is refused and a key that starts with ``-`` is not an option. An item
+    is display-only when it has nothing to list or would take more than ``CAPTURE_ITEM_BUDGET``.
+    """
+    items: list[dict[str, Any]] = []
+    for label, name, nonchannel in (
+        ("Edit Channel Captures", "tab_set_channels", False),
+        ("Edit Non-channel Captures", "tab_set_nonchannels", True),
+    ):
+        choices = capture_choices(tabs, nonchannel)
+        values = [value for value, _ in choices]
+        item = builder.menu_item(label)
+        if choices:
+            full = builder.menu_item(
+                label,
+                cmd(name),
+                ["--listed", choices_digest(values), "--"],
+                prompt=[
+                    builder.prompt_field(
+                        "tab",
+                        "Tab",
+                        choices=capture_tab_choices(tabs, values, nonchannel),
+                        default_selected_tab=True,
+                    ),
+                    builder.prompt_field(
+                        "keys",
+                        "Non-channel chats" if nonchannel else "Channels",
+                        required=False,
+                        choices=choices,
+                        default_from="tab",
+                        multiple=True,
+                    ),
+                ],
+            )
+            if view_size(full) <= CAPTURE_ITEM_BUDGET:
+                item = full
+        items.append(item)
+    return [builder.menu_item("Tab Capture Settings", items=items)]
 
 
 def echo_cmd(name: str) -> str:

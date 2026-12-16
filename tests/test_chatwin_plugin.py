@@ -22,6 +22,7 @@ from aardwolf.chatwin.libs import (
     CHAT_HINTS,
     DATE_FORMATS,
     INIT_CHANNEL_KEYS,
+    INIT_NONCHANNEL_KEYS,
     NONCHANNEL_TRIGGERS,
     NOT_FOUND,
 )
@@ -1073,3 +1074,174 @@ def test_view_validates_after_add_rename_remove(env: Env) -> None:
     env.run("tab_name", "t1", "n" * 128)
     env.run("tab_remove", "t2")
     assert selected(env) == "t1"
+
+
+# the tab capture dialogs
+
+
+def dialog(env: Env, nonchannel: bool = False) -> tuple[list[str], list[str]]:
+    """The fixed args and the listed values of a dialog, as the window menu offers them."""
+    view = env.plugin._provider_chat()
+    submenu = next(item for item in view["menu"] if item["label"] == "Tab Capture Settings")
+    item = submenu["items"][1 if nonchannel else 0]
+    values = [choice["value"] for choice in item["prompt"][1]["choices"]]
+    return list(item["args"]), values
+
+
+def apply(env: Env, tab: str, *keys: str, nonchannel: bool = False) -> "CommandResult":
+    """Run the dialog's command as a client does: fixed args, then the tab, then the ticks."""
+    args, _ = dialog(env, nonchannel)
+    name = "tab_set_nonchannels" if nonchannel else "tab_set_channels"
+    return env.run(name, *args, tab, *keys)
+
+
+def test_menu_has_the_capture_submenu(env: Env) -> None:
+    view = env.plugin._provider_chat()
+    labels = [item["label"] for item in view["menu"]]
+    assert labels.index("Tab Capture Settings") == labels.index("Clear Tab") + 1
+    submenu = view["menu"][labels.index("Tab Capture Settings")]
+    assert [item["label"] for item in submenu["items"]] == [
+        "Edit Channel Captures",
+        "Edit Non-channel Captures",
+    ]
+    assert submenu["items"][0]["command"] == "#bp.aardwolf.chatwin.tab_set_channels"
+    assert submenu["items"][1]["command"] == "#bp.aardwolf.chatwin.tab_set_nonchannels"
+
+
+def test_set_channels_sets_exactly_the_ticked_ones(env: Env) -> None:
+    result = apply(env, "t1", "say", "tell")
+    assert result.success
+    channels = env.plugin.tabs[0].channels
+    assert {key for key, flag in channels.items() if flag} == {"say", "tell"}
+    assert all(key in channels for key in INIT_CHANNEL_KEYS)
+    assert env.fake.changes == [(PLUGIN_ID, "chat")]
+    env.comm("lost", "gossip")
+    env.comm("kept", "say")
+    assert len(env.lines()) == 1
+
+
+def test_set_channels_leaves_other_tabs_untouched(env: Env) -> None:
+    env.run("tab_add")
+    before = dict(env.plugin.tabs[1].channels)
+    apply(env, "t1", "say")
+    assert env.plugin.tabs[1].channels == before
+
+
+def test_set_channels_with_nothing_ticked_turns_all_off(env: Env) -> None:
+    assert apply(env, "t1").success
+    assert not any(env.plugin.tabs[0].channels.values())
+
+
+def test_set_channels_unknown_key_refuses_everything(env: Env) -> None:
+    before = dict(env.plugin.tabs[0].channels)
+    result = apply(env, "t1", "say", "nosuch")
+    assert not result.success
+    assert env.plugin.tabs[0].channels == before
+    assert env.fake.changes == []
+
+
+def test_set_channels_stale_digest_refuses_the_change(env: Env) -> None:
+    args, _ = dialog(env)
+    env.comm("hello", "newchan")
+    before = dict(env.plugin.tabs[0].channels)
+    result = env.run("tab_set_channels", *args, "t1", "say")
+    assert not result.success
+    assert result.message == ["The list changed since the dialog opened; open it again."]
+    assert env.plugin.tabs[0].channels == before
+    # a fresh dialog lists the new channel and works
+    assert "newchan" in dialog(env)[1]
+    assert apply(env, "t1", "say").success
+    assert env.plugin.tabs[0].channels["newchan"] is False
+
+
+def test_set_channels_key_starting_with_a_dash_goes_through_the_separator(env: Env) -> None:
+    env.comm("hi", "-x")
+    assert "-x" in dialog(env)[1]
+    assert apply(env, "t1", "-x", "say").success
+    channels = env.plugin.tabs[0].channels
+    assert channels["-x"] is True
+    assert channels["say"] is True
+    assert channels["tell"] is False
+
+
+def test_set_channels_absent_keys_stay_absent_and_ticked_are_added(env: Env) -> None:
+    env.run("tab_add")
+    del env.plugin.tabs[1].channels["say"]
+    del env.plugin.tabs[1].channels["tell"]
+    assert apply(env, "t2", "say").success
+    channels = env.plugin.tabs[1].channels
+    assert channels["say"] is True
+    assert "tell" not in channels
+
+
+def test_set_channels_untouched_dialog_changes_nothing(env: Env) -> None:
+    env.run("tab_add")
+    tab = env.plugin.tabs[1]
+    tab.channels["say"] = False
+    del tab.channels["tell"]
+    view = env.plugin._provider_chat()
+    submenu = next(item for item in view["menu"] if item["label"] == "Tab Capture Settings")
+    fills = {c["value"]: c["fill"] for c in submenu["items"][0]["prompt"][0]["choices"]}
+    before = dict(tab.channels)
+    assert apply(env, "t2", *fills["t2"]).success
+    assert tab.channels == before
+    assert "say" not in fills["t2"]
+    assert "tell" not in tab.channels
+
+
+def test_set_channels_keys_outside_the_list_are_untouched(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aardwolf.chatwin.libs import _chatwin as libs
+
+    monkeypatch.setattr(libs, "MAX_CAPTURE_CHOICES", 3)
+    assert dialog(env)[1] == ["answer", "auction", "barter"]
+    assert apply(env, "t1", "auction").success
+    channels = env.plugin.tabs[0].channels
+    assert (channels["answer"], channels["auction"], channels["barter"]) == (False, True, False)
+    assert channels["say"] is True
+    assert channels["gossip"] is True
+    assert not apply(env, "t1", "say").success
+
+
+def test_set_channels_unknown_tab_not_found(env: Env) -> None:
+    args, _ = dialog(env)
+    assert env.run("tab_set_channels", *args, "t9", "say").message == [NOT_FOUND]
+
+
+def test_set_channels_saves(env: Env) -> None:
+    apply(env, "t1", "say")
+    env.plugin.store.sync()
+    stored = env.plugin.store["tabs"][0]["channels"]
+    assert stored["say"] is True
+    assert stored["tell"] is False
+
+
+def test_set_nonchannels_sets_exactly_the_ticked_ones_and_triggers_follow(env: Env) -> None:
+    _, values = dialog(env, nonchannel=True)
+    assert set(values) == set(INIT_NONCHANNEL_KEYS)
+    assert apply(env, "t1", "info", "warfare", nonchannel=True).success
+    assert {k for k, flag in env.plugin.tabs[0].nonchannels.items() if flag} == {"info", "warfare"}
+    assert env.fake.enabled() == {"info", "warfare"}
+    assert env.fake.changes == [(PLUGIN_ID, "chat")]
+
+
+def test_set_nonchannels_untouched_other_tab_keeps_triggers(env: Env) -> None:
+    env.run("tab_add")
+    apply(env, "t1", nonchannel=True)
+    assert env.fake.enabled() == TRIGGER_NAMES
+    assert all(env.plugin.tabs[1].nonchannels.values())
+
+
+def test_set_nonchannels_unknown_key_and_stale_digest_refused(env: Env) -> None:
+    before = dict(env.plugin.tabs[0].nonchannels)
+    assert not apply(env, "t1", "nosuch", nonchannel=True).success
+    args, _ = dialog(env, nonchannel=True)
+    assert not env.run("tab_set_nonchannels", "--listed", "000000000000", "--", "t1").success
+    assert env.run("tab_set_nonchannels", *args, "t1", "info").success
+    assert env.plugin.tabs[0].nonchannels != before
+
+
+def test_set_commands_require_listed(env: Env) -> None:
+    with pytest.raises(argparse.ArgumentError):
+        env.run("tab_set_channels", "t1", "say")

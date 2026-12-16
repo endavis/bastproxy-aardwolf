@@ -278,6 +278,7 @@ ignore_names = [
     # Keywords of `prompt_field` in the same chatwin protocol, for the same reason.
     "default_selected_tab",
     "default_from",
+    "multiple",
     "test_*",         # Pytest test functions
     "fixture_*",      # Pytest fixtures
     "*_fixture",      # Pytest fixtures

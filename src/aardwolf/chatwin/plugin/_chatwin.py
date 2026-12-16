@@ -44,11 +44,14 @@ from ..libs import (
     add_default_channels,
     add_lines,
     add_new_channel,
+    build_capture_menu,
     build_echo_menu,
     build_menu,
     build_tab_menu,
     build_view,
+    capture_choices,
     captured_channels,
+    choices_digest,
     echo_cmd,
     find_command_tab,
     find_tab,
@@ -75,6 +78,7 @@ from ..libs import (
 STORE_TABS = "tabs"
 STORE_NEXT_ID = "next_id"
 STORE_SELECTED = "selected"
+STALE_LIST = "The list changed since the dialog opened; open it again."
 TAB_TOO_LONG = f"A tab name is at most {MAX_TAB_NAME} characters."
 
 
@@ -372,7 +376,10 @@ class ChatwinPlugin(BasePlugin):
             bool(self._setting(SETTING_LOG_COLOURS)),
             bool(self._setting(SETTING_LOG_TIMESTAMPS)),
             float(str(self._setting(SETTING_LOG_SIZE))),
-            tab_items=build_tab_menu(builder, self._cmd, self.tabs),
+            tab_items=[
+                *build_tab_menu(builder, self._cmd, self.tabs),
+                *build_capture_menu(builder, self._cmd, self.tabs),
+            ],
         )
         menu += build_echo_menu(builder, echo_cmd)
         selected = pick_selected(self.tabs, self.selected_tab)
@@ -570,6 +577,55 @@ class ChatwinPlugin(BasePlugin):
         if self._args().get("state"):
             self._updated(triggers=True)
         return CommandResult(True, result)
+
+    def _set_captures(self, nonchannel: bool) -> CommandResult:
+        """Set the captures of one tab from the ticks of a dialog.
+
+        The listed keys are those of the dialog: a stale digest or an unknown key refuses the
+        whole change. A ticked key is on; an unticked one the tab has is off; one it lacks stays
+        absent; a key outside the list is untouched.
+        """
+        index = self._tab_arg()
+        if index is None:
+            return self._not_found()
+        args = self._args()
+        values = [value for value, _ in capture_choices(self.tabs, nonchannel)]
+        if str(args.get("listed", "")) != choices_digest(values):
+            return CommandResult(False, [STALE_LIST])
+        keys = [str(key) for key in args.get("keys") or []]
+        unknown = [key for key in keys if key not in values]
+        if unknown:
+            noun = "chat" if nonchannel else "channel"
+            return CommandResult(False, [f"Unknown {noun}: {unknown[0]}"])
+        captures = self.tabs[index].nonchannels if nonchannel else self.tabs[index].channels
+        ticked = set(keys)
+        for value in values:
+            if value in ticked:
+                captures[value] = True
+            elif value in captures:
+                captures[value] = False
+        self._updated(triggers=nonchannel)
+        count = sum(1 for value in values if captures.get(value, False))
+        kind = "chats" if nonchannel else "channels"
+        return CommandResult(True, [f"Tab {index + 1} captures {count} of {len(values)} {kind}."])
+
+    @AddCommand()
+    @AddParser(description="set the channels a tab captures at once; the dialog of the window")
+    @AddArgument("--listed", help="the digest of the channels the dialog listed", required=True)
+    @AddArgument("tab", help="the id, name or number of the tab")
+    @AddArgument("keys", help="the channels to capture", nargs="*", default=[])
+    def _command_tab_set_channels(self) -> CommandResult:
+        """Set the channels a tab captures from the ticks of the window dialog."""
+        return self._set_captures(False)
+
+    @AddCommand()
+    @AddParser(description="set the non-channel chats a tab captures at once; the window dialog")
+    @AddArgument("--listed", help="the digest of the chats the dialog listed", required=True)
+    @AddArgument("tab", help="the id, name or number of the tab")
+    @AddArgument("keys", help="the chats to capture, as listed", nargs="*", default=[])
+    def _command_tab_set_nonchannels(self) -> CommandResult:
+        """Set the non-channel chats a tab captures from the ticks of the window dialog."""
+        return self._set_captures(True)
 
     @AddCommand()
     @AddParser(description="choose the timestamp format; with no number, list the formats")
