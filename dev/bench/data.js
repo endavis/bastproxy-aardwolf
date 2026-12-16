@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797441544389,
+  "lastUpdate": 1797445799115,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7295,6 +7295,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.343608961892947e-7",
             "extra": "mean: 4.7357123236382215 usec\nrounds: 110706"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e7b72f54be9d97a3a4b66fc45ff4301c568012f1",
+          "message": "feat: keep the Communication Log's recent lines across a proxy restart (merges PR #430, addresses #410)\n\nfeat: keep the Communication Log's recent lines across a proxy restart (addresses #410)\n\nSave each tab's lines and unread count to scrollback.txt in the chatwin\nplugin data directory, and load them at startup. A client refresh already\nshowed the in-memory lines; a proxy restart lost them.\n\n- The saved_lines setting (default 1000, range 0-1000) caps the saved lines\n  per tab; the live scrollback is unchanged.\n- The save runs from the plugin's save hook, which core calls every 60 s and\n  on shutdown, restart and unload. A dirty flag skips unchanged copies.\n- tab_clear and tab_remove write the saved copy at once.\n- The file is a PersistentDict (version 1): written atomically, a corrupt\n  file is renamed aside, lines of unknown tab ids are ignored on load and\n  dropped at the next save.\n- The saved lines are those left after the view-size trim, with their\n  timestamps and colour codes.\n\nAddresses #410\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-16T18:29:17Z",
+          "tree_id": "1b92cefc0286eb44025aa89449b5429098438ebe",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/e7b72f54be9d97a3a4b66fc45ff4301c568012f1"
+        },
+        "date": 1797445798133,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5453133.758713167,
+            "unit": "iter/sec",
+            "range": "stddev: 1.4610767366801695e-8",
+            "extra": "mean: 183.38079428221846 nsec\nrounds: 56806"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 281468.49923362874,
+            "unit": "iter/sec",
+            "range": "stddev: 5.200932990293853e-7",
+            "extra": "mean: 3.552795437936253 usec\nrounds: 149143"
           }
         ]
       }
