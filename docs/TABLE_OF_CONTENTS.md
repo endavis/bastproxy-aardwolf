@@ -49,6 +49,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The mapper Plugin](plugins/mapper.md) - Feed the core client mapper with the rooms, areas, room flags and walking rules of Aardwolf
 - [The minimap Plugin](plugins/minimap.md) - Show the Aardwolf minimap in a web client window
 - [The mobk Plugin](plugins/mobk.md) - Follow the combat output of Aardwolf and raise an event for each mob kill
+- [The moons Plugin](plugins/moons.md) - Track the three moons of Aardwolf and show their timers in a web client window
 - [The move Plugin](plugins/move.md) - Raise an event when the character moves to another room on Aardwolf
 - [The noexp Plugin](plugins/noexp.md) - Track the noexp state and optionally toggle it around levels and campaigns
 - [The promptfix Plugin](plugins/promptfix.md) - Make the Aardwolf prompt and battle prompt end in %c so the next line never sticks to them, and mark prompt lines as prompts
@@ -158,6 +159,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The mapper Plugin](plugins/mapper.md) - Feed the core client mapper with the rooms, areas, room flags and walking rules of Aardwolf
 - [The minimap Plugin](plugins/minimap.md) - Show the Aardwolf minimap in a web client window
 - [The mobk Plugin](plugins/mobk.md) - Follow the combat output of Aardwolf and raise an event for each mob kill
+- [The moons Plugin](plugins/moons.md) - Track the three moons of Aardwolf and show their timers in a web client window
 - [The move Plugin](plugins/move.md) - Raise an event when the character moves to another room on Aardwolf
 - [The noexp Plugin](plugins/noexp.md) - Track the noexp state and optionally toggle it around levels and campaigns
 - [The promptfix Plugin](plugins/promptfix.md) - Make the Aardwolf prompt and battle prompt end in %c so the next line never sticks to them, and mark prompt lines as prompts
@@ -293,6 +295,7 @@ Complete index of all documentation, organized by audience and as a full alphabe
 - [The mapper Plugin](plugins/mapper.md) - Feed the core client mapper with the rooms, areas, room flags and walking rules of Aardwolf
 - [The minimap Plugin](plugins/minimap.md) - Show the Aardwolf minimap in a web client window
 - [The mobk Plugin](plugins/mobk.md) - Follow the combat output of Aardwolf and raise an event for each mob kill
+- [The moons Plugin](plugins/moons.md) - Track the three moons of Aardwolf and show their timers in a web client window
 - [The move Plugin](plugins/move.md) - Raise an event when the character moves to another room on Aardwolf
 - [The noexp Plugin](plugins/noexp.md) - Track the noexp state and optionally toggle it around levels and campaigns
 - [The promptfix Plugin](plugins/promptfix.md) - Make the Aardwolf prompt and battle prompt end in %c so the next line never sticks to them, and mark prompt lines as prompts
