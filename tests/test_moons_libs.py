@@ -80,9 +80,9 @@ def cmd(name: str) -> str:
 @pytest.mark.parametrize(
     ("line", "moon"),
     [
-        ("You notice the black moon falling to the east.", "black"),
-        ("You notice the white moon falling to the west.", "white"),
-        ("You notice the grey moon falling to the west.", "grey"),
+        ("You notice the black moon starting to fall to the east.", "black"),
+        ("You notice the white moon starting to fall to the west.", "white"),
+        ("You notice the grey moon starting to fall to the west.", "grey"),
     ],
 )
 def test_setting_regex_matches(line: str, moon: str) -> None:
@@ -95,9 +95,9 @@ def test_setting_regex_matches(line: str, moon: str) -> None:
 @pytest.mark.parametrize(
     ("line", "moon"),
     [
-        ("You see the black moon rising in the east.", "black"),
-        ("You see the white moon rising in the west.", "white"),
-        ("You see the grey moon rising in the east.", "grey"),
+        ("You see the black moon rise in the east.", "black"),
+        ("You see the white moon rise in the west.", "white"),
+        ("You see the grey moon rise in the east.", "grey"),
     ],
 )
 def test_rising_regex_matches(line: str, moon: str) -> None:
@@ -110,12 +110,13 @@ def test_rising_regex_matches(line: str, moon: str) -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        "You notice the red moon falling to the east.",
-        "You notice the black moon rising to the east.",
-        "You see the black moon falling in the east.",
-        "You notice the black moon falling to the north.",
-        "You notice the black moon falling to the east.!",
-        "x You notice the black moon falling to the east.",
+        "You notice the red moon starting to fall to the east.",
+        "You notice the black moon starting to rise to the east.",
+        "You see the black moon starting to fall in the east.",
+        "You notice the black moon starting to fall to the north.",
+        "You notice the black moon starting to fall to the east!",
+        "You notice the black moon starting to fall to the east.!",
+        "x You notice the black moon starting to fall to the east.",
     ],
 )
 def test_setting_regex_refuses(line: str) -> None:
@@ -126,10 +127,11 @@ def test_setting_regex_refuses(line: str) -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        "You see the red moon rising in the east.",
-        "You see the black moon falling in the east.",
-        "You see the black moon rising to the east.",
-        "You see the black moon rising in the south.",
+        "You see the red moon rise in the east.",
+        "You see the black moon fall in the east.",
+        "You see the black moon rise to the east.",
+        "You see the black moon rise in the south.",
+        "You see the black moon rise in the east!",
     ],
 )
 def test_rising_regex_refuses(line: str) -> None:
@@ -137,12 +139,28 @@ def test_rising_regex_refuses(line: str) -> None:
     assert re.match(RISING_REGEX, line) is None
 
 
-def test_regexes_keep_the_unescaped_dot() -> None:
-    """The final . of the original is not escaped: any character matches."""
-    assert re.match(SETTING_REGEX, "You notice the black moon falling to the east!")
-    assert re.match(RISING_REGEX, "You see the black moon rising in the west?")
-    assert SETTING_REGEX == r"^You notice the (black|grey|white) moon falling to the (ea|we)st.$"
-    assert RISING_REGEX == r"^You see the (black|grey|white) moon rising in the (ea|we)st.$"
+def test_regexes_are_the_current_aardwolf_wording() -> None:
+    """The regexes match Aardwolf's current lines exactly, with an escaped final dot."""
+    assert (
+        SETTING_REGEX
+        == r"^You notice the (black|grey|white) moon starting to fall to the (ea|we)st\.$"
+    )
+    assert RISING_REGEX == r"^You see the (black|grey|white) moon rise in the (ea|we)st\.$"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "You see the black moon rising in the east.",
+        "You see the grey moon rising in the west.",
+        "You notice the white moon falling to the west.",
+        "You notice the black moon falling to the east.",
+    ],
+)
+def test_old_wording_no_longer_matches(line: str) -> None:
+    """The original's "rising in" and "falling to" lines match neither regex."""
+    assert re.match(RISING_REGEX, line) is None
+    assert re.match(SETTING_REGEX, line) is None
 
 
 # the model

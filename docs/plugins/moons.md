@@ -32,11 +32,12 @@ plugins and on [connect](connect.md). It has no API.
 - **The model.** The black moon has a 50 tick cycle and is up for 13 ticks, grey 30 and 8, white 65 and 17.
   A moon is up while its position is below its ticks up. A position is nothing until the plugin has seen the
   moon rise or fall; `0` is a known position.
-- **Two lines teach the position.** `You see the <moon> moon rising in the <east|west>.` puts the moon at 0;
-  `You notice the <moon> moon falling to the <east|west>.` puts it at its last tick up. When a moon is known
+- **Two lines teach the position.** `You see the <moon> moon rise in the <east|west>.` puts the moon at 0;
+  `You notice the <moon> moon starting to fall to the <east|west>.` puts it at its last tick up. When a moon is known
   and the line says it is elsewhere, the plugin tells the clients `moonbot: lost the <moon> moon, had to
-  reset` and takes the position of the line. Both regexes are the original's, character for character:
-  the final `.` is not escaped, so any character matches there.
+  reset` and takes the position of the line. Aardwolf's current wording differs from the original's (`rising in the`, `falling to the`, and the
+  original's unescaped final `.`), so both regexes match the current lines only, with the final `.` escaped
+  (owner-approved, [#380 comment](https://github.com/endavis/bastproxy-aardwolf/issues/380#issuecomment-7788164834)). The original's wording no longer matches.
 - **Ticks.** The plugin asks for the GMCP `Comm` module (`Comm 1`) and listens to the `comm.tick` event
   (`ev_libs.net.mud_gmcp_comm.tick`). Each tick moves the known moons one position on, then steps the
   countdown to the next union. While the moons are up, each tick tells the clients `Three moons are up for N
@@ -134,10 +135,10 @@ not built, approved by the owner. A row marked "owner-approved" was approved on 
 | # | In the original | Here | Class |
 | :-- | :-- | :-- | :-- |
 | 1 | Moons black 50/13, grey 30/8, white 65/17; up when `(now+i) % cycle < up` | `libs` constants and `is_up` | same |
-| 2 | Trigger `moonsetting`: unknown moon set to `up-1`, redraw | `_trigger_set` | same |
+| 2 | Trigger `moonsetting`: unknown moon set to `up-1`, redraw; regex `^You notice the (black\|grey\|white) moon falling to the (ea\|we)st.$` | `_trigger_set`; regex `^You notice the (black\|grey\|white) moon starting to fall to the (ea\|we)st\.$` (Aardwolf's current wording, owner-approved, [#380 comment](https://github.com/endavis/bastproxy-aardwolf/issues/380#issuecomment-7788164834)) | swap |
 | 3 | `moonsetting` when already `up-1`: no change, no redraw | same | same |
 | 4 | `moonsetting` mismatch: `up-1`, print `moonbot: lost the <moon> moon, had to reset`, redraw | same; the text is a note to the clients | swap |
-| 5 | Trigger `moonrising`: unknown moon set to 0, redraw | `_trigger_rise` | same |
+| 5 | Trigger `moonrising`: unknown moon set to 0, redraw; regex `^You see the (black\|grey\|white) moon rising in the (ea\|we)st.$` | `_trigger_rise`; regex `^You see the (black\|grey\|white) moon rise in the (ea\|we)st\.$` (Aardwolf's current wording, owner-approved, [#380 comment](https://github.com/endavis/bastproxy-aardwolf/issues/380#issuecomment-7788164834)) | swap |
 | 6 | `moonrising` with the moon at 0: no change | same | same |
 | 7 | `moonrising` mismatch: 0, the lost message, redraw | same; a note | swap |
 | 8 | The triggers never touch the countdown (stale until the run ends) | kept (owner-approved) | choice |

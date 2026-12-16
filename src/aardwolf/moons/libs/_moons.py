@@ -25,12 +25,12 @@ WINDOW_POSITIONS = (
     "bottom_right",
 )
 
-# the trigger regexes of the original, character for character (the unescaped . and the unused
-# (ea|we) group included)
+# the trigger regexes: Aardwolf's current rise and fall lines (the original's wording is gone); the
+# (ea|we) group is unused, as in the original
 TRIGGER_SETTING = "moons_moonsetting"
 TRIGGER_RISING = "moons_moonrising"
-SETTING_REGEX = r"^You notice the (black|grey|white) moon falling to the (ea|we)st.$"
-RISING_REGEX = r"^You see the (black|grey|white) moon rising in the (ea|we)st.$"
+SETTING_REGEX = r"^You notice the (black|grey|white) moon starting to fall to the (ea|we)st\.$"
+RISING_REGEX = r"^You see the (black|grey|white) moon rise in the (ea|we)st\.$"
 
 GMCP_MODULES = ["Comm 1"]
 EVENT_TICK = "ev_libs.net.mud_gmcp_comm.tick"
