@@ -181,6 +181,11 @@ SETTING_LOG = "log_to_file"
 SETTING_LOG_COLOURS = "log_colour_codes"
 SETTING_LOG_TIMESTAMPS = "log_timestamps"
 SETTING_LOG_SIZE = "log_file_size"
+SETTING_SAVED_LINES = "saved_lines"
+DEFAULT_SAVED_LINES = MAX_LINES
+SCROLLBACK_NAME = "scrollback.txt"
+SCROLLBACK_VERSION = 1
+STORE_SCROLLBACK = "tabs"
 
 _CODE_COLOUR_LETTERS = "krgybmcwDRGYBMCW"
 _CONTROLS_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -215,7 +220,10 @@ def next_tab_number(tabs: Sequence[Tab], stored: object) -> int:
 
 
 def to_store(tabs: Sequence[Tab]) -> list[dict[str, Any]]:
-    """Return the tabs as plain data to persist; scrollback and unread counts are not kept."""
+    """Return the tabs as plain data to persist; scrollback and unread counts are not kept here.
+
+    They go to ``scrollback.txt`` instead; see ``scrollback_to_store``.
+    """
     return [
         {
             "id": tab.id,
@@ -257,6 +265,47 @@ def from_store(data: object) -> list[Tab]:
             )
         )
     return tabs
+
+
+def scrollback_to_store(tabs: Sequence[Tab], keep: int) -> list[dict[str, Any]]:
+    """Return the unread count and the newest ``keep`` lines of each tab as plain data."""
+    return [
+        {
+            "id": tab.id,
+            "unread": tab.unread,
+            "lines": tab.lines[-keep:] if keep > 0 else [],
+        }
+        for tab in tabs
+    ]
+
+
+def scrollback_from_store(tabs: Sequence[Tab], data: object) -> None:
+    """Fill the lines and unread counts of the tabs from saved data, in place.
+
+    Anything malformed is ignored: a non-list, an entry that is not a mapping, an id that is
+    missing, not a str, unknown or repeated, lines that are not a list and items that are not
+    strings. Control characters are removed and at most ``MAX_LINES`` lines are kept.
+    """
+    if not isinstance(data, list):
+        return
+    by_id = {tab.id: tab for tab in tabs}
+    seen: set[str] = set()
+    for entry in data:
+        if not isinstance(entry, Mapping):
+            continue
+        ident = entry.get("id")
+        if not isinstance(ident, str) or ident not in by_id or ident in seen:
+            continue
+        seen.add(ident)
+        lines = entry.get("lines")
+        if not isinstance(lines, list):
+            continue
+        tab = by_id[ident]
+        tab.lines = [remove_controls(line) for line in lines if isinstance(line, str)][-MAX_LINES:]
+        unread = entry.get("unread")
+        tab.unread = 0
+        if isinstance(unread, int) and not isinstance(unread, bool) and unread >= 0:
+            tab.unread = unread
 
 
 # the captures

@@ -7,6 +7,7 @@ real. The chat text and the names are made up.
 import argparse
 import ast
 import dataclasses
+import json
 import re
 import time
 from collections.abc import Callable, Iterator
@@ -249,6 +250,7 @@ def test_after_load_requests_comm_and_adds_settings_triggers_provider(env: Env) 
         "log_colour_codes": (True, bool),
         "log_timestamps": (True, bool),
         "log_file_size": (0.0, float),
+        "saved_lines": (1000, int),
     }
     assert fake.setting_defs["date_format"][3]["choices"] == [f.format for f in DATE_FORMATS]
     assert fake.setting_defs["date_format"][3]["nocolor"] is True
@@ -644,7 +646,7 @@ def test_show_lists_tabs_and_settings(env: Env) -> None:
 # persistence
 
 
-def test_tab_state_persists_across_reload_but_scrollback_does_not(
+def test_tab_state_persists_across_reload_but_unsaved_scrollback_does_not(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(time, "strftime", lambda fmt, *a: STAMP if fmt else "")
@@ -1316,3 +1318,248 @@ def test_set_commands_work_typed_without_listed(env: Env) -> None:
     channels = env.plugin.tabs[0].channels
     assert channels["say"] is True
     assert channels["tell"] is False
+
+
+# the saved scrollback (#410)
+
+
+def scrollback_file(home: Path) -> Path:
+    """The saved scrollback of the plugin."""
+    return home / "scrollback.txt"
+
+
+def saved(home: Path) -> dict[str, Any]:
+    """The saved scrollback as written to disk."""
+    data: dict[str, Any] = json.loads(scrollback_file(home).read_text(encoding="utf-8"))
+    return data
+
+
+def is_dirty(env: Env) -> bool:
+    """Whether the saved copy of the scrollback is out of date."""
+    dirty: bool = env.plugin._scrollback_dirty
+    return dirty
+
+
+def two_tab_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Env:
+    """An env with two tabs, tab 2 capturing only the ``tell`` channel."""
+    monkeypatch.setattr(time, "strftime", lambda fmt, *a: STAMP if fmt else "")
+    env = make_env(monkeypatch, tmp_path)
+    env.run("tab_add", "Clan")
+    for key in INIT_CHANNEL_KEYS:
+        if key != "tell":
+            env.run("tab_channels", "2", key, "off")
+    return env
+
+
+def test_scrollback_survives_a_restart_after_a_save(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    first = two_tab_env(monkeypatch, tmp_path)
+    first.comm("@Rone", "say")
+    first.comm("two", "say")
+    first.comm("three", "tell")
+    first.plugin._phook_save()
+    second = make_env(monkeypatch, tmp_path)
+    assert second.lines(0) == first.lines(0)
+    assert second.lines(1) == first.lines(1)
+    assert [tab.unread for tab in second.plugin.tabs] == [3, 1]
+    assert second.lines(0)[0] == f"@w{STAMP}@Rone"
+
+
+def test_scrollback_without_a_save_is_not_kept(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    first = two_tab_env(monkeypatch, tmp_path)
+    first.comm("hi", "say")
+    second = make_env(monkeypatch, tmp_path)
+    assert second.lines(0) == []
+
+
+def test_save_without_a_change_writes_nothing(env: Env) -> None:
+    env.comm("hi")
+    env.plugin._phook_save()
+    assert env.plugin._scrollback_dirty is False
+    spy = MagicMock(wraps=env.plugin.scrollback.sync)
+    env.plugin.scrollback.sync = spy  # type: ignore[method-assign]
+    env.plugin._phook_save()
+    spy.assert_not_called()
+    env.comm("again")
+    env.plugin._phook_save()
+    spy.assert_called_once()
+
+
+def test_saved_lines_caps_only_the_saved_copy(env: Env) -> None:
+    env.fake.settings["saved_lines"] = 3
+    for number in range(10):
+        env.comm(f"m{number}")
+    env.plugin._phook_save()
+    assert len(env.lines()) == 10
+    kept = saved(env.home)["tabs"][0]["lines"]
+    assert kept == env.lines()[-3:]
+
+
+def test_saved_lines_zero_saves_no_lines(env: Env) -> None:
+    env.fake.settings["saved_lines"] = 0
+    env.comm("hi")
+    env.plugin._phook_save()
+    assert saved(env.home)["tabs"][0] == {"id": "t1", "unread": 1, "lines": []}
+
+
+def test_changing_saved_lines_marks_the_copy_dirty(env: Env) -> None:
+    env.plugin._phook_save()
+    assert not is_dirty(env)
+    env.plugin._eventcb_saved_lines_modified()
+    assert is_dirty(env)
+    assert env.fake.changes == []
+
+
+def test_saved_lines_setting_is_validated(env: Env) -> None:
+    validator = env.fake.setting_defs["saved_lines"][3]["validator"]
+    assert validator(0) is None
+    assert validator(1000) is None
+    assert validator(-1) is not None
+    assert validator(1001) is not None
+    assert validator(True) is not None
+
+
+def test_tab_clear_writes_at_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    first = two_tab_env(monkeypatch, tmp_path)
+    first.comm("a", "say")
+    first.comm("b", "tell")
+    first.plugin._phook_save()
+    first.run("tab_clear", "1")
+    second = make_env(monkeypatch, tmp_path)
+    assert second.lines(0) == []
+    assert second.plugin.tabs[0].unread == 0
+    assert second.lines(1) == first.lines(1)
+    assert second.plugin.tabs[1].unread == 1
+
+
+def test_tab_remove_writes_at_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    first = two_tab_env(monkeypatch, tmp_path)
+    first.comm("a", "tell")
+    first.plugin._phook_save()
+    first.run("tab_remove", "t2")
+    assert [entry["id"] for entry in saved(tmp_path)["tabs"]] == ["t1"]
+
+
+def test_lines_of_an_unknown_tab_are_ignored_and_dropped_at_the_next_save(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(time, "strftime", lambda fmt, *a: STAMP if fmt else "")
+    first = make_env(monkeypatch, tmp_path)
+    first.comm("hi")
+    first.plugin._phook_save()
+    data = saved(tmp_path)
+    data["tabs"].append({"id": "t9", "unread": 2, "lines": ["ghost"]})
+    scrollback_file(tmp_path).write_text(json.dumps(data), encoding="utf-8")
+    second = make_env(monkeypatch, tmp_path)
+    assert [tab.id for tab in second.plugin.tabs] == ["t1"]
+    assert second.lines(0) == first.lines(0)
+    second.comm("more")
+    second.plugin._phook_save()
+    assert [entry["id"] for entry in saved(tmp_path)["tabs"]] == ["t1"]
+
+
+def test_tab_read_is_saved(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    first = two_tab_env(monkeypatch, tmp_path)
+    first.comm("a", "say")
+    first.plugin._phook_save()
+    first.run("tab_read", "1")
+    assert first.plugin._scrollback_dirty is True
+    first.plugin._phook_save()
+    assert make_env(monkeypatch, tmp_path).plugin.tabs[0].unread == 0
+    first.comm("b", "say")
+    first.plugin._phook_save()
+    first.run("tab_read")
+    first.plugin._phook_save()
+    assert make_env(monkeypatch, tmp_path).plugin.tabs[0].unread == 0
+
+
+def test_a_corrupt_scrollback_file_is_set_aside(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    first = two_tab_env(monkeypatch, tmp_path)
+    first.comm("a", "say")
+    first.plugin._phook_save()
+    scrollback_file(tmp_path).write_text("this is not json {", encoding="utf-8")
+    second = make_env(monkeypatch, tmp_path)
+    assert [tab.id for tab in second.plugin.tabs] == ["t1", "t2"]
+    assert second.lines(0) == []
+    assert list(tmp_path.glob("scrollback.txt.corrupt-*"))
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        {"version": 2, "tabs": [{"id": "t1", "unread": 1, "lines": ["a"]}]},
+        {"tabs": [{"id": "t1", "unread": 1, "lines": ["a"]}]},
+        {"version": 1, "tabs": {"id": "t1", "lines": ["a"]}},
+        {"version": 1, "tabs": "x"},
+    ],
+)
+def test_a_wrong_version_or_shape_loads_no_lines(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: object
+) -> None:
+    monkeypatch.setattr(time, "strftime", lambda fmt, *a: STAMP if fmt else "")
+    make_env(monkeypatch, tmp_path)
+    scrollback_file(tmp_path).write_text(json.dumps(content), encoding="utf-8")
+    second = make_env(monkeypatch, tmp_path)
+    assert second.lines(0) == []
+    assert second.plugin.tabs[0].unread == 0
+
+
+def test_a_trim_marks_the_copy_dirty_and_the_saved_lines_match(env: Env) -> None:
+    env.run("tab_add")
+    env.run("tab_add")
+    for tab in env.plugin.tabs:
+        tab.lines = ["y" * 900 for _ in range(1000)]
+    env.plugin._phook_save()
+    env.plugin._provider_chat()
+    assert env.plugin._scrollback_dirty is True
+    env.plugin._phook_save()
+    counts = [len(entry["lines"]) for entry in saved(env.home)["tabs"]]
+    assert counts == [len(tab.lines) for tab in env.plugin.tabs]
+    assert all(count < 1000 for count in counts)
+
+
+def test_a_window_refresh_shows_the_same_lines_twice(env: Env) -> None:
+    env.comm("@Rone")
+    env.comm("two")
+    first = env.plugin._provider_chat()
+    lines = env.lines()
+    second = env.plugin._provider_chat()
+    assert first == second
+    assert env.lines() == lines
+    assert len(lines) == 2
+
+
+def test_a_plugin_reload_keeps_the_lines_in_memory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    first = two_tab_env(monkeypatch, tmp_path)
+    first.comm("a", "say")
+    first.comm("b", "say")
+    kept = [list(tab.lines) for tab in first.plugin.tabs]
+    unread = [tab.unread for tab in first.plugin.tabs]
+    # no save: the file has nothing, as in a reload that follows the cache restore
+    plugin = first.plugin
+    saved_tabs = plugin.tabs
+    plugin._phook_init_plugin()
+    plugin.tabs = saved_tabs
+    plugin._phook_initialize()
+    assert [tab.lines for tab in plugin.tabs] == kept
+    assert [tab.unread for tab in plugin.tabs] == unread
+
+
+def test_show_lists_the_saved_lines(env: Env) -> None:
+    lines = env.run("show").message
+    assert "Saved lines per tab: 1000" in lines
+    assert f"Saved scrollback: {env.home / 'scrollback.txt'}" in lines
+
+
+def test_a_failed_write_keeps_the_copy_dirty(env: Env) -> None:
+    env.comm("hi")
+    env.plugin.scrollback.sync = MagicMock(side_effect=OSError("disk full"))  # type: ignore[method-assign]
+    env.plugin._phook_save()
+    assert env.plugin._scrollback_dirty is True

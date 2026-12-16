@@ -53,6 +53,8 @@ from aardwolf.chatwin.libs import (
     pick_selected,
     prompt_text,
     remove_controls,
+    scrollback_from_store,
+    scrollback_to_store,
     should_split,
     split_message,
     split_name,
@@ -811,3 +813,86 @@ def test_capture_item_at_the_probe_size_is_kept_within_budget() -> None:
     channels, _ = capture_items(tabs)
     assert channels["command"] == cmd("tab_set_channels")
     assert view_size(channels) <= CAPTURE_ITEM_BUDGET
+
+
+# the saved scrollback (#410)
+
+
+def test_scrollback_to_store_keeps_ids_unread_and_the_newest_lines() -> None:
+    tabs = tabs_of(2)
+    tabs[0].lines = [f"line {n}" for n in range(5)]
+    tabs[0].unread = 4
+    tabs[1].lines = ["only"]
+    assert scrollback_to_store(tabs, 3) == [
+        {"id": "t1", "unread": 4, "lines": ["line 2", "line 3", "line 4"]},
+        {"id": "t2", "unread": 0, "lines": ["only"]},
+    ]
+
+
+def test_scrollback_to_store_keep_zero_saves_tabs_with_no_lines() -> None:
+    tabs = tabs_of(1)
+    tabs[0].lines = ["a", "b"]
+    tabs[0].unread = 2
+    assert scrollback_to_store(tabs, 0) == [{"id": "t1", "unread": 2, "lines": []}]
+
+
+def test_scrollback_round_trip_keeps_stamped_coloured_lines_byte_for_byte() -> None:
+    lines = ["@w[S] @Rhello", "@x015@z001café ☕", "@Rcarried line of a long message"]
+    tabs = tabs_of(1)
+    tabs[0].lines = list(lines)
+    tabs[0].unread = 7
+    fresh = tabs_of(1)
+    scrollback_from_store(fresh, scrollback_to_store(tabs, 1000))
+    assert fresh[0].lines == lines
+    assert fresh[0].unread == 7
+
+
+@pytest.mark.parametrize("data", [None, "x", 3, {"id": "t1", "lines": ["a"]}])
+def test_scrollback_from_store_ignores_data_that_is_not_a_list(data: object) -> None:
+    tabs = tabs_of(1)
+    scrollback_from_store(tabs, data)
+    assert tabs[0].lines == []
+
+
+def test_scrollback_from_store_ignores_bad_entries() -> None:
+    tabs = tabs_of(2)
+    scrollback_from_store(
+        tabs,
+        [
+            "not a mapping",
+            {"lines": ["no id"]},
+            {"id": 1, "lines": ["int id"]},
+            {"id": "t9", "lines": ["unknown id"]},
+            {"id": "t1", "lines": "not a list"},
+            {"id": "t2", "lines": ["first", 5, None, "second"]},
+            {"id": "t2", "lines": ["repeated id"]},
+        ],
+    )
+    assert tabs[0].lines == []
+    assert tabs[1].lines == ["first", "second"]
+
+
+def test_scrollback_from_store_strips_controls_and_cuts_to_max_lines() -> None:
+    tabs = tabs_of(1)
+    many = [f"l{n}" for n in range(MAX_LINES + 5)]
+    scrollback_from_store(tabs, [{"id": "t1", "lines": ["a\x00b\x1f", *many]}])
+    assert len(tabs[0].lines) == MAX_LINES
+    assert tabs[0].lines[-1] == f"l{MAX_LINES + 4}"
+    scrollback_from_store(tabs, [{"id": "t1", "lines": ["a\x00b\x1f"]}])
+    assert tabs[0].lines == ["ab"]
+
+
+@pytest.mark.parametrize("unread", [True, -1, "3", None, 2.5])
+def test_scrollback_from_store_bad_unread_becomes_zero(unread: object) -> None:
+    tabs = tabs_of(1)
+    tabs[0].unread = 9
+    scrollback_from_store(tabs, [{"id": "t1", "unread": unread, "lines": ["a"]}])
+    assert tabs[0].unread == 0
+
+
+def test_scrollback_from_store_missing_unread_is_zero_and_valid_is_kept() -> None:
+    tabs = tabs_of(2)
+    scrollback_from_store(
+        tabs, [{"id": "t1", "lines": ["a"]}, {"id": "t2", "unread": 7, "lines": ["b"]}]
+    )
+    assert [tab.unread for tab in tabs] == [0, 7]
