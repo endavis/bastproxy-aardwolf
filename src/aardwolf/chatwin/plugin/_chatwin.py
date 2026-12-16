@@ -14,6 +14,8 @@ from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 from bastproxy.plugins.core.commands import AddArgument, AddCommand, AddParser, CommandResult
 from bastproxy.plugins.core.events import RegisterToEvent
 
+from aardwolf._libs.validate import int_validator
+
 from ..libs import (
     API_CHECK_MUTED,
     API_ENABLE_HIDING,
@@ -24,19 +26,25 @@ from ..libs import (
     CHAT_HINTS,
     DATE_FORMATS,
     DEFAULT_DATE_FORMAT,
+    DEFAULT_SAVED_LINES,
     EVENT_GMCP_COMM,
     GMCP_MODULES,
     LOG_NAME,
+    MAX_LINES,
     MAX_TAB_NAME,
     NONCHANNEL_LABELS,
     NONCHANNEL_TRIGGERS,
     NOT_FOUND,
     PROVIDER_CHAT,
+    SCROLLBACK_NAME,
+    SCROLLBACK_VERSION,
     SETTING_DATE_FORMAT,
     SETTING_LOG,
     SETTING_LOG_COLOURS,
     SETTING_LOG_SIZE,
     SETTING_LOG_TIMESTAMPS,
+    SETTING_SAVED_LINES,
+    STORE_SCROLLBACK,
     TRIGGER_REMOTE_SOCIALS,
     WEB_PROVIDER_ADD,
     WEB_PROVIDER_CHANGED,
@@ -68,6 +76,8 @@ from ..libs import (
     nonchannel_captured,
     pick_selected,
     remove_controls,
+    scrollback_from_store,
+    scrollback_to_store,
     should_split,
     split_message,
     split_name,
@@ -88,7 +98,7 @@ class ChatwinPlugin(BasePlugin):
 
     @RegisterPluginHook("__init__")
     def _phook_init_plugin(self) -> None:
-        """Load the tabs and their captures; the scrollback starts empty."""
+        """Load the tabs and their captures, then the saved scrollback."""
         self.store = PersistentDict(
             self.plugin_id, self.plugin_info.data_directory / "tabs.txt", "c"
         )
@@ -102,7 +112,13 @@ class ChatwinPlugin(BasePlugin):
         # the keys of the capture dialogs built lately, by digest: channels, then non-channels
         self.shown: dict[bool, dict[str, dict[str, list[str]]]] = {False: {}, True: {}}
         self._provider_added = False
-        # the scrollback is not saved to disk, but survives a reload
+        # the scrollback is saved apart from the tabs, in the save hook; it survives a reload
+        self.scrollback = PersistentDict(
+            self.plugin_id, self.plugin_info.data_directory / SCROLLBACK_NAME, "c"
+        )
+        if self.scrollback.get("version") == SCROLLBACK_VERSION:
+            scrollback_from_store(self.tabs, self.scrollback.get(STORE_SCROLLBACK))
+        self._scrollback_dirty = False
         self.attributes_to_save_on_reload = ["tabs", "next_id", "selected_tab"]
 
     @RegisterPluginHook("after_load")
@@ -140,6 +156,14 @@ class ChatwinPlugin(BasePlugin):
             float,
             "the size in MB at which the log file is renamed and a new one starts; 0 for never",
         )
+        add(
+            self.plugin_id,
+            SETTING_SAVED_LINES,
+            DEFAULT_SAVED_LINES,
+            int,
+            "the lines of each tab kept over a proxy restart; 0 keeps none",
+            validator=int_validator(0, MAX_LINES),
+        )
         self.api("libs.net.protocols:gmcp.modules.add")(GMCP_MODULES)
         add_default_channels(self.tabs)
         callbacks: dict[str, Callable[[], None]] = {
@@ -165,8 +189,9 @@ class ChatwinPlugin(BasePlugin):
 
     @RegisterPluginHook("save")
     def _phook_save(self) -> None:
-        """Save the tabs."""
+        """Save the tabs and, when it changed, the scrollback."""
         self.store.sync()
+        self._save_scrollback()
 
     # helpers
 
@@ -208,6 +233,28 @@ class ChatwinPlugin(BasePlugin):
         self.store[STORE_NEXT_ID] = self.next_id
         self.store[STORE_SELECTED] = pick_selected(self.tabs, self.selected_tab)
         self.store.sync()
+
+    def _scrollback_changed(self) -> None:
+        """Note that the saved copy of the scrollback is out of date."""
+        self._scrollback_dirty = True
+
+    def _save_scrollback(self, force: bool = False) -> None:
+        """Write the scrollback when it changed, or at once when forced; keep the flag on error."""
+        if not (force or self._scrollback_dirty):
+            return
+        keep = int(str(self._setting(SETTING_SAVED_LINES)))
+        try:
+            self.scrollback["version"] = SCROLLBACK_VERSION
+            self.scrollback[STORE_SCROLLBACK] = scrollback_to_store(self.tabs, keep)
+            self.scrollback.sync()
+        except OSError as exc:
+            get_logger(self.plugin_id).error(
+                "could not save the scrollback to %s: %s",
+                self.plugin_info.data_directory / SCROLLBACK_NAME,
+                exc,
+            )
+            return
+        self._scrollback_dirty = False
 
     def _add_trigger(self, name: str, regex: str, func: Callable[[], None]) -> None:
         """Add a chat trigger, off until a tab captures it, and register its callback."""
@@ -305,6 +352,7 @@ class ChatwinPlugin(BasePlugin):
             captures = tab.channels if channel else tab.nonchannels
             if captures.get(label, False):
                 add_lines(tab, lines)
+                self._scrollback_changed()
 
     def _store_channel(self, text: str, chan: str) -> None:
         """Store a channel message; a channel no tab knows is captured by every tab."""
@@ -357,6 +405,11 @@ class ChatwinPlugin(BasePlugin):
             self._store_nonchannel(text, TRIGGER_REMOTE_SOCIALS)
             self._changed()
 
+    @RegisterToEvent(event_name="ev_{plugin_id}_var_saved_lines_modified")
+    def _eventcb_saved_lines_modified(self) -> None:
+        """The cap of the saved copy changed: write it at the next save; no window refresh."""
+        self._scrollback_changed()
+
     @RegisterToEvent(event_name="ev_{plugin_id}_var_date_format_modified")
     @RegisterToEvent(event_name="ev_{plugin_id}_var_log_to_file_modified")
     @RegisterToEvent(event_name="ev_{plugin_id}_var_log_colour_codes_modified")
@@ -390,7 +443,11 @@ class ChatwinPlugin(BasePlugin):
         )
         menu += build_echo_menu(builder, echo_cmd)
         selected = pick_selected(self.tabs, self.selected_tab)
-        return trim_to_fit(self.tabs, lambda: build_view(builder, self.tabs, menu, selected))
+        before = sum(len(tab.lines) for tab in self.tabs)
+        view = trim_to_fit(self.tabs, lambda: build_view(builder, self.tabs, menu, selected))
+        if sum(len(tab.lines) for tab in self.tabs) != before:
+            self._scrollback_changed()
+        return view
 
     def _remember_shown(self, nonchannel: bool) -> None:
         """Remember the keys a dialog built now lists, by digest, for the command of its OK.
@@ -446,6 +503,7 @@ class ChatwinPlugin(BasePlugin):
         if not 0 <= index < len(self.tabs):
             return False
         add_lines(self.tabs[index], lines)
+        self._scrollback_changed()
         self._changed()
         return True
 
@@ -495,6 +553,7 @@ class ChatwinPlugin(BasePlugin):
         self._follow_removed(removed, index)
         # the original's removeTab (L408-423) leaves the triggers as they were
         self._updated()
+        self._save_scrollback(force=True)
         return CommandResult(True, [f"Removed tab {index + 1}."])
 
     @AddCommand()
@@ -527,6 +586,7 @@ class ChatwinPlugin(BasePlugin):
             return self._not_found()
         self.tabs[index].lines.clear()
         self.tabs[index].unread = 0
+        self._save_scrollback(force=True)
         self._changed()
         return CommandResult(True, [f"Cleared tab {index + 1}."])
 
@@ -538,12 +598,14 @@ class ChatwinPlugin(BasePlugin):
         if not str(self._args().get("tab", "")):
             for tab in self.tabs:
                 tab.unread = 0
+            self._scrollback_changed()
             self._changed()
             return CommandResult(True, ["All tabs marked read."])
         index = self._tab_arg()
         if index is None:
             return self._not_found()
         self.tabs[index].unread = 0
+        self._scrollback_changed()
         self._changed()
         return CommandResult(True, [f"Tab {index + 1} marked read."])
 
@@ -750,4 +812,6 @@ class ChatwinPlugin(BasePlugin):
             f"Log split size: {log_size_text(float(str(self._setting(SETTING_LOG_SIZE))))}"
         )
         lines.append(f"Log file: {self.plugin_info.data_directory / LOG_NAME}")
+        lines.append(f"Saved lines per tab: {self._setting(SETTING_SAVED_LINES)}")
+        lines.append(f"Saved scrollback: {self.plugin_info.data_directory / SCROLLBACK_NAME}")
         return CommandResult(True, lines)

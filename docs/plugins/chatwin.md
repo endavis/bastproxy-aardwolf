@@ -124,6 +124,17 @@ parser splits a command at the dot and reads only the third part as the name.
   timestamp, in `@w`; that `@w` stays when the colour codes are stripped, as in the original. A file
   that reaches `log_file_size` MB is renamed `<epoch>-ChatLog.txt` and a new one starts. A write
   failure is logged as an error.
+- **Saved scrollback.** The newest `saved_lines` lines and the unread count of each tab are kept in
+  `scrollback.txt` in the plugin's data directory, apart from `tabs.txt`, and loaded when the
+  plugin loads, so the chats survive a proxy restart. The file is written by the plugin's save,
+  which core runs every 60 seconds, on a clean stop or restart and on a plugin unload or reload,
+  and only when something changed. A crash, such as `kill -9`, loses up to about 60 seconds of
+  chat; a clean stop loses none. `tab_clear` and `tab_remove` write the file at once. The saved
+  lines are those the window shows: the lines the view had to drop to fit the web plugin's limit
+  are not saved. Timestamps and colours are saved as stored; a later change of `date_format` does
+  not restamp them. A file that cannot be read is renamed `scrollback.txt.corrupt-<time>` and the
+  plugin starts with empty tabs; a file of another version is ignored. Lines saved for a tab that
+  no longer exists are ignored and dropped at the next save.
 
 ## Settings
 
@@ -136,9 +147,11 @@ Changed with `#bp.aardwolf.chatwin.set <name> <value>`, or with the commands bel
 | `log_colour_codes` | `True` | Keep the colour codes in the log file. |
 | `log_timestamps` | `True` | Put the timestamp in the log file. |
 | `log_file_size` | `0` | The size in MB at which the log file is renamed; `0` for never. |
+| `saved_lines` | `1000` | The lines of each tab kept over a proxy restart, 0 to 1000; `0` keeps none. The live scrollback stays at 1000 lines. |
 
 The tabs and their captures are kept in `tabs.txt` in the plugin's data directory. The scrollback
-is not kept, as in the original, but it survives a reload of the plugin.
+and the unread counts are kept in `scrollback.txt`, next to it (see Saved scrollback above), and the
+scrollback also survives a reload of the plugin.
 
 ## I want to ...
 
@@ -244,13 +257,25 @@ With no number the command lists the seven formats, the chosen one with a `*`. `
 `log`, `log_colours` and `log_timestamps` flip the switch when you give no `on` or `off`.
 `log_split` takes the size in MB, a number; `0` never splits.
 
+### ... keep the chats over a restart
+
+The newest 1000 lines of each tab are kept by default. Keep fewer, or none:
+
+```text
+#bp.aardwolf.chatwin.set saved_lines 200
+#bp.aardwolf.chatwin.set saved_lines 0
+```
+
+The window of a tab keeps showing everything in memory; the setting only limits what is written to
+`scrollback.txt`. A change applies at the next save. `tab_clear` removes a tab's saved lines at once.
+
 ### ... see the state
 
 ```text
 #bp.aardwolf.chatwin.show
 ```
 
-It lists the tabs with their id, name, line and unread counts, the settings and the log path.
+It lists the tabs with their id, name, line and unread counts, the settings, the log path, the saved lines per tab and the path of `scrollback.txt`.
 
 ### ... store a line of my own from another plugin
 
@@ -299,7 +324,7 @@ The original is `aard_channels_fiendish.xml`. What is different:
 | `channels_table`, a saved copy of the channels some tab captures | Worked out from the tabs each time, not saved. It behaves the same. |
 | `remote_socials` trigger "enabled" in the XML | Gated like the other six: the original's code turns it on and off by the captures at load. |
 | Scrollback of 1000 lines in a `TextRect` | 1000 lines, and fewer when the snapshot would pass the web plugin's limit (see Behaviour). |
-| Scrollback kept only over a theme reload | Kept over a plugin reload, not saved to disk. |
+| Scrollback kept only over a theme reload | Saved to `scrollback.txt` and kept over a proxy restart (owner request, #410), and over a plugin reload. |
 | `<World>ChatLog.txt` next to the world file | `ChatLog.txt` in the plugin's data directory. |
 | A split renames the log with `os.rename` to `<epoch>-<World>ChatLog.txt`, which fails or replaces an earlier file of the same second, depending on the platform | The split file is `<epoch>-ChatLog.txt`; when that exists the name is `<epoch>-1-ChatLog.txt`, then `-2` and so on. A split never replaces a file (a fix). |
 | ColourNote messages for a log error | The same three notes, white on red, sent to the connected clients, and an error in the plugin's log. The command replies keep the original texts. |
