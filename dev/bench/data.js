@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797497222921,
+  "lastUpdate": 1797530532149,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7371,6 +7371,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.0236612602866264e-7",
             "extra": "mean: 3.702274481651765 usec\nrounds: 141024"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "34342b94a87c6a59a77bf744013531909ae0ebec",
+          "message": "chore: synchronize with pyproject-template e543f1d (merges PR #433, addresses #432)\n\nSyncs the following template improvements:\n- endavis/pyproject-template#1401, #1399 (accept triaged equivalent mutants\n  in the weekly mutation issue; .config/mutation-accepted.toml, per-shard\n  survivor diffs)\n- endavis/pyproject-template#1397 (projects declare extra doit naming\n  targets in pyproject.toml)\n- endavis/pyproject-template#1396 (doit task rename in consumer notes)\n- endavis/pyproject-template#1395 (full-matrix label tests every Python\n  version on every OS)\n- endavis/pyproject-template#1394 (hook blocks name-based and broadcast\n  process kills)\n- endavis/pyproject-template#1393 (isolate the click context per test)\n- endavis/pyproject-template#1392, #1390, #1389, #1388 (create-issue and\n  create-pr skills, --print-template)\n- codeql-action v4.39.6; dev dependency floors raised to the versions\n  already locked\n\nThe skill lists in .copilot/README.md, AI_SETUP.md and slash-commands.md\nkeep the local port-plugin skill beside upstream's create-issue and\ncreate-pr. The new mutation workflow tests use this project's package\nname in place of the template placeholder.\n\nAddresses #432\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-17T18:01:34Z",
+          "tree_id": "58f7b4a28a777fef07389f2012dadc79a69f6caa",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/34342b94a87c6a59a77bf744013531909ae0ebec"
+        },
+        "date": 1797530531655,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2984220.5522580985,
+            "unit": "iter/sec",
+            "range": "stddev: 4.793450796943264e-8",
+            "extra": "mean: 335.09587595438296 nsec\nrounds: 194251"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 163011.1245180229,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000010168199582869258",
+            "extra": "mean: 6.13455065080198 usec\nrounds: 171557"
           }
         ]
       }
