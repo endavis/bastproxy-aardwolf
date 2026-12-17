@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797445799115,
+  "lastUpdate": 1797497222921,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7333,6 +7333,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.200932990293853e-7",
             "extra": "mean: 3.552795437936253 usec\nrounds: 149143"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ab544b2724a767cd792e32ae2e515b671b9c5446",
+          "message": "feat: add a Moons window with moon timers (merges PR #431, addresses #380)\n\n* feat: add a Moons window with moon timers\n\nPort the miniwin_moons plugin from bastmush as plugins.aardwolf.moons: it\ntracks the black, grey and white moons from the MUD's rising and setting\nlines and the GMCP comm.tick event, and shows them in a web client window\nwith the plot, the next union, a title-bar badge and a window menu.\n\nThe window opens on its first view (open_on_first_view), colours are picked\nwith the colour prompt field, and the Toggle items and the show, hide, toggle,\nshade, position and maxlines commands act on the window through the window\naction API. The plugin commands are plot, union, print, report, mreset and\ndefaults. snapshot, info, front, back and max tabs of the original are\ndropped as approved on the issue.\n\nBump the locked bastproxy to a core that has these platform features\n(uv lock --upgrade-package bastproxy).\n\nAddresses #380\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* test: import bastproxy inside the moons tests, not at collection\n\nThe moons test files imported bastproxy at module level, so the import ran\nduring collection, before conftest sets BASTPROXY_HOME in CI. The failed\nfirst import then broke every later bastproxy import in the process.\n\nImport bastproxy inside the tests and fixtures, as the other test files do,\nand copy the three core constants the moons libs used into the libs module so\nit imports no bastproxy; a test checks the copies against core.\n\nAddresses #380\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: match Aardwolf's current moon rise and fall lines\n\nAardwolf now sends \"You see the <moon> moon rise in the <east|west>.\" and\n\"You notice the <moon> moon starting to fall to the <east|west>.\", so the\noriginal's \"rising in the\" and \"falling to the\" triggers never fired. Match\nthe current wording only, with the same meaning as the original's rise and\nfall, as the owner decided on the issue. The final dot is now escaped.\n\nTests feed the current lines and check that the old wording no longer matches;\nthe parity table and the plugin page record the approved change.\n\nAddresses #380\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: use Aardwolf's current moon cycles\n\nReplaying the owner's network logs gives cycles of 48, 28 and 60 ticks and\nticks up of 13, 8 and 16 for the black, grey and white moons; the original's\n50/13, 30/8 and 65/17 produced \"lost the moon\" resets. Use the measured\nvalues, as the owner decided on the issue.\n\nThe tests that depended on the old values are recomputed from the new\nconstants, the run table covers the 1680 tick period, and a brute force\nsearch cross-checks next_union at every position of it. The parity table and\nthe plugin page record the approved change.\n\nAddresses #380\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n* fix: recompute the union countdown when a moon trigger moves a moon\n\nThe \"Three moons are up for N ticks!\" note used a countdown that the rise and\nfall triggers never reset, so after a lost-moon reset the note could say 5\nticks while the window said 4. When a trigger changes a moon's position (a\nfirst-time set and a lost-moon reset included) the countdown is now cleared,\nand the next tick recomputes it from the moons. A trigger that changes\nnothing leaves it alone. This replaces the original's behaviour, as the\nowner decided on the issue.\n\nTests cover the cleared countdown for each trigger, the unchanged case, and a\nlost moon in the middle of a union announcing the recomputed length. The\nparity table (row 8) and the plugin page record the approved change.\n\nAddresses #380\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-17T08:46:17Z",
+          "tree_id": "fc8e5c80983967213cab3e6561b234cb8b271084",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/ab544b2724a767cd792e32ae2e515b671b9c5446"
+        },
+        "date": 1797497222024,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5318944.485160385,
+            "unit": "iter/sec",
+            "range": "stddev: 8.86778650832603e-8",
+            "extra": "mean: 188.00722639425075 nsec\nrounds: 56861"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 270104.2305090927,
+            "unit": "iter/sec",
+            "range": "stddev: 4.0236612602866264e-7",
+            "extra": "mean: 3.702274481651765 usec\nrounds: 141024"
           }
         ]
       }
