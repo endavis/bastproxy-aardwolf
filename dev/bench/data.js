@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797530532149,
+  "lastUpdate": 1797947875769,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7409,6 +7409,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000010168199582869258",
             "extra": "mean: 6.13455065080198 usec\nrounds: 171557"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "2cb1ec53927bbb4685ce7bc6921f439351e22172",
+          "message": "chore: synchronize with pyproject-template 30fef38 (merges PR #446, addresses #445)\n\nTakes the 60 template commits since e543f1d. The main changes:\n- the dangerous-command hook is split into an entry file and command_hook/,\n  blocks more destructive, hook-skipping and release commands, and protects\n  local environment files\n- .github/repo-settings.toml with doit repo_settings_check and\n  repo_settings_sync; GitHub settings are not changed by this commit\n- release.yml publishes only from a release tag, and the breaking-change\n  check needs a BREAKING CHANGE footer in a commit message\n- doit pr_merge --keep-branch, safer gh retries and checked tool downloads\n- manage.py check compares three versions by default\n- minor and patch updates of seven development tools\n\npymdown-extensions 14 is a major bump and stays with dependabot. The\nsettings file has no Pages table, because this repository has no Pages site.\n\nAddresses #445\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbBxFsEQW16MiZv7Je\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-22T13:57:10Z",
+          "tree_id": "12d7e3ae09f0b027c24e66cb11b9b3acd3dda749",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/2cb1ec53927bbb4685ce7bc6921f439351e22172"
+        },
+        "date": 1797947875203,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3002816.780339993,
+            "unit": "iter/sec",
+            "range": "stddev: 4.443766848964367e-8",
+            "extra": "mean: 333.0206513255115 nsec\nrounds: 194591"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 166566.21451203056,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000010216109994294193",
+            "extra": "mean: 6.003618458458591 usec\nrounds: 174521"
           }
         ]
       }
