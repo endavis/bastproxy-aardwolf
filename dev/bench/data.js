@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797947875769,
+  "lastUpdate": 1797950951182,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7447,6 +7447,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000010216109994294193",
             "extra": "mean: 6.003618458458591 usec\nrounds: 174521"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "90ba495679c24361678fa5a8df450b74e6353af8",
+          "message": "chore(deps): Bump pymdown-extensions from 13.1.2 to 14.0 (merges PR #444)\n\nBumps [pymdown-extensions](https://github.com/facelessuser/pymdown-extensions) from 13.1.2 to 14.0.\n- [Release notes](https://github.com/facelessuser/pymdown-extensions/releases)\n- [Commits](https://github.com/facelessuser/pymdown-extensions/compare/13.1.2...14.0)\n\n---\nupdated-dependencies:\n- dependency-name: pymdown-extensions\n  dependency-version: '14.0'\n  dependency-type: direct:production\n  update-type: version-update:semver-major\n...\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-22T14:47:58Z",
+          "tree_id": "08699c2f052ea3a3a33a29014737bd9fe2d1157f",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/90ba495679c24361678fa5a8df450b74e6353af8"
+        },
+        "date": 1797950950260,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5004889.803347881,
+            "unit": "iter/sec",
+            "range": "stddev: 2.322175385288609e-8",
+            "extra": "mean: 199.8045989606161 nsec\nrounds: 52127"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 257055.15369920884,
+            "unit": "iter/sec",
+            "range": "stddev: 5.142405569640356e-7",
+            "extra": "mean: 3.890215720670368 usec\nrounds: 137780"
           }
         ]
       }
