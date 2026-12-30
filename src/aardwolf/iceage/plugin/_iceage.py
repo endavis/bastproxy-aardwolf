@@ -1,4 +1,4 @@
-"""Aardwolf iceage plugin: raise events for Ice Age and reboot countdown lines."""
+"""Aardwolf iceage plugin: raise events for Ice Age and reboot countdowns and an Ice Age ending."""
 
 import logging
 from collections.abc import Callable
@@ -9,11 +9,11 @@ from bastproxy.plugins._baseplugin import BasePlugin, RegisterPluginHook
 
 from aardwolf._libs.eventu import own_event, own_events
 
-from ..libs import EVENTS, SUFFIX_ICEAGE, SUFFIX_REBOOT, TRIGGERS, minutes
+from ..libs import EVENTS, SUFFIX_ICEAGE, SUFFIX_PASSED, SUFFIX_REBOOT, TRIGGERS, minutes
 
 
 class IceAgePlugin(BasePlugin):
-    """Raise an event for each Ice Age and reboot countdown line, with the minutes left."""
+    """Raise an event for each Ice Age and reboot countdown line, and when an Ice Age passes."""
 
     @RegisterPluginHook("after_load")
     def _phook_initialize(self) -> None:
@@ -29,11 +29,11 @@ class IceAgePlugin(BasePlugin):
         callbacks: dict[str, Callable[[], None]] = {
             SUFFIX_ICEAGE: self._trigger_iceage,
             SUFFIX_REBOOT: self._trigger_reboot,
+            SUFFIX_PASSED: self._trigger_passed,
         }
         for spec in TRIGGERS:
-            result = self.api("plugins.core.triggers:trigger.add")(
-                spec.name, spec.regex, argtypes={"minutes": int}
-            )
+            kwargs: dict[str, Any] = {"argtypes": {"minutes": int}} if spec.has_minutes else {}
+            result = self.api("plugins.core.triggers:trigger.add")(spec.name, spec.regex, **kwargs)
             if not result.success:
                 get_logger(self.plugin_id).error("could not add the %s trigger", spec.name)
                 continue
@@ -64,3 +64,10 @@ class IceAgePlugin(BasePlugin):
     def _trigger_reboot(self) -> None:
         """A reboot countdown line."""
         self._raise(SUFFIX_REBOOT, "Reboot")
+
+    def _trigger_passed(self) -> None:
+        """The line that ends an Ice Age."""
+        log_to([self.plugin_id], logging.DEBUG, "Ice Age passed")
+        self.api("plugins.core.events:event.raise")(
+            own_event(self.plugin_id, SUFFIX_PASSED), event_args={}
+        )

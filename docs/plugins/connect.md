@@ -93,3 +93,11 @@ Changes from the old plugin:
 
 - **Changed: no empty line at first active.** The old plugin sent `look`, `map` and then an empty
   line. The port sends `look` and `map` only.
+- **Approved difference: "Reconnecting to Game".** The old `broadcast_state` plugin
+  (`Bast/broadcast_state.xml`) marks the character as already active on
+  `############# Reconnecting to Game #############`, so its first-active event does not fire
+  after a reconnect. The port does not: after every MUD disconnect it detects first active again,
+  sends `look` and `map` again and sets bastproxy's character-active flag, which many plugins
+  need. In the original only `broadcast_daily` and `setupchar` listened to that event. The owner
+  approved keeping the port as it is; see
+  [issue 372](https://github.com/endavis/bastproxy-aardwolf/issues/372).
