@@ -13,6 +13,8 @@ import pytest
 import aardwolf
 from aardwolf.moons.libs import (
     COLOUR_SETTINGS,
+    EVENT_ICEAGE_PASSED,
+    ICEAGE_NOTE,
     MOONS_HINTS,
     RESET_LINES,
     RISING_REGEX,
@@ -509,6 +511,98 @@ def test_setting_modified_redraws(env: Env) -> None:
     env.load()
     env.plugin._eventcb_setting_modified()
     assert env.fake.changes == [(PLUGIN_ID, "window")]
+
+
+# the ice age
+
+
+@pytest.mark.parametrize(
+    "start",
+    [(5, 20, 33), (None, None, None), (None, 4, None)],
+    ids=["known", "unknown", "one known"],
+)
+def test_iceage_zeroes_the_moons(env: Env, start: tuple[int | None, ...]) -> None:
+    """Every moon is at 0 after the event, known before or not."""
+    env.load()
+    env.fake.changes.clear()
+    env.plugin.now = {"black": start[0], "grey": start[1], "white": start[2]}
+    env.plugin._eventcb_iceage_passed()
+    assert env.plugin.now == {"black": 0, "grey": 0, "white": 0}
+
+
+def test_iceage_clears_a_stale_countdown_and_the_tick_recomputes(env: Env) -> None:
+    """The countdown is cleared; the next tick moves the moons to 1 and computes it again."""
+    env.load()
+    env.known(10, 10, 10)
+    env.plugin.countdown = 4
+    env.plugin.countdowndur = 2
+    env.plugin._eventcb_iceage_passed()
+    assert counts(env) == (None, None)
+    env.plugin._eventcb_tick()
+    assert env.plugin.now == {"black": 1, "grey": 1, "white": 1}
+    # all three are up at 1 until grey goes down at 8: a union now, for 7 ticks
+    assert counts(env) == (0, 7)
+
+
+def test_iceage_one_note_and_one_redraw(env: Env) -> None:
+    """One note and one redraw per event; the note is the plain text."""
+    env.load()
+    env.known(1, 2, 3)
+    env.plugin._eventcb_iceage_passed()
+    assert env.notes == ["moonbot: the ice age reset the moons"]
+    assert env.notes == [ICEAGE_NOTE]
+    assert env.fake.changes == [(PLUGIN_ID, "window")]
+    assert env.fake.actions == []
+
+
+def tick_to(env: Env, ticks: int) -> None:
+    """Run ticks, as the comm.tick event does."""
+    for _ in range(ticks):
+        env.plugin._eventcb_tick()
+
+
+def test_iceage_then_the_falls_of_the_log_note_no_loss(env: Env) -> None:
+    """Grey falls 7 ticks, black 12 and white 15 after the event: no lost note."""
+    env.load()
+    env.plugin._eventcb_iceage_passed()
+    env.notes.clear()
+    tick_to(env, 7)
+    env.line("set", "grey")
+    tick_to(env, 5)
+    env.line("set", "black")
+    tick_to(env, 3)
+    env.line("set", "white")
+    assert not [note for note in env.notes if "lost" in note]
+    assert env.plugin.now == {"black": 15, "grey": 15, "white": 15}
+
+
+def test_iceage_then_the_long_run_of_the_log_notes_no_loss(env: Env) -> None:
+    """Black rises at 1392 ticks, white falls at 1395 and grey rises at 1400: no lost note."""
+    env.load()
+    env.plugin._eventcb_iceage_passed()
+    env.notes.clear()
+    tick_to(env, 1392)
+    env.line("rise", "black")
+    tick_to(env, 3)
+    env.line("set", "white")
+    tick_to(env, 5)
+    env.line("rise", "grey")
+    assert not [note for note in env.notes if "lost" in note]
+
+
+def test_iceage_callback_is_registered_for_the_event() -> None:
+    """The callback is registered for the iceage plugin's event, by name."""
+    from aardwolf.moons.plugin._moons import MoonsPlugin
+
+    registered = getattr(MoonsPlugin._eventcb_iceage_passed, "event_registration", [])
+    assert [item["event_name"] for item in registered] == [EVENT_ICEAGE_PASSED]
+
+
+def test_plugin_depends_on_iceage() -> None:
+    """The plugin that raises the event is loaded with the moons."""
+    from aardwolf import moons
+
+    assert "plugins.aardwolf.iceage" in moons.PLUGIN_DEPENDENCIES
 
 
 # the window

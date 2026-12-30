@@ -10,6 +10,8 @@ import aardwolf.moons.libs
 from aardwolf.moons.libs import (
     COLOUR_SETTINGS,
     CYCLE,
+    EVENT_ICEAGE_PASSED,
+    ICEAGE_NOTE,
     MOONS,
     MOONS_HINTS,
     RISING_REGEX,
@@ -42,6 +44,7 @@ from aardwolf.moons.libs import (
     step_countdown,
     union_line,
     union_message,
+    zero_moons,
 )
 
 if TYPE_CHECKING:
@@ -237,6 +240,46 @@ def test_apply_rise_mismatch() -> None:
 def test_lost_note_text() -> None:
     """The message of the original."""
     assert lost_note("grey") == "moonbot: lost the grey moon, had to reset"
+
+
+def test_iceage_constants() -> None:
+    """The event the iceage plugin raises and the note text."""
+    assert EVENT_ICEAGE_PASSED == "ev_plugins.aardwolf.iceage_passed"
+    assert ICEAGE_NOTE == "moonbot: the ice age reset the moons"
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        (5, 20, 33),
+        (0, 0, 0),
+        (None, None, None),
+        (3, None, 40),
+    ],
+)
+def test_zero_moons_puts_every_moon_at_zero(start: tuple[int | None, ...]) -> None:
+    """Known, unknown and mixed moons all end at 0, in place."""
+    now = moons(*start)
+    same = now
+    zero_moons(now)
+    assert now is same
+    assert now == {"black": 0, "grey": 0, "white": 0}
+    assert all_known(now)
+
+
+def test_zero_moons_then_lines_match_the_log() -> None:
+    """After an ice age the falls at 7, 12 and 15 ticks match, so no moon is lost."""
+    now = new_moons()
+    zero_moons(now)
+    for _ in range(7):
+        advance(now)
+    assert apply_set(now, "grey") == (False, False)
+    for _ in range(5):
+        advance(now)
+    assert apply_set(now, "black") == (False, False)
+    for _ in range(3):
+        advance(now)
+    assert apply_set(now, "white") == (False, False)
 
 
 def test_advance_only_known_moons_and_wraps() -> None:

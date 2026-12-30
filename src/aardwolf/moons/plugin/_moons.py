@@ -22,8 +22,10 @@ from ..libs import (
     DEFAULT_PLOTLENGTH,
     DEFAULT_REPORTCHAN,
     EVENT_CONNECT,
+    EVENT_ICEAGE_PASSED,
     EVENT_TICK,
     GMCP_MODULES,
+    ICEAGE_NOTE,
     MAX_PLOTLENGTH,
     MOONS,
     MOONS_HINTS,
@@ -58,6 +60,7 @@ from ..libs import (
     step_countdown,
     union_line,
     union_message,
+    zero_moons,
 )
 
 GROUP = "Moons"
@@ -240,6 +243,15 @@ class MoonsPlugin(BasePlugin):
         """A new session began: the moons are not known."""
         self._reset()
         self._client(list(RESET_LINES))
+
+    @RegisterToEvent(event_name=EVENT_ICEAGE_PASSED)
+    def _eventcb_iceage_passed(self) -> None:
+        """An ice age ended: the moons are at 0; the next tick computes the countdown again."""
+        zero_moons(self.now)
+        self.countdown = None
+        self.countdowndur = None
+        self._changed()
+        self._client([ICEAGE_NOTE])
 
     @RegisterToEvent(event_name="ev_{plugin_id}_var_plotlength_modified")
     @RegisterToEvent(event_name="ev_{plugin_id}_var_black_colour_modified")

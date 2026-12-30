@@ -15,4 +15,5 @@ PLUGIN_DEPENDENCIES = [
     "plugins.core.colors",
     "plugins.core.web",
     "plugins.aardwolf.connect",
+    "plugins.aardwolf.iceage",
 ]
