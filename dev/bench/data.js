@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798652510704,
+  "lastUpdate": 1798672678350,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7599,6 +7599,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.095356806705043e-7",
             "extra": "mean: 3.630022177321102 usec\nrounds: 147493"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "92d663295917d4d99504d07cd2bc060ba6e9b618",
+          "message": "chore: update the locked core to pydatatracker 0.4.2 (merges PR #456, addresses #455)\n\nLock bastproxy to 6ccef66c, which requires pydatatracker 0.4.2.\n\nThe hunt core path test holds the last command and its count as attributes\nof its stand-in commands plugin, where core keeps them since\nendavis/bastproxy#1129. What the tests check does not change.\n\nAddresses #455\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-30T23:17:05Z",
+          "tree_id": "aba262764644262b5f032db8b5af667a3604cbe8",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/92d663295917d4d99504d07cd2bc060ba6e9b618"
+        },
+        "date": 1798672677708,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3589453.4323851024,
+            "unit": "iter/sec",
+            "range": "stddev: 4.630526645782563e-8",
+            "extra": "mean: 278.59394719477524 nsec\nrounds: 191498"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 187285.1090638429,
+            "unit": "iter/sec",
+            "range": "stddev: 8.52217674618972e-7",
+            "extra": "mean: 5.339452800057445 usec\nrounds: 102998"
           }
         ]
       }
