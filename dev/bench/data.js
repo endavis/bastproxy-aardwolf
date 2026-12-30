@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798635986489,
+  "lastUpdate": 1798636569039,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7523,6 +7523,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.491314834040784e-7",
             "extra": "mean: 3.517154972141399 usec\nrounds: 152208"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ad5a4070e9f9aaccf4140e50b03c3820dfdf6089",
+          "message": "feat(moons): set the moons to 0 when an ice age ends (merges PR #452, addresses #450)\n\nAn ice age puts all three moons back at the start of their cycles while\nthe MUD connection stays open. The plugin kept counting from the old\npositions until each moon was next seen to rise or fall. It now listens\nto the iceage plugin's passed event, sets the moons to 0 and tells the\nclients.\n\nAddresses #450\n\nBREAKING CHANGE: the moons plugin now depends on plugins.aardwolf.iceage,\nwhich is loaded with it. Nothing was removed or renamed.\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-30T13:15:30Z",
+          "tree_id": "99e15789b848ff1b83fdc594058fe8f1d3ad8ad7",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/ad5a4070e9f9aaccf4140e50b03c3820dfdf6089"
+        },
+        "date": 1798636568235,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 6108585.028651801,
+            "unit": "iter/sec",
+            "range": "stddev: 1.1669326161323559e-8",
+            "extra": "mean: 163.70403216286334 nsec\nrounds: 62681"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 296006.843454,
+            "unit": "iter/sec",
+            "range": "stddev: 3.3139171544538076e-7",
+            "extra": "mean: 3.3783002728293403 usec\nrounds: 152463"
           }
         ]
       }
