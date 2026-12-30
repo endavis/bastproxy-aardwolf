@@ -22,8 +22,12 @@ if TYPE_CHECKING:
 PLUGIN_ID = "plugins.aardwolf.iceage"
 EVENT_ICEAGE = f"ev_{PLUGIN_ID}_iceage"
 EVENT_REBOOT = f"ev_{PLUGIN_ID}_reboot"
+EVENT_PASSED = f"ev_{PLUGIN_ID}_passed"
 EVENTS = {f"ev_{PLUGIN_ID}_{suffix}": info for suffix, info in SUFFIX_EVENTS.items()}
 ICEAGE = "INFO: An Ice Age Approaches - 5 minutes - See 'help iceage'."
+COUNTDOWN = "    << WARNING: An Ice Age Approaches - 5 minutes. See 'Help Ice Age' >>"
+COUNTDOWN_ONE = "    << WARNING: An Ice Age Approaches - 1 minute. See 'Help Ice Age' >>"
+PASSED = "        << As the ice age passes, life starts to return to normal. >>"
 REBOOT = "INFO: Aardwolf will Reboot in 3 minutes."
 REBOOT_REASON = "INFO: Aardwolf will reboot for a code update in 10 minutes."
 
@@ -150,7 +154,9 @@ def test_after_load_adds_events_and_triggers(env: Env) -> None:
     assert set(fake.events_added) == set(EVENTS)
     assert all(kw["description"] for kw in fake.events_added.values())
     assert set(fake.triggers) == {spec.name for spec in TRIGGERS}
-    assert all(kw["argtypes"] == {"minutes": int} for kw in fake.kwargs.values())
+    assert fake.kwargs["iceage"]["argtypes"] == {"minutes": int}
+    assert fake.kwargs["reboot"]["argtypes"] == {"minutes": int}
+    assert "argtypes" not in fake.kwargs["passed"]
     assert all(len(cbs) == 1 for cbs in fake.trigger_cbs.values())
 
 
@@ -166,6 +172,7 @@ def test_trigger_add_failure_logs_and_registers_nothing(
     assert all(not cbs for cbs in fake.trigger_cbs.values())
     assert "could not add the iceage trigger" in caplog.text
     assert "could not add the reboot trigger" in caplog.text
+    assert "could not add the passed trigger" in caplog.text
 
 
 def test_iceage_line_raises_one_event(env: Env) -> None:
@@ -211,3 +218,45 @@ def test_debug_lines_carry_the_minutes(env: Env, monkeypatch: pytest.MonkeyPatch
         (logging.DEBUG, "Ice Age imminent: 5 minutes"),
         (logging.DEBUG, "Reboot imminent: 3 minutes"),
     ]
+
+
+def test_current_countdown_wording_raises_the_countdown_event(env: Env) -> None:
+    """The countdown lines Aardwolf sends now, plural and singular, raise the Ice Age event."""
+    env.fake.feed(COUNTDOWN, COUNTDOWN_ONE)
+    assert env.fake.raised == [
+        (EVENT_ICEAGE, {"minutes": 5}),
+        (EVENT_ICEAGE, {"minutes": 1}),
+    ]
+
+
+def test_passed_line_raises_one_event_without_arguments(env: Env) -> None:
+    """The line that ends an Ice Age raises its event once with no arguments."""
+    env.fake.feed(PASSED)
+    assert env.fake.raised == [(EVENT_PASSED, {})]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "**      As the ice age passes, life starts to return to normal.      **",
+        "Bast chats, '<< As the ice age passes, life starts to return to normal. >>'",
+        "        << As the ice age passes, life starts to return to normal >>",
+        "        << As the ice age passes, life starts to return to normal. >",
+    ],
+)
+def test_passed_lookalikes_raise_nothing(env: Env, line: str) -> None:
+    """The original wording, a channel quote and truncated lines raise nothing."""
+    env.fake.feed(line)
+    assert env.fake.raised == []
+
+
+def test_passed_debug_line(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The passed trigger logs a debug line."""
+    from aardwolf.iceage.plugin import _iceage
+
+    logged: list[tuple[int, str]] = []
+    monkeypatch.setattr(
+        _iceage, "log_to", lambda _target, level, msg, *args: logged.append((level, msg % args))
+    )
+    env.fake.feed(PASSED)
+    assert logged == [(logging.DEBUG, "Ice Age passed")]

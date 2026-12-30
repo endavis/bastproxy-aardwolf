@@ -74,7 +74,7 @@ lists every discovered plugin, loaded or not.
 | [su](su.md) | `plugins.aardwolf.su` | Casts the spellups on the character again when they wear off, one at a time, while a cast can work. |
 | [repop](repop.md) | `plugins.aardwolf.repop` | Sends a message to a channel when an area repops, from GMCP `comm.repop`. |
 | [moons](moons.md) | `plugins.aardwolf.moons` | Tracks the three moons from the moon lines and GMCP `comm.tick` and shows their timers and the next union in a Moons web client window. |
-| [iceage](iceage.md) | `plugins.aardwolf.iceage` | Raises an event, with the minutes left, for each Ice Age and reboot countdown line. |
+| [iceage](iceage.md) | `plugins.aardwolf.iceage` | Raises an event for each Ice Age and reboot countdown line, with the minutes left, and when an Ice Age passes. |
 | [statmn](statmn.md) | `plugins.aardwolf.statmn` | Shows a report of the recent quests, campaigns, global quests and mob kills, and a message when a quest, campaign, global quest or level ends. |
 
 Libraries that plugins share, such as `aardwolf._libs.aardu` and `aardwolf._libs.itemu`, are documented in the

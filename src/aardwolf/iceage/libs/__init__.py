@@ -3,8 +3,10 @@
 from ._iceage import (
     EVENTS,
     ICEAGE_REGEX,
+    PASSED_REGEX,
     REBOOT_REGEX,
     SUFFIX_ICEAGE,
+    SUFFIX_PASSED,
     SUFFIX_REBOOT,
     TRIGGERS,
     TriggerSpec,
@@ -14,8 +16,10 @@ from ._iceage import (
 __all__ = [
     "EVENTS",
     "ICEAGE_REGEX",
+    "PASSED_REGEX",
     "REBOOT_REGEX",
     "SUFFIX_ICEAGE",
+    "SUFFIX_PASSED",
     "SUFFIX_REBOOT",
     "TRIGGERS",
     "TriggerSpec",
