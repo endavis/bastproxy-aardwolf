@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798636569039,
+  "lastUpdate": 1798652510704,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7561,6 +7561,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 3.3139171544538076e-7",
             "extra": "mean: 3.3783002728293403 usec\nrounds: 152463"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "911d9e629593b45b6b66f3aef1ee214a4080f2f6",
+          "message": "chore: fix the type errors mypy 2.5 reports (merges PR #454, addresses #453)\n\nmypy 2.5.0 rejects the two helpers in the hook persistence tests, which\nblocks the development dependency update. Take pyproject-template's\nversion of the file, which annotates the whole result of the hook call.\n\nAddresses #453\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-30T17:41:09Z",
+          "tree_id": "014199e5e64f0a4326ede3f0d2e9ccfa8adcd772",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/911d9e629593b45b6b66f3aef1ee214a4080f2f6"
+        },
+        "date": 1798652509909,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5235192.405001106,
+            "unit": "iter/sec",
+            "range": "stddev: 1.5760545320384616e-8",
+            "extra": "mean: 191.01494704277042 nsec\nrounds: 53628"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 275480.4106287813,
+            "unit": "iter/sec",
+            "range": "stddev: 5.095356806705043e-7",
+            "extra": "mean: 3.630022177321102 usec\nrounds: 147493"
           }
         ]
       }
