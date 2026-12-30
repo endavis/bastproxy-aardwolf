@@ -49,12 +49,12 @@ class Core:
         self.commands.plugin_id = COMMANDS_ID
         self.commands.api = API(COMMANDS_ID)
         self.commands.current_input_event = None
+        self.commands.lastcmd = ""
+        self.commands.cmdcount = 0
         self.commands.add_command_to_history = lambda _line: None  # type: ignore[method-assign,assignment]
         self.commands.run_internal_command_from_event = self._run_internal  # type: ignore[method-assign]
         self.settings: dict[str, Any] = {
             "cmdprefix": "#bp",
-            "lastcmd": "",
-            "cmdcount": 0,
             "spamcount": 100,
             "antispamcommand": "",
         }
