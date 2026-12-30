@@ -7,8 +7,10 @@ from ._moons import (
     DEFAULT_PLOTLENGTH,
     DEFAULT_REPORTCHAN,
     EVENT_CONNECT,
+    EVENT_ICEAGE_PASSED,
     EVENT_TICK,
     GMCP_MODULES,
+    ICEAGE_NOTE,
     MAX_PLOTLENGTH,
     MAX_WINDOW_LINES,
     MOONS,
@@ -55,6 +57,7 @@ from ._moons import (
     step_countdown,
     union_line,
     union_message,
+    zero_moons,
 )
 
 __all__ = [
@@ -64,8 +67,10 @@ __all__ = [
     "DEFAULT_PLOTLENGTH",
     "DEFAULT_REPORTCHAN",
     "EVENT_CONNECT",
+    "EVENT_ICEAGE_PASSED",
     "EVENT_TICK",
     "GMCP_MODULES",
+    "ICEAGE_NOTE",
     "MAX_PLOTLENGTH",
     "MAX_WINDOW_LINES",
     "MOONS",
@@ -112,4 +117,5 @@ __all__ = [
     "step_countdown",
     "union_line",
     "union_message",
+    "zero_moons",
 ]

@@ -35,6 +35,8 @@ RISING_REGEX = r"^You see the (black|grey|white) moon rise in the (ea|we)st\.$"
 GMCP_MODULES = ["Comm 1"]
 EVENT_TICK = "ev_libs.net.mud_gmcp_comm.tick"
 EVENT_CONNECT = "ev_libs.net.mud_mudconnect"
+# raised by the iceage plugin when an ice age ends; the MUD connection stays open through one
+EVENT_ICEAGE_PASSED = "ev_plugins.aardwolf.iceage_passed"
 
 WEB_PROVIDER_ADD = "plugins.core.web:web.provider.add"
 WEB_PROVIDER_CHANGED = "plugins.core.web:web.provider.changed.raise"
@@ -75,6 +77,7 @@ TEXT_COLOUR = "@x220"
 RESET_COLOUR = "@x214"
 NOTE_COLOUR = "@G"
 RESET_LINES = ["", f"{RESET_COLOUR}Moonbot reset@w", ""]
+ICEAGE_NOTE = "moonbot: the ice age reset the moons"
 
 BG_RE = re.compile(r"@z(?:[01][0-9]{2}|2[0-4][0-9]|25[0-5])")
 MAX_MENU_TEXT = 128
@@ -176,6 +179,12 @@ def apply_rise(now: Moons, moon: str) -> tuple[bool, bool]:
 def lost_note(moon: str) -> str:
     """Return the note for a moon that was not where it was expected."""
     return f"moonbot: lost the {moon} moon, had to reset"
+
+
+def zero_moons(now: Moons) -> None:
+    """Put every moon at position 0 in place, whether its position was known or not."""
+    for moon in MOONS:
+        now[moon] = 0
 
 
 def advance(now: Moons) -> None:

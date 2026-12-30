@@ -25,7 +25,7 @@ The plugin id is `plugins.aardwolf.moons`:
 ```
 
 It loads with `aardwolf` too. It depends on the events, triggers, settings, commands, colors and web core
-plugins and on [connect](connect.md). It has no API.
+plugins and on [connect](connect.md) and [iceage](iceage.md), which raises the event the moons listen to for an ice age. It has no API.
 
 ## Behaviour
 
@@ -55,6 +55,12 @@ plugins and on [connect](connect.md). It has no API.
   `open_on_first_view` hint); after that the user's shown or hidden state stands.
 - **State.** The positions and the countdown are kept over a plugin reload. A proxy restart or a new
   connection to the MUD forgets them, as the original did.
+- **Ice age.** An ice age puts the three moons back at the start of their cycles. When the iceage plugin
+  raises `ev_plugins.aardwolf.iceage_passed`, the plugin puts every moon at 0, also one whose position was
+  unknown, clears the countdown (the next tick moves the moons to 1 and computes it again), redraws the window
+  and tells the clients `moonbot: the ice age reset the moons`, once. The proxy keeps its MUD connection
+  through an ice age, so the reset on a new connection does not run; the positions are not forgotten but set
+  to 0 ([#450](https://github.com/endavis/bastproxy-aardwolf/issues/450)).
 - **Reset.** `mreset`, and a new connection to the MUD, forget the positions and the countdown, empty the
   window and tell the clients `Moonbot reset`. The window is not hidden.
 
@@ -122,7 +128,8 @@ The hints are the title `Moons` and `open_on_first_view` true.
 
 ## Events
 
-The plugin raises no events. It listens to the GMCP `comm.tick` event, to `ev_libs.net.mud_mudconnect` and to
+The plugin raises no events. It listens to the GMCP `comm.tick` event, to `ev_libs.net.mud_mudconnect`, to
+`ev_plugins.aardwolf.iceage_passed` (an ice age ended: the moons go to 0) and to
 the change of `plotlength` and of the colour settings.
 
 ## From the original
@@ -193,6 +200,6 @@ not built, approved by the owner. A row marked "owner-approved" was approved on 
 | 54 | none | commands `position` and `maxlines`, for the Other submenu (owner-approved) | swap |
 | 55 | the original's window defaults: `windowpos` 4, `header_height` 0 | the client owns the position and the header (rows 42 and 46) | swap |
 | 56 | the lost-moon text `moonbot: lost the`, moon, `moon, had to reset` joined by Lua `print` with tabs | the same words joined with spaces | swap |
+| 57 | Nothing on an ice age; the moons keep counting from the old positions | the `ev_plugins.aardwolf.iceage_passed` event puts the moons at 0, clears the countdown, redraws and notes `moonbot: the ice age reset the moons` (owner-approved on 2026-12-30, [#450](https://github.com/endavis/bastproxy-aardwolf/issues/450)) | choice |
 
-Not verified in a live session yet: that Aardwolf sends `comm.tick` after `Comm 1`. The Aardwolf GMCP wiki
-lists it under the `Comm` package, and the owner checks it again on a live session.
+Aardwolf sends `comm.tick` about every 30 seconds after `Comm 1`, checked against a live log on 2026-12-30.
