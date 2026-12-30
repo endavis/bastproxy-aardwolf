@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797950951182,
+  "lastUpdate": 1798635986489,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7485,6 +7485,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.142405569640356e-7",
             "extra": "mean: 3.890215720670368 usec\nrounds: 137780"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bfc3e4a0102ccb05845bfd9b18b1a7e5f592baab",
+          "message": "feat(iceage): raise an event when an ice age ends (merges PR #451, addresses #372)\n\nThe iceage plugin raised events for the countdown only. It now raises\nev_plugins.aardwolf.iceage_passed for the line that ends an ice age, in\nthe wording Aardwolf sends today.\n\nFirst active still fires after \"Reconnecting to Game\", unlike the\noriginal; the difference is approved and documented.\n\nAddresses #372\n\nBREAKING CHANGE: EVENTS and TRIGGERS of aardwolf.iceage.libs have a third\nentry, for the end of an ice age. Its trigger has no minutes group and its\nevent has no arguments. Nothing was removed or renamed.\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-30T13:05:42Z",
+          "tree_id": "25a90aea5129a693606330ef6b9da9cf5c3a57e1",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/bfc3e4a0102ccb05845bfd9b18b1a7e5f592baab"
+        },
+        "date": 1798635985457,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5839285.402808915,
+            "unit": "iter/sec",
+            "range": "stddev: 1.3938640283760955e-8",
+            "extra": "mean: 171.25383176492156 nsec\nrounds: 60998"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 284320.71032433235,
+            "unit": "iter/sec",
+            "range": "stddev: 5.491314834040784e-7",
+            "extra": "mean: 3.517154972141399 usec\nrounds: 152208"
           }
         ]
       }
