@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798672678350,
+  "lastUpdate": 1798721541427,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7637,6 +7637,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 8.52217674618972e-7",
             "extra": "mean: 5.339452800057445 usec\nrounds: 102998"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "db37866c57f77922ebaf34deb73097cbde48273d",
+          "message": "docs: record the mapper's parity with the MUSHclient mapper (merges PR #463, addresses #424)\n\nAdd a parity section to the mapper page: every command of the original,\nevery action of its map window, and its rules for rooms, routes and MUD\nmessages, each with what this port does and the owner's decision. Each gap\nto close links its issue.\n\nAddresses #424\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-31T12:50:47Z",
+          "tree_id": "0184cfed5ea439f3aad368520d5143a77220b585",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/db37866c57f77922ebaf34deb73097cbde48273d"
+        },
+        "date": 1798721540640,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4964640.517903091,
+            "unit": "iter/sec",
+            "range": "stddev: 1.4662063366227732e-8",
+            "extra": "mean: 201.42445286700612 nsec\nrounds: 51185"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 260113.8159511215,
+            "unit": "iter/sec",
+            "range": "stddev: 4.6623807602169583e-7",
+            "extra": "mean: 3.84447091494714 usec\nrounds: 138198"
           }
         ]
       }
