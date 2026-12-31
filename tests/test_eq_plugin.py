@@ -291,6 +291,7 @@ def test_after_load(env: Env) -> None:
         "eq_vaultcounts",
         "eq_no_vault",
         "eq_dead",
+        "eq_portal_refused",
         "eq_data_line",
     }
     assert fake.enabled() == set(fake.triggers) - {"eq_data_line"}
@@ -1439,6 +1440,7 @@ def test_uninitialize_forgets_a_waiting_portal_without_restoring(env: Env) -> No
 
 EVENT_CARRIED = f"ev_{PLUGIN_ID}_portals_carried_changed"
 EVENT_PORTAL_USED = f"ev_{PLUGIN_ID}_portal_used"
+PORTAL_BOUNCED = "Magic walls bounce you back."
 CANYON = {"serial": 6001, "name": "a swirling portal to the canyon", "level": 50}
 CANDLE = {"serial": 6002, "name": "a candlelit portal", "level": 60}
 BAGGED = {"serial": 6003, "name": "a portal in a bag", "level": 70}
@@ -1613,6 +1615,53 @@ def test_a_refused_portal_notes_nothing(env: Env) -> None:
     assert env.plugin._api_portal_use(999)["error"]
     assert env.plugin._api_portal_use("x")["error"]
     assert env.plugin._portal_used is None
+
+
+def test_a_bounced_portal_is_not_reported_with_the_next_room(env: Env) -> None:
+    """After the refusal line the next room is a walk, not where the portal leads."""
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    env.plugin._api_portal_use(6001)
+    env.sent.clear()
+    env.fake.feed([PORTAL_BOUNCED])
+    assert PORTAL_BOUNCED in env.fake.shown
+    arrive(env, 101)
+    assert used_events(env) == []
+    # the caller of the API keeps the handle, so eq moves nothing
+    assert env.sent == []
+
+
+def test_a_portal_used_again_after_a_bounce_is_reported(env: Env) -> None:
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    env.plugin._api_portal_use(6001)
+    env.fake.feed([PORTAL_BOUNCED])
+    env.plugin._api_portal_use(6001)
+    arrive(env, 205)
+    assert [u["touid"] for u in used_events(env)] == ["205"]
+
+
+def test_a_bounced_portal_command_restores_at_once_and_only_once(env: Env) -> None:
+    """The gear goes back on the refusal line; the next room and the timeout add nothing."""
+    stock_portals(env)
+    env.fake.gmcp["room.info.num"] = 100
+    run_portal(env, "canyon")
+    env.fake.tasks[0].close()
+    wear(env, 6001, PORTAL_SLOT)
+    env.sent.clear()
+    env.fake.feed([PORTAL_BOUNCED])
+    assert env.sent == ["remove 6001"]
+    assert pending(env) is None
+    arrive(env, 101)
+    assert env.sent == ["remove 6001"]
+    assert used_events(env) == []
+
+
+def test_a_bounce_without_a_portal_in_use_sends_nothing(env: Env) -> None:
+    stock_portals(env)
+    env.sent.clear()
+    env.fake.feed([PORTAL_BOUNCED])
+    assert env.sent == []
 
 
 def test_no_gmcp_room_notes_nothing(env: Env) -> None:

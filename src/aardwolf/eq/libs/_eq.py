@@ -116,6 +116,8 @@ _TAGS = "invdata|eqdata|keyring|vault"
 NO_VAULT_REGEX = r"^You do not have a vault\. See 'help vault' for how to acquire one\.$"
 # the death message; eq has its own trigger, as plugins do not import plugins
 DEAD_REGEX = r"^You die\.$"
+# the MUD refused a portal: the character did not move
+PORTAL_REFUSED_REGEX = r"^Magic walls bounce you back\.$"
 
 TRIGGERS: tuple[TriggerSpec, ...] = (
     TriggerSpec(
@@ -147,6 +149,7 @@ TRIGGERS: tuple[TriggerSpec, ...] = (
     ),
     TriggerSpec("eq_no_vault", NO_VAULT_REGEX, None, True, False, None),
     TriggerSpec("eq_dead", DEAD_REGEX, None, True, False, None),
+    TriggerSpec("eq_portal_refused", PORTAL_REFUSED_REGEX, None, True, False, None),
     TriggerSpec("eq_data_line", r"^(?P<data>\s*\d+,.*)$", GROUP_DATA, False, False, None),
 )
 

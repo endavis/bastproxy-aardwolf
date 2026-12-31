@@ -139,8 +139,9 @@ calls the same steps through the `portal.use` and `portal.restore` APIs.
   and a mapper walk never share state. `portal.restore` takes it back.
 - **The command's room check.** The portal command restores when GMCP `room.info` names a room
   other than the one the portal was used in. It listens to core's GMCP event
-  `ev_libs.net.mud_gmcp_room.info`, so it has no dependency on another plugin. When no new room
-  arrives within 5 seconds (a refused portal, or one that leads nowhere) it restores anyway. A
+  `ev_libs.net.mud_gmcp_room.info`, so it has no dependency on another plugin. On
+  `Magic walls bounce you back.` it restores at once. When no new room arrives within 5 seconds (a
+  portal refused with another line, or one that leads nowhere) it restores anyway. A
   disconnect or an unload forgets the taken portal without restoring it.
 - **Carried.** The command finds a portal that is worn, in the inventory, or in a bag that is
   carried (a bag in a bag included). A portal in the vault or on the keyring is not carried: the
@@ -158,8 +159,9 @@ calls the same steps through the `portal.use` and `portal.restore` APIs.
   command and the mapper both use it). `fromuid` is the GMCP room number the portal was used in and
   `touid` the room that arrived next, both as text. Nothing is raised when no room number was known,
   when the same room is reported again, or when the new room comes later than 5 seconds. A
-  disconnect or an unload forgets the note. Known limit: if Aardwolf refuses the portal and the
-  player walks to another room within 5 seconds, that move is reported as the destination.
+  disconnect, an unload or the line `Magic walls bounce you back.` forgets the note. Known limit:
+  if Aardwolf refuses the portal with another line and the player walks to another room within 5
+  seconds, that move is reported as the destination.
 - **Who listens.** The [mapper plugin](mapper.md) consumes both events: it learns where a portal
   leads, by item name, from `eq_portal_used`, and keeps its portal exits in step with
   `eq_portals_carried_changed` and `portal.list.carried`.
@@ -181,6 +183,7 @@ The forms below are the ones the plugin matches. The item values are made up.
 {vaultcounts}1,1,50{/vaultcounts}     # items, total, maximum; after {/vault}
 You do not have a vault. See 'help vault' for how to acquire one.   # vault data, no vault
 You die.                              # the death message
+Magic walls bounce you back.          # a refused portal
 {invitem}6001,,a new thing,3,6,0,-1,-1
 {invmon}6,2001,2002,-1                # action,serial,container,location
 ```

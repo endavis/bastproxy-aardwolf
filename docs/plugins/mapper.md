@@ -460,8 +460,9 @@ with `noprompt` on or off.
   Aardwolf prints when it refuses a portal are still to be confirmed against the live MUD. Only the
   `noportal` line is a trigger. The put-back sends its commands on the room change, so a portal
   that eq has not yet seen moved is not moved back. A portal to the room it starts from is never
-  learned, since there is no room change. A portal refused by the MUD can teach the wrong room when
-  the player walks within 5 seconds (see the eq plugin's known limit); the next use corrects it.
+  learned, since there is no room change. A portal refused with a line other than the `noportal`
+  one can teach the wrong room when the player walks within 5 seconds (see the eq plugin's known
+  limit); the next use corrects it.
 - The import is batched: it writes through the core mapper's `map.batch.add` in batches of at most
   1000 rows, each one transaction, so a large map takes seconds. The proxy stays responsive: the
   file is read in a thread and the loop runs between batches.
