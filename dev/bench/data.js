@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798721541427,
+  "lastUpdate": 1798722443817,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7675,6 +7675,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.6623807602169583e-7",
             "extra": "mean: 3.84447091494714 usec\nrounds: 138198"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "763700162f7e10a8c30e3fdfb469d4a0589d254d",
+          "message": "fix(mapper): forget the room in unnumbered rooms and restore the gear after a refused portal (merges PR #464, addresses #459)\n\n* fix(mapper): forget the current room in a room the MUD does not number\n\nA room.info with num 0 or -1 left the last numbered room as the current\none, so flags learned in the unnumbered room were stored on the wrong room\nand the way back was not seen as an arrival. The plugin now forgets the\ncurrent and previous room and tells the core mapper with\nroom.current.clear. A walk, a goto and a recorded custom exit go on.\n\nAddresses #459\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* fix(mapper): put the portal away and wear the gear back when it is refused\n\n\"Magic walls bounce you back.\" only flagged the room, so the portal stayed\non until the next room change, and the rest of the goto was then sent from\na room it was not planned for. The line now drops the held commands and\nrestores the gear at once. A goto ends with a message; a walk goes around.\n\nRequested as part of the work on #459. It covers the refusal line of #436,\nwhich stays open for arrivals in another room and a timeout.\n\nAddresses #459\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* chore: update the locked core for room.current.clear\n\nThe mapper calls the core API room.current.clear, which is in core since\nendavis/bastproxy#1214.\n\nAddresses #459\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* fix(eq): do not take the next room for the destination of a refused portal\n\nAfter \"Magic walls bounce you back.\" the next room within 5 seconds was\nreported as the room the portal leads to, and the mapper learned it. The\nline now forgets the portal use. The portal command also puts the gear\nback on that line instead of after its 5 second wait.\n\nRequested as part of the work on #459.\n\nBREAKING CHANGE: TRIGGERS of aardwolf.eq.libs has a new entry,\neq_portal_refused. Code that lists or counts the eq triggers must expect\nit. No existing trigger, event, API or command changed.\n\nAddresses #459\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* docs: update the mapper parity row for unmappable rooms\n\nAddresses #459\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n---------\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-31T13:06:43Z",
+          "tree_id": "79fcb3fefcf367018882f507739fe126d93f6f65",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/763700162f7e10a8c30e3fdfb469d4a0589d254d"
+        },
+        "date": 1798722442647,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3350251.4144838713,
+            "unit": "iter/sec",
+            "range": "stddev: 4.054494517423526e-8",
+            "extra": "mean: 298.4850616514274 nsec\nrounds: 193499"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 177062.89154009626,
+            "unit": "iter/sec",
+            "range": "stddev: 7.730970782291818e-7",
+            "extra": "mean: 5.647710772720257 usec\nrounds: 194667"
           }
         ]
       }
