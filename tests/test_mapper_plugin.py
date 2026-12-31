@@ -87,6 +87,7 @@ class FakeApi:
         self.paths: dict[tuple[str, str], dict[str, Any]] = {}
         self.walk_starts: list[tuple[str, bool, bool]] = []
         self.extra: dict[str, Callable[..., Any]] = {}
+        self.actions: dict[str, tuple[Any, ...]] = {}
         self.exits: dict[str, list[dict[str, Any]]] = {}
         self.active = False
         self.types: dict[str, dict[str, Any]] = {}
@@ -219,6 +220,8 @@ class FakeApi:
             f"{MAPPER}:exit.list": lambda uid: self.exits.get(uid, []),
             f"{MAPPER}:exit.extra.register": self._register_extra_exit,
             f"{MAPPER}:exit.extra.unregister": lambda owner: self.extra.pop(owner, None),
+            f"{MAPPER}:room.action.register": self._register_action,
+            f"{MAPPER}:room.action.unregister": lambda owner: self.actions.pop(owner, None),
             f"{MAPPER}:path.get": lambda start, target, **kw: self.paths.get((start, target)),
             f"{MAPPER}:walk.start": self._walk_start,
             "plugins.core.triggers:group.toggle.enable": self.groups.__setitem__,
@@ -263,6 +266,17 @@ class FakeApi:
         if fromuid in self.exits:
             self.exits[fromuid] = [e for e in self.exits[fromuid] if e["dir"] != dir]
         return True
+
+    def _register_action(
+        self,
+        owner: str,
+        name: str,
+        label: str,
+        callback: Callable[..., Any],
+        args: list[dict[str, Any]] | tuple[()] = (),
+        current: Callable[..., Any] | None = None,
+    ) -> None:
+        self.actions[owner] = (name, label, callback, args, current)
 
     def _register_extra_exit(self, owner: str, factory: Callable[..., Any]) -> None:
         self.extra[owner] = factory
@@ -667,6 +681,26 @@ def test_area_reply_without_room_sends_nothing(env: Env) -> None:
     env.area_info({"id": "aylor", "name": "Aylor"})
     assert not env.fake.called("libs.net.protocols:gmcp.send")
     assert env.fake.called(f"{MAPPER}:area.add")
+
+
+def test_registered_on_initialize(env: Env) -> None:
+    """The action is registered with its name, label and arguments."""
+    name, label, callback, args, current = env.fake.actions[PLUGIN_ID]
+    assert name == "lockexit"
+    assert label == "Change exit level lock"
+    assert args == [
+        {"name": "exit", "type": "exit", "label": "Exit"},
+        {"name": "level", "type": "int", "label": "Level", "min": 0},
+    ]
+    assert callback == env.plugin._action_lockexit
+    assert current == env.plugin._action_lockexit_current
+
+
+def test_unregistered_on_uninitialize(env: Env) -> None:
+    """The action is taken back."""
+    env.plugin._phook_uninitialize()
+    assert env.fake.called(f"{MAPPER}:room.action.unregister") == [(PLUGIN_ID,)]
+    assert PLUGIN_ID not in env.fake.actions
 
 
 def test_uninitialize(env: Env) -> None:

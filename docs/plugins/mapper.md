@@ -121,7 +121,10 @@ core `plugins.client.mapper`, so loading it loads them too.
   form.
 - **Exit locks.** `lockexit` sets the level an exit needs, on any exit, plain or custom. A lock is
   the same `{"level": n}` requirement the import writes, so the path search honours it. It keeps the
-  `door` and `warded` flags of the exit.
+  `door` and `warded` flags of the exit. The map window sets the same lock through the room action
+  `lockexit` ("Change exit level lock"), which the plugin registers on initialize
+  (`room.action.register`) and takes back on uninitialize (`room.action.unregister`); level 0
+  removes the lock.
 - **Portals and recall.** `portal` stores the portal under `*`, and recall under `**`. The commands
   `recall`, `home` and `hom` are stored as recalls without a flag. The path search uses a portal
   from the first room that is not `noportal`, and a recall from the first that is not `norecall`.
@@ -175,7 +178,8 @@ core `plugins.client.mapper`, so loading it loads them too.
   (`room.marker.register`) and the terrain colours (`terrain.color.register`) with the core mapper,
   and takes both back on uninitialize. The core area map draws the markers inside the room box and
   fills it with the terrain colour; see the two tables under [Map markers and terrain
-  colours](#map-markers-and-terrain-colours).
+  colours](#map-markers-and-terrain-colours). It also registers the `lockexit` room action the same
+  way (see Exit locks).
 - **Disconnect.** Clears the current room and the pending area requests.
 
 ### Map markers and terrain colours
@@ -776,7 +780,8 @@ Here the map is the web client's **Local Map** window.
 | Original | Lines | Here | Decision |
 | :--- | :--- | :--- | :--- |
 | Click a room to go there, Ctrl+click to stop | X 2393 | none | [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
-| Room menu: edit note; change an exit's destination, level lock or custom command; ignore exit mismatches; delete an exit or the room | X 4143 | none | [core #1208](https://github.com/endavis/bastproxy/issues/1208), [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
+| Room menu: the level lock of an exit | X 4143 | the room action `lockexit`, "Change exit level lock" (core [#1208](https://github.com/endavis/bastproxy/issues/1208), shown by [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157)) | done |
+| Room menu: edit note; change an exit's destination or custom command; ignore exit mismatches; delete an exit or the room | X 4143 | none | [core #1208](https://github.com/endavis/bastproxy/issues/1208), [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
 | Wheel zoom, drag to pan, **Center Map**, gliding back when a run starts | M 2990, 2790, 2545, 2860 | none | [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) |
 | **Bring To Front**, **Send To Back**, move, resize | M 2546, 3001 | the web client's windows | swap |
 | The `*` button: the settings panel | M 573 | none | [webclient #259](https://github.com/endavis/bastproxy-webclient/issues/259) |
