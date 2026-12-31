@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798732813026,
+  "lastUpdate": 1798733325278,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7751,6 +7751,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.66028132359092e-7",
             "extra": "mean: 7.010156561681661 usec\nrounds: 170329"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "cdc4f2806d296e05dd17aaa2efca2b775134a74c",
+          "message": "feat(mapper): give the web map the kind of each room (merges PR #468, addresses #466)\n\nRegister a room.kind callback beside the marker callback. A room's kind is\nthe first of shop, healer, guild, trainer, questor, bank, safe found in its\ndetails; a room with none has no kind, and pk stays a marker. Unloading the\nplugin takes the callback back.\n\nAddresses #466\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-31T16:08:04Z",
+          "tree_id": "9379dcc46b399469d2d725b6d5072d12d7da7faf",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/cdc4f2806d296e05dd17aaa2efca2b775134a74c"
+        },
+        "date": 1798733324446,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3010105.117927016,
+            "unit": "iter/sec",
+            "range": "stddev: 4.337994718420434e-8",
+            "extra": "mean: 332.2143117342942 nsec\nrounds: 194213"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 165670.53064495992,
+            "unit": "iter/sec",
+            "range": "stddev: 8.990860605011084e-7",
+            "extra": "mean: 6.036076519505144 usec\nrounds: 174217"
           }
         ]
       }
