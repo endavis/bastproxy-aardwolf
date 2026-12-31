@@ -254,6 +254,13 @@ def room_uid(info: object) -> str | None:
     return str(num)
 
 
+def room_unmappable(info: object) -> bool:
+    """Return True when a room.info message says the room has no number (``num`` 0 or -1)."""
+    if not isinstance(info, dict):
+        return False
+    return _maybe_int(info.get("num")) in (0, -1)
+
+
 def _exit_uid(value: object) -> str:
     """Return the uid of an exit target; anything not a real room is unexplored."""
     num = _maybe_int(value)

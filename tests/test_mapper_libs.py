@@ -55,6 +55,7 @@ from aardwolf.mapper.libs import (
     room_link,
     room_markers,
     room_uid,
+    room_unmappable,
     route_step,
     serial_arg,
     split_command,
@@ -100,6 +101,25 @@ def step(direction: str, fromuid: str = "1") -> dict[str, Any]:
 def test_room_uid(info: object, expected: str | None) -> None:
     """Only a real room num gives a uid."""
     assert room_uid(info) == expected
+
+
+@pytest.mark.parametrize(
+    ("info", "expected"),
+    [
+        ({"num": -1}, True),
+        ({"num": "-1"}, True),
+        ({"num": 0}, True),
+        ({"num": 1234}, False),
+        ({}, False),
+        ({"num": "abc"}, False),
+        ({"num": None}, False),
+        (None, False),
+        ([-1], False),
+    ],
+)
+def test_room_unmappable(info: object, expected: bool) -> None:
+    """Only a message that gives num 0 or -1 is an unmappable room."""
+    assert room_unmappable(info) is expected
 
 
 def test_to_int() -> None:

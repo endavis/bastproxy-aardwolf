@@ -43,7 +43,13 @@ core `plugins.client.mapper`, so loading it loads them too.
   compares them with the stored ones.
 - **First room.** The first room after a load or a reconnect raises no `move_room`, so the plugin
   takes it from the GMCP cache at load, or from the first `room.info` while it has no current room.
-- **Nomap rooms.** A room whose `num` is missing, 0 or -1 is skipped.
+- **Nomap rooms.** A room whose `num` is missing is ignored. A room whose `num` is 0 or -1 is
+  not stored, and while the character is in it no room is the current one: the plugin and the core
+  mapper forget the current and previous room (`room.current.clear`), the published values are
+  removed, and the custom exit learning and the last exits line are forgotten. Nothing is sent to
+  the MUD or the client. A walk, a goto, a custom exit being recorded and a held walk go on. A
+  refused portal or recall there flags no room. The way back to the same numbered room is a normal
+  arrival.
 - **Area.** When the area of a room is unknown to the mapper, the plugin sends `request area` once
   per area and connection. The `room.area` reply is stored with `area.add`; its `flags` become the
   flag list and the other keys go to `details`.
@@ -52,6 +58,11 @@ core `plugins.client.mapper`, so loading it loads them too.
   `norecall`; text after the period does not matter. The stored flags are kept when the room is added again. The client gets a line.
   While a walk is walking, the `noportal` line also tells the walk its step is blocked, so the walk
   goes around; what that line means is not yet confirmed on the MUD.
+- **Refused portal.** On `Magic walls bounce you back.` a portal item the mapper put on is taken
+  off and put away at once, and the gear it displaced is worn again. The commands held behind the
+  portal are dropped, because they were planned for the portal's room. A `goto` ends there with
+  `Mapper: the portal was refused; the goto stops`; a walk goes around. A portal you wore or
+  entered yourself is left alone.
 - **Doors.** While a walk is walking, these lines are read (their triggers are on only then):
   `The <door> is closed.` and `Magical wards around the <door> bounce you back.` ask the core walk
   to open the door and send the step again (`walk.refusal.set` with `closed` and `open <dir>`);
@@ -449,8 +460,9 @@ with `noprompt` on or off.
   Aardwolf prints when it refuses a portal are still to be confirmed against the live MUD. Only the
   `noportal` line is a trigger. The put-back sends its commands on the room change, so a portal
   that eq has not yet seen moved is not moved back. A portal to the room it starts from is never
-  learned, since there is no room change. A portal refused by the MUD can teach the wrong room when
-  the player walks within 5 seconds (see the eq plugin's known limit); the next use corrects it.
+  learned, since there is no room change. A portal refused with a line other than the `noportal`
+  one can teach the wrong room when the player walks within 5 seconds (see the eq plugin's known
+  limit); the next use corrects it.
 - The import is batched: it writes through the core mapper's `map.batch.add` in batches of at most
   1000 rows, each one transaction, so a large map takes seconds. The proxy stays responsive: the
   file is read in a thread and the loop runs between batches.
@@ -663,8 +675,8 @@ entered, so a change needs no reload.
 The plugin publishes named values about the current room that an action condition reads with a
 `state:` prefix (see the core documentation of conditions). They come from the room as it was sent
 to the core mapper, so a flag the plugin added is included. Each value is set only when it changes.
-A disconnect removes all of them, and the next room publishes them again. Unloading the plugin
-removes them too.
+A disconnect removes all of them, and so does a room without a number (a nomap room); the next room
+publishes them again. Unloading the plugin removes them too.
 
 | Name | Value |
 | :--- | :--- |
@@ -782,7 +794,7 @@ Here the map is the web client's **Local Map** window.
 | :--- | :--- | :--- | :--- |
 | Changed exits and a changed area are written at once | X 5340 | held until `accept`, and reported | approved |
 | Virtual areas are removed when you enter another area | X 5286 | kept | [#460](https://github.com/endavis/bastproxy-aardwolf/issues/460) |
-| Unmappable rooms are stored by name and area | X 5296 | not stored; the current room is wrong there | approved; the wrong room is [#459](https://github.com/endavis/bastproxy-aardwolf/issues/459) |
+| Unmappable rooms are stored by name and area | X 5296 | not stored; no room is the current one there ([#459](https://github.com/endavis/bastproxy-aardwolf/issues/459)) | approved |
 | An exit to an unknown room is corrected after you walk through it | X 3262 | stays unknown | [#461](https://github.com/endavis/bastproxy-aardwolf/issues/461) |
 | A refused portal or recall sets the flag, after a check for blindness | X 5170 | sets the flag without the check | [#458](https://github.com/endavis/bastproxy-aardwolf/issues/458) |
 | Notes: `\n` starts a new line, and `look` shows the note again | X 5321 | one line, on entering only | [core #1211](https://github.com/endavis/bastproxy/issues/1211), [#461](https://github.com/endavis/bastproxy-aardwolf/issues/461) |

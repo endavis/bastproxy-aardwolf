@@ -176,6 +176,7 @@ class FakeApi:
             f"{MAPPER}:room.get": lambda uid: self.rooms.get(uid),
             f"{MAPPER}:room.current.set": self._set_current,
             f"{MAPPER}:room.current.get": lambda: self.current,
+            f"{MAPPER}:room.current.clear": self._clear_current,
             f"{MAPPER}:exit.add": self._exit_add,
             f"{MAPPER}:exit.remove": self._exit_remove,
             "libs.asynch:task.add": lambda coro, name: self.tasks.append(coro),
@@ -279,6 +280,10 @@ class FakeApi:
 
     def _set_current(self, uid: str) -> None:
         self.current = uid
+
+    def _clear_current(self) -> bool:
+        self.current = None
+        return True
 
     def _register_extra(self, kind: str) -> Callable[[str, object], None]:
         def register(owner: str, value: object) -> None:
@@ -1557,6 +1562,68 @@ def test_noportal_when_not_walking_reports_nothing(env: Env) -> None:
     assert env.fake.refusals == []
 
 
+def test_noportal_ends_a_goto_and_restores_the_gear(env: Env) -> None:
+    """A refused portal is put away at once, and the held moves are never sent (#436)."""
+    env.move(ROOM_A)
+    stock_eq(env)
+    log = record_order(env)
+    goto(env, 1, PORTAL_STEP, {"fromuid": "1235", "dir": "e"}, {"fromuid": "1236", "dir": "e"})
+    env.fake.trigger_regs["noportal"]()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    restored = ["equip 7", "mud enter", "put 7 1000", "equip 3 portal"]
+    assert log == restored
+    assert ["Mapper: the portal was refused; the goto stops"] in env.sent
+    env.move(ROOM_B)
+    env.run_tasks()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    assert log == restored
+
+
+def test_noportal_restores_after_a_goto_of_only_a_portal(env: Env) -> None:
+    """With nothing held behind the portal the gear still goes back on the noportal line."""
+    env.move(ROOM_A)
+    stock_eq(env)
+    goto(env, 1, PORTAL_STEP)
+    env.fake.trigger_regs["noportal"]()
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 3, "portal")]
+
+
+def test_noportal_drops_the_moves_behind_a_portal_already_worn(env: Env) -> None:
+    """A portal that was already held has no gear to restore, but the goto still ends."""
+    env.move(ROOM_A)
+    stock_held(env, hold=7)
+    goto(env, 1, PORTAL_STEP, {"fromuid": "1235", "dir": "e"})
+    assert env.plugin._taken is None
+    env.fake.trigger_regs["noportal"]()
+    env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER]
+
+
+def test_noportal_on_a_walk_restores_before_the_walk_goes_around(env: Env) -> None:
+    """A walk gets its gear back, then the refusal; no goto message, no held move."""
+    env.move(ROOM_A)
+    stock_eq(env)
+    walking(env, STEP_PORTAL)
+    item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"})
+    env.fake.trigger_regs["noportal"]()
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 3, "portal")]
+    assert env.fake.refusals == [("blocked", "")]
+    assert ["Mapper: the portal was refused; the goto stops"] not in env.sent
+    env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER]
+
+
+def test_noportal_without_a_mapper_portal_leaves_the_gear(env: Env) -> None:
+    """A portal the user entered by hand is not the mapper's to take off."""
+    env.move(ROOM_A)
+    stock_eq(env)
+    env.fake.trigger_regs["noportal"]()
+    assert env.fake.eq.calls == []
+    assert ["Mapper: the portal was refused; the goto stops"] not in env.sent
+
+
 def test_pre_step_opens_a_closed_exit(env: Env) -> None:
     """A fresh exits line with the direction in parentheses gives an open before the move."""
     stand(env)
@@ -1804,9 +1871,103 @@ def test_a_refused_set_is_tried_again(env: Env) -> None:
 
 
 def test_a_room_without_a_uid_publishes_nothing(env: Env) -> None:
-    """A nomap room leaves the published values as they were."""
+    """A nomap room, with no room known before, publishes nothing."""
     env.move({**ROOM_A, "num": -1})
     assert env.fake.state == {}
+
+
+def test_an_unmappable_room_removes_the_published_values(env: Env) -> None:
+    """Known values are removed when the character enters a room without a number."""
+    env.move(ROOM_A)
+    assert env.fake.state["aardwolf.mapper.room.uid"] == "1234"
+    env.move({**ROOM_A, "num": -1})
+    assert env.fake.state == {}
+
+
+# unmappable rooms (#459)
+
+
+def test_unmappable_room_forgets_the_current_room(env: Env) -> None:
+    """The room is unknown there: no flag, and the way back is a normal arrival."""
+    env.move(ROOM_A)
+    adds = len(env.fake.called(f"{MAPPER}:room.add"))
+    asks = len(env.fake.called("libs.net.protocols:gmcp.send"))
+    env.move({**ROOM_A, "num": -1})
+    assert env.plugin._current is None
+    assert env.plugin._previous is None
+    assert env.fake.called(f"{MAPPER}:room.current.clear") == [()]
+    assert env.fake.current is None
+    env.fake.trigger_regs["noportal"]()
+    env.fake.trigger_regs["norecall"]()
+    assert len(env.fake.called(f"{MAPPER}:room.add")) == adds
+    assert env.sent == []
+    assert len(env.fake.called("libs.net.protocols:gmcp.send")) == asks
+    env.move(ROOM_A)
+    assert env.fake.called(f"{MAPPER}:room.current.set") == [("1234",), ("1234",)]
+    assert env.fake.current == "1234"
+
+
+@pytest.mark.parametrize("num", [0, -1, "-1"])
+def test_second_unmappable_room_does_nothing(env: Env, num: object) -> None:
+    """Only the first room without a number clears the current room."""
+    env.move(ROOM_A)
+    env.move({**ROOM_A, "num": num})
+    env.move({**ROOM_A, "num": -1})
+    assert env.fake.called(f"{MAPPER}:room.current.clear") == [()]
+
+
+@pytest.mark.parametrize("bad", [None, "x", [1], {"name": "No num"}, {"num": "abc"}, {"num": None}])
+def test_malformed_room_info_changes_nothing(env: Env, bad: object) -> None:
+    """A message with no usable num is ignored, the current room stays."""
+    env.move(ROOM_A)
+    env.fake.record = {"to": bad}
+    env.plugin._eventcb_move_room()
+    assert env.plugin._current == "1234"
+    assert not env.fake.called(f"{MAPPER}:room.current.clear")
+
+
+def test_arrival_after_an_unmappable_room_is_processed_once(env: Env) -> None:
+    """room.info and move_room both carry the same room; it is taken once."""
+    env.move(ROOM_A)
+    env.move({**ROOM_A, "num": -1})
+    env.room_info({**ROOM_A, "num": -1})
+    assert env.plugin._current is None
+    env.room_info(ROOM_B)
+    env.move(ROOM_B)
+    assert env.fake.called(f"{MAPPER}:room.current.set") == [("1234",), ("1235",)]
+
+
+def test_unmappable_room_forgets_the_learned_command(env: Env) -> None:
+    """A command that led into an unmappable room is not learned for the next room."""
+    env.move(ROOM_A)
+    env.plugin._learner.sent("enter", "1234", env.plugin._now())
+    env.move({**ROOM_A, "num": -1})
+    env.move(ROOM_B)
+    assert env.plugin._learner.arrived("1235", env.plugin._now(), 5.0) is None
+
+
+def test_unmappable_room_forgets_the_closed_exits(env: Env) -> None:
+    """The last exits line does not carry over."""
+    env.move(ROOM_A)
+    env.plugin._closed = frozenset({"n"})
+    env.plugin._exit_set = frozenset({"n", "s"})
+    env.plugin._exits_seen = True
+    env.move({**ROOM_A, "num": -1})
+    assert env.plugin._closed == frozenset()
+    assert env.plugin._exit_set == frozenset()
+    assert env.plugin._exits_seen is False
+
+
+def test_cexit_through_an_unmappable_room_is_stored_to_the_numbered_room(
+    env: Env, delays: list[float]
+) -> None:
+    """A command path A -> (unmappable) -> B keeps its recording and stores A -> B."""
+    start_cexit(env)
+    env.move({**ROOM_A, "num": -1})
+    assert env.plugin._pending_cexit is not None
+    env.move(ROOM_B)
+    assert env.fake.called(f"{MAPPER}:exit.add") == [("1234", CEXIT, "1235", 1, {"level": 50})]
+    assert env.plugin._pending_cexit is None
 
 
 # door memory (#316)

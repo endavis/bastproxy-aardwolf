@@ -81,6 +81,7 @@ _CALLBACKS = {
     "eq_vaultcounts": "_trigger_vaultcounts",
     "eq_no_vault": "_trigger_no_vault",
     "eq_dead": "_trigger_dead",
+    "eq_portal_refused": "_trigger_portal_refused",
     "eq_data_line": "_trigger_data_line",
 }
 _END_TAGS = {"invdata": "invdata", "eqdata": "eqdata", "keyring": "keyring", "vault": "vault"}
@@ -397,6 +398,15 @@ class EqPlugin(BasePlugin):
         self._sync_types()
         self._check_carried_portals()
         self._refresh_all()
+
+    def _trigger_portal_refused(self) -> None:
+        """The MUD refused the portal: the next room is not where it leads, so forget the use.
+
+        The gear the portal command changed is put back now instead of at the timeout. A portal
+        used through ``portal.use`` is restored by its caller, which keeps the handle.
+        """
+        self._portal_used = None
+        self._portal_restore()
 
     def _check_carried_portals(self) -> None:
         """Raise the changed event when the list of carried portals is not the one last reported."""
