@@ -498,6 +498,17 @@ class MapperPlugin(BasePlugin):
         self._mapper_api("exit.preference.register")(self.plugin_id, self._exit_preferred)
         self._mapper_api("terrain.color.register")(self.plugin_id, dict(TERRAIN_COLORS))
         self._mapper_api("exit.extra.register")(self.plugin_id, self._continent_factory)
+        self._mapper_api("room.action.register")(
+            self.plugin_id,
+            "lockexit",
+            "Change exit level lock",
+            self._action_lockexit,
+            [
+                {"name": "exit", "type": "exit", "label": "Exit"},
+                {"name": "level", "type": "int", "label": "Level", "min": 0},
+            ],
+            self._action_lockexit_current,
+        )
         info = self._gmcp(GMCP_ROOM)
         if room_uid(info) is not None:
             self._process_room(info)
@@ -532,6 +543,7 @@ class MapperPlugin(BasePlugin):
         self._mapper_api("exit.preference.unregister")(self.plugin_id)
         self._mapper_api("terrain.color.unregister")(self.plugin_id)
         self._mapper_api("exit.extra.unregister")(self.plugin_id)
+        self._mapper_api("room.action.unregister")(self.plugin_id)
         self._continent_reset()
         if self.api("libs.api:api.exists")(WEB_ROUTE_REMOVE):
             self.api(WEB_ROUTE_REMOVE)(self.plugin_id)
@@ -3068,14 +3080,41 @@ class MapperPlugin(BasePlugin):
         if level is None:
             shown = requirement_level(found["requirement"])
             return CommandResult(True, [f"Mapper: exit {text} of {uid} needs level {shown}"])
+        self._set_exit_level(uid, found, level)
+        return CommandResult(True, [f"Mapper: exit {text} of {uid} needs level {max(level, 0)}"])
+
+    def _set_exit_level(self, uid: str, found: dict[str, Any], level: int) -> None:
+        """Store an exit with its level lock set, keeping its cost, target and door marks."""
+        direction = str(found["dir"])
         self._mapper_api("exit.add")(
             uid,
-            text,
+            direction,
             found["touid"],
             found["cost"],
-            keep_door_flags(self._requirement_for(text, level), found["requirement"]),
+            keep_door_flags(self._requirement_for(direction, level), found["requirement"]),
         )
-        return CommandResult(True, [f"Mapper: exit {text} of {uid} needs level {max(level, 0)}"])
+
+    def _action_lockexit(self, uid: str, args: dict[str, Any]) -> tuple[bool, str]:
+        """Set the level lock of an exit for the map window's room action."""
+        if self._known_room(uid) is None:
+            return False, f"room {uid} is not known"
+        direction = str(args["exit"])
+        found = next((e for e in self._mapper_api("exit.list")(uid) if e["dir"] == direction), None)
+        if found is None:
+            return False, f"room {uid} has no exit {direction}"
+        level = int(args["level"])
+        self._set_exit_level(uid, found, level)
+        return True, f"exit {direction} of {uid} needs level {max(level, 0)}"
+
+    def _action_lockexit_current(self, room: dict[str, Any]) -> dict[str, dict[str, int]]:
+        """Return the level lock of each exit of a room."""
+        uid = str(room.get("uid") or "")
+        if not uid:
+            return {}
+        return {
+            str(e["dir"]): {"level": requirement_level(e["requirement"])}
+            for e in self._mapper_api("exit.list")(uid)
+        }
 
     @AddCommand()
     @AddParser(description="list the doors known in a room")
