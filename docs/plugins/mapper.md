@@ -58,6 +58,11 @@ core `plugins.client.mapper`, so loading it loads them too.
   `norecall`; text after the period does not matter. The stored flags are kept when the room is added again. The client gets a line.
   While a walk is walking, the `noportal` line also tells the walk its step is blocked, so the walk
   goes around; what that line means is not yet confirmed on the MUD.
+- **Refused portal.** On `Magic walls bounce you back.` a portal item the mapper put on is taken
+  off and put away at once, and the gear it displaced is worn again. The commands held behind the
+  portal are dropped, because they were planned for the portal's room. A `goto` ends there with
+  `Mapper: the portal was refused; the goto stops`; a walk goes around. A portal you wore or
+  entered yourself is left alone.
 - **Doors.** While a walk is walking, these lines are read (their triggers are on only then):
   `The <door> is closed.` and `Magical wards around the <door> bounce you back.` ask the core walk
   to open the door and send the step again (`walk.refusal.set` with `closed` and `open <dir>`);

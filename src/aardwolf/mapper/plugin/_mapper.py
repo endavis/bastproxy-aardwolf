@@ -966,11 +966,30 @@ class MapperPlugin(BasePlugin):
     def _trigger_noportal(self) -> None:
         """The room does not allow portals.
 
-        A walk that is walking cannot use this step either, so it is told the step is blocked.
+        A portal the mapper put on is taken off again. A walk that is walking cannot use this
+        step either, so it is told the step is blocked.
         """
         self._set_flag(FLAG_NOPORTAL)
+        self._portal_refused()
         if self._walking():
             self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
+
+    def _portal_refused(self) -> None:
+        """The portal did not work: drop what waits behind it and put the gear back.
+
+        The held commands were planned for the portal's room, so they are never sent. A goto
+        ends here and the client is told; a walk goes on by its own refusal handling.
+        """
+        if self._taken is None and self._held_walk is None:
+            return
+        if self._walking():
+            self._send_token += 1
+            self._held_walk = None
+            self._clear_walk_ids()
+        else:
+            self._halt_run("portal refused")
+            self._client(["Mapper: the portal was refused; the goto stops"])
+        self._restore_portal()
 
     def _trigger_norecall(self) -> None:
         """The room does not allow recall."""

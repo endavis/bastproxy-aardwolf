@@ -1562,6 +1562,68 @@ def test_noportal_when_not_walking_reports_nothing(env: Env) -> None:
     assert env.fake.refusals == []
 
 
+def test_noportal_ends_a_goto_and_restores_the_gear(env: Env) -> None:
+    """A refused portal is put away at once, and the held moves are never sent (#436)."""
+    env.move(ROOM_A)
+    stock_eq(env)
+    log = record_order(env)
+    goto(env, 1, PORTAL_STEP, {"fromuid": "1235", "dir": "e"}, {"fromuid": "1236", "dir": "e"})
+    env.fake.trigger_regs["noportal"]()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    restored = ["equip 7", "mud enter", "put 7 1000", "equip 3 portal"]
+    assert log == restored
+    assert ["Mapper: the portal was refused; the goto stops"] in env.sent
+    env.move(ROOM_B)
+    env.run_tasks()
+    env.fake.sync_log()  # type: ignore[attr-defined]
+    assert log == restored
+
+
+def test_noportal_restores_after_a_goto_of_only_a_portal(env: Env) -> None:
+    """With nothing held behind the portal the gear still goes back on the noportal line."""
+    env.move(ROOM_A)
+    stock_eq(env)
+    goto(env, 1, PORTAL_STEP)
+    env.fake.trigger_regs["noportal"]()
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 3, "portal")]
+
+
+def test_noportal_drops_the_moves_behind_a_portal_already_worn(env: Env) -> None:
+    """A portal that was already held has no gear to restore, but the goto still ends."""
+    env.move(ROOM_A)
+    stock_held(env, hold=7)
+    goto(env, 1, PORTAL_STEP, {"fromuid": "1235", "dir": "e"})
+    assert env.plugin._taken is None
+    env.fake.trigger_regs["noportal"]()
+    env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER]
+
+
+def test_noportal_on_a_walk_restores_before_the_walk_goes_around(env: Env) -> None:
+    """A walk gets its gear back, then the refusal; no goto message, no held move."""
+    env.move(ROOM_A)
+    stock_eq(env)
+    walking(env, STEP_PORTAL)
+    item_walk(env, PORTAL_STEP, {"fromuid": "1235", "dir": "e"})
+    env.fake.trigger_regs["noportal"]()
+    assert env.fake.eq.calls == [("equip", 7), ("put", 7, "1000"), ("equip", 3, "portal")]
+    assert env.fake.refusals == [("blocked", "")]
+    assert ["Mapper: the portal was refused; the goto stops"] not in env.sent
+    env.move(ROOM_B)
+    env.run_tasks()
+    assert env.fake.mud == [ENTER]
+
+
+def test_noportal_without_a_mapper_portal_leaves_the_gear(env: Env) -> None:
+    """A portal the user entered by hand is not the mapper's to take off."""
+    env.move(ROOM_A)
+    stock_eq(env)
+    env.fake.trigger_regs["noportal"]()
+    assert env.fake.eq.calls == []
+    assert ["Mapper: the portal was refused; the goto stops"] not in env.sent
+
+
 def test_pre_step_opens_a_closed_exit(env: Env) -> None:
     """A fresh exits line with the direction in parentheses gives an open before the move."""
     stand(env)
