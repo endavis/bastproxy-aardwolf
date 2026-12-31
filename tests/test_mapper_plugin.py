@@ -66,6 +66,7 @@ class FakeApi:
         self.trigger_regs: dict[str, Callable[..., Any]] = {}
         self.callbacks: dict[str, Callable[..., Any]] = {}
         self.map_display: dict[str, object] = {}
+        self.kind_callbacks: dict[str, object] = {}
         self.current: str | None = None
         self.args: dict[str, Any] = {}
         self.tasks: list[Coroutine[Any, Any, None]] = []
@@ -201,6 +202,8 @@ class FakeApi:
             f"{MAPPER}:movement.unregister": lambda owner: None,
             f"{MAPPER}:room.marker.register": self._register_extra("marker"),
             f"{MAPPER}:room.marker.unregister": lambda owner: None,
+            f"{MAPPER}:room.kind.register": self.kind_callbacks.__setitem__,
+            f"{MAPPER}:room.kind.unregister": lambda owner: None,
             f"{MAPPER}:exit.preference.register": self._register("preference"),
             f"{MAPPER}:exit.preference.unregister": lambda owner: None,
             f"{MAPPER}:terrain.color.register": self._register_extra("terrain"),
@@ -434,6 +437,13 @@ def test_registered_marker_callback_and_colours(env: Env) -> None:
     marker = cast("Callable[..., Any]", env.fake.map_display["marker"])
     assert marker(room) == ["$", "G"]
     assert env.fake.map_display["terrain"] == dict(TERRAIN_COLORS)
+
+
+def test_registered_kind_callback(env: Env) -> None:
+    """Initialize registers a callback that gives a room its kind."""
+    callback = cast("Callable[..., Any]", env.fake.kind_callbacks[PLUGIN_ID])
+    assert callback({"details": {"details": "safe, bank, graffiti"}}) == "bank"
+    assert callback({"details": {"details": "pk"}}) is None
 
 
 def own_command_names() -> set[str]:
@@ -709,6 +719,7 @@ def test_uninitialize(env: Env) -> None:
     assert env.fake.called(f"{MAPPER}:requirement.unregister") == [(PLUGIN_ID,)]
     assert env.fake.called(f"{MAPPER}:movement.unregister") == [(PLUGIN_ID,)]
     assert env.fake.called(f"{MAPPER}:room.marker.unregister") == [(PLUGIN_ID,)]
+    assert env.fake.called(f"{MAPPER}:room.kind.unregister") == [(PLUGIN_ID,)]
     assert env.fake.called(f"{MAPPER}:terrain.color.unregister") == [(PLUGIN_ID,)]
     assert env.fake.called(f"{MAPPER}:exit.preference.unregister") == [(PLUGIN_ID,)]
 

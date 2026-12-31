@@ -175,8 +175,8 @@ core `plugins.client.mapper`, so loading it loads them too.
   `#bp.client.mapper.ignoreexits <uid>`. A room whose GMCP `details` contain `maze` is stored with the
   `ignoreexits` flag at once, so a maze room's changing exits are neither held nor reported.
 - **Map markers and colours.** On initialize the plugin registers a room marker callback
-  (`room.marker.register`) and the terrain colours (`terrain.color.register`) with the core mapper,
-  and takes both back on uninitialize. The core area map draws the markers inside the room box and
+  (`room.marker.register`), a room kind callback (`room.kind.register`) and the terrain colours (`terrain.color.register`) with the core mapper,
+  and takes them back on uninitialize. The core area map draws the markers inside the room box and
   fills it with the terrain colour; see the two tables under [Map markers and terrain
   colours](#map-markers-and-terrain-colours). It also registers the `lockexit` room action the same
   way (see Exit locks).
@@ -196,6 +196,20 @@ once each, in the order of this table. Flags are drawn by the core mapper and ge
 | `questor` | `Q` |
 | `pk` | `P` |
 | `graffiti` | `G` |
+
+**Room kinds.** The room kind callback gives the core mapper one word for what a room is. A room sends the first
+item of this list that its details hold, so `safe, bank, shop` is a `shop`; a room with none has no
+kind. `pk` is not a kind: it stays a marker. Unloading the plugin takes the callback back.
+
+| Order | Kind |
+| :--- | :--- |
+| 1 | `shop` |
+| 2 | `healer` |
+| 3 | `guild` |
+| 4 | `trainer` |
+| 5 | `questor` |
+| 6 | `bank` |
+| 7 | `safe` |
 
 The terrain colours are chosen to be close to the MUSHclient mapper's where known and are otherwise
 reasonable picks; they are not sourced from a reference. A terrain not in the table gets the core

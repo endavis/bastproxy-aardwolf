@@ -140,6 +140,8 @@ ROOM_MARKERS: dict[str, str] = {
     "pk": "P",
     "graffiti": "G",
 }
+# room detail items that name what a room is, in the order the first one found is the room's kind
+ROOM_KINDS: tuple[str, ...] = ("shop", "healer", "guild", "trainer", "questor", "bank", "safe")
 # Aardwolf terrain -> map colour. They are chosen to be close to the MUSHclient mapper's where
 # known and are otherwise reasonable picks, not sourced from a reference.
 TERRAIN_COLORS: dict[str, str] = {
@@ -745,6 +747,18 @@ def room_markers(room: object) -> list[str]:
         return []
     found = {item.lower() for item in detail_matches(room.get("details"), ROOM_MARKERS)}
     return [marker for detail, marker in ROOM_MARKERS.items() if detail in found]
+
+
+def room_kind(room: object) -> str | None:
+    """Return the kind of a room: the first ROOM_KINDS item its details hold, else None.
+
+    The details are those of ``room["details"]`` (see ``detail_matches``). A room without a
+    kind detail, or that is not a dict, has no kind.
+    """
+    if not isinstance(room, dict):
+        return None
+    found = {item.lower() for item in detail_matches(room.get("details"), ROOM_KINDS)}
+    return next((kind for kind in ROOM_KINDS if kind in found), None)
 
 
 def table_data(
