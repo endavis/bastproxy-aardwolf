@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798722443817,
+  "lastUpdate": 1798732813026,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7713,6 +7713,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 7.730970782291818e-7",
             "extra": "mean: 5.647710772720257 usec\nrounds: 194667"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "5eaee09f8d6989423baf69f399b10005550939fa",
+          "message": "feat(mapper): change an exit's level lock from the web map (merges PR #467, addresses #465)\n\n* chore: update the locked core to bastproxy 9f690621 (addresses #465)\n\nBrings in core room actions (#1208) and the mapper changes that follow.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* feat(mapper): change an exit level lock from the web map (addresses #465)\n\nRegister a lockexit room action with the core mapper so a web client can list the\nlevel of each exit and set or remove a lock. It shares the setting code with the\nlockexit command, so cost, destination and door marks are kept and level 0\nremoves the lock. The action is unregistered on uninitialize.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n---------\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-31T15:59:27Z",
+          "tree_id": "7a50ed0ca4d9ed3d36fb369a9fbecd7abbb7e86d",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/5eaee09f8d6989423baf69f399b10005550939fa"
+        },
+        "date": 1798732812299,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 1808352.943228447,
+            "unit": "iter/sec",
+            "range": "stddev: 7.59438754284563e-8",
+            "extra": "mean: 552.9893949876306 nsec\nrounds: 196503"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 142650.16639801135,
+            "unit": "iter/sec",
+            "range": "stddev: 9.66028132359092e-7",
+            "extra": "mean: 7.010156561681661 usec\nrounds: 170329"
           }
         ]
       }
