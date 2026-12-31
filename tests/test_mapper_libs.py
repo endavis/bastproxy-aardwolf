@@ -52,6 +52,7 @@ from aardwolf.mapper.libs import (
     requirement_level,
     resolve_portal,
     room_from_gmcp,
+    room_kind,
     room_link,
     room_markers,
     room_uid,
@@ -1056,3 +1057,40 @@ def test_door_direction_counts_a_direction_word() -> None:
     assert door_direction({"fromuid": "1", "dir": "East"}) == "e"
     assert door_direction({"fromuid": "*", "dir": "down"}) is None
     assert door_direction({"fromuid": "**", "dir": "down"}) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("shop", "shop"),
+        ("healer", "healer"),
+        ("guild", "guild"),
+        ("trainer", "trainer"),
+        ("questor", "questor"),
+        ("bank", "bank"),
+        ("safe", "safe"),
+        ("safe, bank, shop", "shop"),
+        ("bank,safe", "bank"),
+        ("  SAFE , Guild ", "guild"),
+        ("graffiti, fountain", None),
+        ("pk", None),
+        ("shopkeeper", None),
+        ("", None),
+    ],
+)
+def test_room_kind(text: str, kind: str | None) -> None:
+    """A room's kind is the first kind detail in ROOM_KINDS order, or None."""
+    assert room_kind(made_up_room({"details": text, "coord_id": 1, "cont": 0})) == kind
+
+
+@pytest.mark.parametrize("details", [None, "shop", 5, {}, {"details": None}, {"details": 7}])
+def test_room_kind_malformed_details(details: object) -> None:
+    """Details that are not a dict with text give no kind."""
+    assert room_kind(made_up_room(details)) is None
+
+
+def test_room_kind_without_details_key_or_dict() -> None:
+    """A room without details, or not a dict, has no kind."""
+    assert room_kind({"uid": "1"}) is None
+    assert room_kind("shop") is None
+    assert room_kind(None) is None

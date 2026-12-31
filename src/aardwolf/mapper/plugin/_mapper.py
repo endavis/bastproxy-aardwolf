@@ -220,6 +220,7 @@ from ..libs import (
     resolve_import_path,
     resolve_portal,
     room_from_gmcp,
+    room_kind,
     room_link,
     room_markers,
     room_uid,
@@ -495,6 +496,7 @@ class MapperPlugin(BasePlugin):
         self._mapper_api("requirement.register")(self.plugin_id, self._requirement)
         self._mapper_api("movement.register")(self.plugin_id, self._movement)
         self._mapper_api("room.marker.register")(self.plugin_id, self._room_markers)
+        self._mapper_api("room.kind.register")(self.plugin_id, self._room_kind)
         self._mapper_api("exit.preference.register")(self.plugin_id, self._exit_preferred)
         self._mapper_api("terrain.color.register")(self.plugin_id, dict(TERRAIN_COLORS))
         self._mapper_api("exit.extra.register")(self.plugin_id, self._continent_factory)
@@ -540,6 +542,7 @@ class MapperPlugin(BasePlugin):
         self._mapper_api("requirement.unregister")(self.plugin_id)
         self._mapper_api("movement.unregister")(self.plugin_id)
         self._mapper_api("room.marker.unregister")(self.plugin_id)
+        self._mapper_api("room.kind.unregister")(self.plugin_id)
         self._mapper_api("exit.preference.unregister")(self.plugin_id)
         self._mapper_api("terrain.color.unregister")(self.plugin_id)
         self._mapper_api("exit.extra.unregister")(self.plugin_id)
@@ -1391,6 +1394,10 @@ class MapperPlugin(BasePlugin):
     def _room_markers(self, room: dict[str, Any]) -> list[str]:
         """Return the markers the core mapper draws in a room's box."""
         return room_markers(room)
+
+    def _room_kind(self, room: dict[str, Any]) -> str | None:
+        """Return the kind of a room, the first of its kind details, for the core mapper."""
+        return room_kind(room)
 
     def _exit_preferred(self, exit_dict: dict[str, Any]) -> bool:
         """Say whether an exit wins a tie of equal cost: a custom exit does."""
