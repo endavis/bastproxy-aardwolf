@@ -690,6 +690,110 @@ For example, to quest when you reach the questor:
 #bp.client.actions.add atquestor --when "state:aardwolf.mapper.room.is_questor=true" -s mud "quest request"
 ```
 
+## Parity with the original mapper
+
+The original is the MUSHclient GMCP mapper: `aard_GMCP_mapper.xml` (**X** below), `aardmapper.lua`
+(**M**) and `mapper_continents.lua` (**C**), compared at the package's version of 2026-11-21
+([#424](https://github.com/endavis/bastproxy-aardwolf/issues/424)). Every difference has an owner
+decision of 2026-12-31, unless another issue is named. The last column is one of:
+
+- **same**: it does the same, from the same place.
+- **swap**: the same action through a different mechanism, approved.
+- **approved**: it differs, and stays so.
+- an issue: a gap that will be closed there.
+
+A core command is `#bp.client.mapper.<name>`. The commands of this plugin have the same form.
+
+### Commands of the original
+
+| Original `mapper ...` | Lines | Here | Decision |
+| :--- | :--- | :--- | :--- |
+| `find <text>`, `"<text>"` for the exact name | X 2721 | `find`, `find -e`; `%` and `_` are plain characters | swap |
+| `find` with over 50 matches lists nothing | X 2277 | lists the first `find_limit` rooms | approved |
+| `area <text>` | X 2679 | `find <text> -a` | swap |
+| `list <text>` | X 1399 | `find`, which lists rooms with no path too | swap |
+| `quicklist on/off`: sort by distance when off | X 5566 | `find` lists by uid | [core #1206](https://github.com/endavis/bastproxy/issues/1206) |
+| `shops`, `train`, `quest`, `notes`: all areas with no argument, `here`, or part of an area name | X 2739, 2944 | the current area, or one exact area id | [#457](https://github.com/endavis/bastproxy-aardwolf/issues/457) |
+| `heal` | X 2809 | none | [#457](https://github.com/endavis/bastproxy-aardwolf/issues/457) |
+| `bookmarks` (same as `notes`), `notes thisroom` | X 346, 2951 | `notes`; none for the current room | [#457](https://github.com/endavis/bastproxy-aardwolf/issues/457) |
+| `next [index]` after `find`, `area`, `shops`, `train`, `quest`, `heal`, `notes` | X 2224 | after `find` only | [core #1206](https://github.com/endavis/bastproxy/issues/1206), [#457](https://github.com/endavis/bastproxy-aardwolf/issues/457) |
+| `areas [name]` | X 1360 | the web page `/client/mapper` | [core #1205](https://github.com/endavis/bastproxy/issues/1205) |
+| `unmapped [here/area]` | X 1696 | `find -u`, only for exits to `-1` | [core #1205](https://github.com/endavis/bastproxy/issues/1205) |
+| `thisroom` | X 1659 | `showroom` | swap |
+| `showroom <id>` draws the map around that room | X 5250 | `showroom <uid>` prints it as text | [webclient #260](https://github.com/endavis/bastproxy-webclient/issues/260) |
+| `where [id]`, the last destination with no id | X 2900 | `where <uid>` | [core #1209](https://github.com/endavis/bastproxy/issues/1209) |
+| `findpath <from> <to>` | X 2847 | `speedwalk <start> <target>` | swap |
+| `goto <id>` | X 2814 | `goto <uid>` | same |
+| `walkto <id>`: the whole path at once, no portals or recalls | X 2839 | `walkto` goes step by step and uses portals unless `-n` | approved; `goto -n` in [core #1209](https://github.com/endavis/bastproxy/issues/1209) |
+| `resume`, `stop` | X 2924, 2387 | `resume`, `stop` | same |
+| `addnote [text]`, `delete note` | X 3890, 3839 | `note <text>`, `note -d` | swap; the room of a note in [core #1210](https://github.com/endavis/bastproxy/issues/1210) |
+| `shownotes on/off` | X 5579 | the `shownotes` setting | swap |
+| `cexit <command>` | X 2522 | `cexit`; a plain direction is refused | approved |
+| `cexit_wait <seconds>`, 2 by default | X 2042 | `cexit -T`, and the `cexittimeout` setting, 5 by default | approved |
+| `fullcexit {cmd} <from> <to> <level>` | X 2583 | `cexit <cmd> -f -t -l` | swap |
+| `cexits [here/thisroom/area]`, all areas with no argument | X 1596 | the current area with no argument, or one exact area id | [#457](https://github.com/endavis/bastproxy-aardwolf/issues/457) |
+| `delete cexits` | X 1477 | `cexitdel` | swap |
+| `purge cexits [area]`, then `confirm` | X 1556 | `cexitpurge [all] -c` | swap |
+| `delete exits to/from <room>` | X 1502, 1526 | none | [core #1207](https://github.com/endavis/bastproxy/issues/1207) |
+| `lockexit`, with a dialog | X 4087 | `lockexit <exit> -l` | swap; in the map menu, see below |
+| `portal <command>`, asks for the level | X 1876 | `portal <command> -l` | swap |
+| `fullportal {cmd} {room} <level>` | X 1876 | `portal <command> -t -l` | swap |
+| `portals [here/area]` | X 1982 | `portals [area]`; no `here` | [#457](https://github.com/endavis/bastproxy-aardwolf/issues/457) |
+| `portals` links only the portals your level allows | X 2027 | every row has the Go links | [#457](https://github.com/endavis/bastproxy-aardwolf/issues/457) |
+| `portalrecall`, `portallevel`, `change portal`, `delete portal` | X 1825, 1939, 1754 | `portalrecall`, `portallevel`, `portalchange`, `portaldel` | same |
+| `purge portals`, then `confirm` | X 1799 | `portalpurge -c` | swap |
+| `bounceportal`, `bouncerecall` | X 1273, 1316 | none; the path search picks the cheapest | approved, and in [#120](https://github.com/endavis/bastproxy-aardwolf/issues/120) |
+| `noportal` / `norecall <id> true/false` | X 5117, 5132 | none | [core #1207](https://github.com/endavis/bastproxy/issues/1207) |
+| `recon` | X 61, 1081 | none | [#458](https://github.com/endavis/bastproxy-aardwolf/issues/458) |
+| `ignore mismatch [id] true/false` | X 5151 | `ignoreexits [uid] [-c]` | swap |
+| `mismatch warnings on/off` | X 5592 | no warning | [core #1211](https://github.com/endavis/bastproxy/issues/1211) |
+| `purgeroom`, `purgezone <area>` | X 3339, 3318 | `purge -r <uid>`, `purge -a <area>`, with a backup first | swap |
+| `backup` | X 4303 | `backup` | same |
+| `backups on/off/quiet/compressed` and the status | X 113 | the `daily_backup` and `backups_kept` settings; always a zip file | approved |
+| `database`, `set database <name>` | X 4685 | none | [core #1212](https://github.com/endavis/bastproxy/issues/1212) |
+| `zoom in`, `zoom out` | M 2647 | none | [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) |
+| `updown` | X 5243 | marks for up and down exits, no rooms | [webclient #259](https://github.com/endavis/bastproxy-webclient/issues/259) |
+| `hide`, `show`, `resetaard` | X 391, 401, 1100 | the web client's **Windows** menu | swap |
+| `help` | X 5685 | the help of the proxy's commands | swap |
+| `compact`, `underlines`, `timing`, `clearcache` | X 5601, 709, 4698, 3381 | none; nothing here needs them | approved |
+
+### Actions in the map window
+
+Here the map is the web client's **Local Map** window.
+
+| Original | Lines | Here | Decision |
+| :--- | :--- | :--- | :--- |
+| Click a room to go there, Ctrl+click to stop | X 2393 | none | [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
+| Room menu: edit note; change an exit's destination, level lock or custom command; ignore exit mismatches; delete an exit or the room | X 4143 | none | [core #1208](https://github.com/endavis/bastproxy/issues/1208), [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
+| Wheel zoom, drag to pan, **Center Map**, gliding back when a run starts | M 2990, 2790, 2545, 2860 | none | [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) |
+| **Bring To Front**, **Send To Back**, move, resize | M 2546, 3001 | the web client's windows | swap |
+| The `*` button: the settings panel | M 573 | none | [webclient #259](https://github.com/endavis/bastproxy-webclient/issues/259) |
+| The `?` button: help | M 1649 | none; the usage page of the web client | swap |
+| Hover text: exits, area, terrain, details, note, flags | X 3764 | number and name | [webclient #258](https://github.com/endavis/bastproxy-webclient/issues/258) |
+| Room name, area name and room number on the window | M 1649 | the name under each room | [webclient #258](https://github.com/endavis/bastproxy-webclient/issues/258) |
+| PK borders, note outlines, fill colours for shop, healer, guild, trainer, questor, bank and safe rooms | X 3783, M 1064 | marker letters, none for guild and safe | [core #1213](https://github.com/endavis/bastproxy/issues/1213), [webclient #258](https://github.com/endavis/bastproxy-webclient/issues/258) |
+| Locked, one-way and recently walked exits; a stub where the layout does not fit; the end of the area | M 871 | all exits alike; a clashing room moves to a free spot; areas run into each other | [core #1213](https://github.com/endavis/bastproxy/issues/1213), [webclient #258](https://github.com/endavis/bastproxy-webclient/issues/258) |
+| PK stripes and the blinking name | M 823, 1601 | none | [webclient #259](https://github.com/endavis/bastproxy-webclient/issues/259) |
+| Continent and Vidblain world maps, entrances to click, the view distance ring | C, X 2393, M 1491 | ordinary boxes | later, [webclient #256](https://github.com/endavis/bastproxy-webclient/issues/256) |
+
+### Rooms, routes and messages from the MUD
+
+| Original | Lines | Here | Decision |
+| :--- | :--- | :--- | :--- |
+| Changed exits and a changed area are written at once | X 5340 | held until `accept`, and reported | approved |
+| Virtual areas are removed when you enter another area | X 5286 | kept | [#460](https://github.com/endavis/bastproxy-aardwolf/issues/460) |
+| Unmappable rooms are stored by name and area | X 5296 | not stored; the current room is wrong there | approved; the wrong room is [#459](https://github.com/endavis/bastproxy-aardwolf/issues/459) |
+| An exit to an unknown room is corrected after you walk through it | X 3262 | stays unknown | [#461](https://github.com/endavis/bastproxy-aardwolf/issues/461) |
+| A refused portal or recall sets the flag, after a check for blindness | X 5170 | sets the flag without the check | [#458](https://github.com/endavis/bastproxy-aardwolf/issues/458) |
+| Notes: `\n` starts a new line, and `look` shows the note again | X 5321 | one line, on entering only | [core #1211](https://github.com/endavis/bastproxy/issues/1211), [#461](https://github.com/endavis/bastproxy-aardwolf/issues/461) |
+| Terrain colours from GMCP `room.sectors` | X 5466 | a fixed table | [#462](https://github.com/endavis/bastproxy-aardwolf/issues/462) |
+| `stand` before a run when sleeping or resting | X 2365 | after the MUD refuses the move | [#461](https://github.com/endavis/bastproxy-aardwolf/issues/461) |
+| The lines that say you cannot move, and GMCP `room.wrongdir`, stop the run | X 792, 5523 | the same, only during a run, and some resume it | approved in [#361](https://github.com/endavis/bastproxy-aardwolf/issues/361) |
+| The route with the fewest rooms | X 3001 | the cheapest route; each exit costs 1 unless set | approved in [core #754](https://github.com/endavis/bastproxy/issues/754) |
+| `wait(N)` in a custom exit | X 2471 | the same | same |
+| Portals and exits need your level; portals count 10 levels per tier | X 3075 | the same | same |
+| A daily backup, put off during a fight, with four older ones kept | X 4225, 4293 | a daily backup at 09:00 UTC, the last 7 kept, not put off | approved |
+
 ## Changes from the old plugin
 
 - **Not-ready lines.** The original stops the run on these lines silently and never resumes. This
