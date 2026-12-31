@@ -223,6 +223,7 @@ from ..libs import (
     room_link,
     room_markers,
     room_uid,
+    room_unmappable,
     room_values,
     route_step,
     serial_arg,
@@ -582,6 +583,9 @@ class MapperPlugin(BasePlugin):
     def _process_room(self, info: object) -> None:
         """Store a room, make it the current one and ask for its area; each room once."""
         uid = room_uid(info)
+        if uid is None and self._current is not None and room_unmappable(info):
+            self._forget_current_room()
+            return
         if uid is None or not isinstance(info, dict) or uid == self._current:
             return
         room = self._store_room(uid, info)
@@ -603,6 +607,20 @@ class MapperPlugin(BasePlugin):
         self._auto_read_areas(info.get("zone"))
         self._grid_arrived(uid, info)
         self._speedwalk_arrived(uid, info)
+
+    def _forget_current_room(self) -> None:
+        """The character is in a room the MUD does not number: no room is the current one.
+
+        Nothing is stored, sent or told. A walk, a goto, a recorded custom exit and a held walk
+        are left as they are; the walk ends or goes on by its own events.
+        """
+        self._current = None
+        self._previous = None
+        self._mapper_api("room.current.clear")()
+        self._publish(None)
+        self._learner.clear()
+        self._forget_closed()
+        self._exits_seen = False
 
     def _store_room(self, uid: str, info: dict[str, Any]) -> dict[str, Any]:
         """Add the room to the mapper, keeping the flags it already has; return what was added."""

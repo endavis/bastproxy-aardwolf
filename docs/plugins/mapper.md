@@ -43,7 +43,13 @@ core `plugins.client.mapper`, so loading it loads them too.
   compares them with the stored ones.
 - **First room.** The first room after a load or a reconnect raises no `move_room`, so the plugin
   takes it from the GMCP cache at load, or from the first `room.info` while it has no current room.
-- **Nomap rooms.** A room whose `num` is missing, 0 or -1 is skipped.
+- **Nomap rooms.** A room whose `num` is missing is ignored. A room whose `num` is 0 or -1 is
+  not stored, and while the character is in it no room is the current one: the plugin and the core
+  mapper forget the current and previous room (`room.current.clear`), the published values are
+  removed, and the custom exit learning and the last exits line are forgotten. Nothing is sent to
+  the MUD or the client. A walk, a goto, a custom exit being recorded and a held walk go on. A
+  refused portal or recall there flags no room. The way back to the same numbered room is a normal
+  arrival.
 - **Area.** When the area of a room is unknown to the mapper, the plugin sends `request area` once
   per area and connection. The `room.area` reply is stored with `area.add`; its `flags` become the
   flag list and the other keys go to `details`.
@@ -663,8 +669,8 @@ entered, so a change needs no reload.
 The plugin publishes named values about the current room that an action condition reads with a
 `state:` prefix (see the core documentation of conditions). They come from the room as it was sent
 to the core mapper, so a flag the plugin added is included. Each value is set only when it changes.
-A disconnect removes all of them, and the next room publishes them again. Unloading the plugin
-removes them too.
+A disconnect removes all of them, and so does a room without a number (a nomap room); the next room
+publishes them again. Unloading the plugin removes them too.
 
 | Name | Value |
 | :--- | :--- |
