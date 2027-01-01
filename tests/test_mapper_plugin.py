@@ -224,6 +224,7 @@ class FakeApi:
             f"{MAPPER}:walk.clear": self._walk_clear,
             f"{MAPPER}:travel.set": lambda owner, label: True,
             f"{MAPPER}:travel.clear": lambda owner: True,
+            f"{MAPPER}:travel.destination.set": lambda uid, portals, recalls: True,
             "plugins.core.commands:command.run": self._command_run,
             f"{MAPPER}:room.list": self._room_list,
             f"{MAPPER}:exit.list": lambda uid: self.exits.get(uid, []),

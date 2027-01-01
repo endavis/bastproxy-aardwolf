@@ -296,6 +296,7 @@ class _SpeedwalkRun:
     ``state`` is ``stopping`` while a run under way is stopped first, ``recall`` while the
     character goes to the recall room, then ``walking``. With
     a ``handoff`` room, the walk ends on the first arrival in ``area`` and goes on to that room.
+    ``portals`` and ``recalls`` are the options that room was asked for with.
     """
 
     name: str
@@ -308,6 +309,8 @@ class _SpeedwalkRun:
     origin: str | None = None
     learn: bool = True
     retried: bool = False
+    portals: bool = True
+    recalls: bool = True
 
 
 @dataclass
@@ -1045,9 +1048,10 @@ class MapperPlugin(BasePlugin):
         # a failed resume leaves the walk stopped and gets no fallback
         if pending is None and not (reported and self._walk_state().get("state") != "stopped"):
             return
-        if self._speedwalk_fallback(str(target)):
+        use_exits = pending is None or not pending[1]
+        if self._speedwalk_fallback(str(target), use_exits, use_exits):
             return
-        self._grid_begin(str(target), pending is None or not pending[1])
+        self._grid_begin(str(target), use_exits)
 
     @RegisterToEvent(event_name=EVENT_WALK_STARTED)
     def _eventcb_walk_started(self) -> None:
@@ -1330,7 +1334,8 @@ class MapperPlugin(BasePlugin):
     def _eventcb_travel_stopped(self) -> None:
         """Something was stopped: send ``stop`` for what the game may still have queued.
 
-        Raised for a typed ``stop``, a web ``stop`` and another plugin's ``walk.clear``.
+        Raised for a typed ``stop``, a web ``stop``, another plugin's ``walk.clear`` and a
+        ``resume`` for a named room that stops a movement first.
         """
         if self._halting:
             return
@@ -1356,8 +1361,13 @@ class MapperPlugin(BasePlugin):
         flight = self._stop_flight
         # sent after the stop in flight, so that stop does not cancel it
         newer = own_moves or (flight is not None and self._sent_after_stop(flight))
-        self._resume_claim = False
-        self._resumed_id = None
+        # raised by our own resume after a wake or stand: the stop before it was just
+        # answered, and this resume stays the one the run gets
+        if self._resume_running:
+            queued = own_moves
+        else:
+            self._resume_claim = False
+            self._resumed_id = None
         self._pending_walk = None
         if flight is not None:
             flight.resume = False
@@ -1975,12 +1985,13 @@ class MapperPlugin(BasePlugin):
         self._cancel_own_movements()
         if reason != "no path":
             return
+        portals, recalls = bool(record.get("portals", True)), bool(record.get("recalls", True))
         # goto -n found no path without the portals or recalls, which the fallback may use
-        if not (record.get("portals", True) and record.get("recalls", True)) and (
+        if not (portals and recalls) and (
             self._mapper_api("path.get")(str(record.get("start")), target) is not None
         ):
             return
-        if self._speedwalk_fallback(target):
+        if self._speedwalk_fallback(target, portals, recalls):
             return
         if self._current_cell() is not None:
             self._client(
@@ -2336,7 +2347,7 @@ class MapperPlugin(BasePlugin):
         entry = lookup(self._speedwalk_entries(), area)
         return entry if entry is not None and entry.route else None
 
-    def _speedwalk_fallback(self, target: str) -> bool:
+    def _speedwalk_fallback(self, target: str, portals: bool = True, recalls: bool = True) -> bool:
         """Walk the stored route of the area of a room the map has no path to.
 
         Return True when the walk started. The character goes to the Aylor recall room, walks
@@ -2350,59 +2361,72 @@ class MapperPlugin(BasePlugin):
         if entry is None or room is None or self._speedwalk is not None:
             return False
         self._client([f"Mapper: no stored path to {target}; trying the speedwalk of {entry.name}"])
-        return self._speedwalk_start(entry, target, str(room["area"]))
+        steps = expand_route(entry.route) if entry.route else None
+        if steps is None:
+            return False
+        run = _SpeedwalkRun(
+            entry.name, steps, target, str(room["area"]), portals=portals, recalls=recalls
+        )
+        return self._speedwalk_start(run)
 
-    def _speedwalk_start(
-        self, entry: Speedwalk, handoff: str | None = None, area: str | None = None
-    ) -> bool:
+    def _speedwalk_aim(self, run: _SpeedwalkRun) -> None:
+        """Name the room a speedwalk is for, so that ``resume`` and ``where`` use it (#482).
+
+        A speedwalk started by name is for no room.
+        """
+        if run.handoff:
+            self._mapper_api("travel.destination.set")(run.handoff, run.portals, run.recalls)
+
+    def _speedwalk_start(self, run: _SpeedwalkRun) -> bool:
         """Start a route: go to the Aylor recall room if not there, then walk it. False if not.
 
         A run under way is stopped first; the route then starts on the reply or the timeout.
         """
-        steps = expand_route(entry.route) if entry.route else None
-        if steps is None or self._speedwalk is not None:
+        if self._speedwalk is not None:
             return False
-        run = _SpeedwalkRun(entry.name, steps, handoff, area)
         # stop the run under way before anything of the speedwalk is sent, the goto to the
         # recall room too: its arrival must not start the walk while a stop is unanswered
         waiting = self._stop_before(
             "speedwalk",
-            partial(self._speedwalk_resume_start, run, entry),
+            partial(self._speedwalk_resume_start, run),
             partial(self._speedwalk_drop, run),
         )
         self._end_walk()
         if waiting:
             run.state = "stopping"
             self._speedwalk = run
+            self._speedwalk_aim(run)
             self._travel_update()
-            self._client([f"Mapper: stopping the run under way for the speedwalk of {entry.name}"])
+            self._client([f"Mapper: stopping the run under way for the speedwalk of {run.name}"])
             return True
         there = self._current == AYLOR_RECALL_UID
         if not there and not self._goto_own(AYLOR_RECALL_UID):
-            self._client([f"Mapper: no path to the Aylor recall room, {entry.name} not walked"])
+            self._client([f"Mapper: no path to the Aylor recall room, {run.name} not walked"])
             return False
         self._grid_cancel()
         self._speedwalk = run
-        if there:
-            run.state = "walking"
+        # after the goto to the recall room, which forgets the room named
+        self._speedwalk_aim(run)
+        # a run that waited for a stop still says so
+        run.state = "walking" if there else "recall"
         self._travel_update()
         if there:
-            self._client([f"Mapper: walking the speedwalk of {entry.name}"])
+            self._client([f"Mapper: walking the speedwalk of {run.name}"])
             self._speedwalk_next()
             return True
         self._sw_token += 1
         self.api("libs.asynch:task.add")(
             self._speedwalk_recall_timeout(self._sw_token), f"{self.plugin_id}:speedwalk"
         )
-        self._client([f"Mapper: going to the Aylor recall room for the speedwalk of {entry.name}"])
+        self._client([f"Mapper: going to the Aylor recall room for the speedwalk of {run.name}"])
         return True
 
-    def _speedwalk_resume_start(self, run: _SpeedwalkRun, entry: Speedwalk) -> None:
+    def _speedwalk_resume_start(self, run: _SpeedwalkRun) -> None:
         """Start a speedwalk that waited for a stop, checking the room again."""
         if self._speedwalk is not run:
             return
         self._speedwalk = None
-        self._speedwalk_start(entry, run.handoff, run.area)
+        self._speedwalk_start(run)
         self._travel_update()
 
     def _speedwalk_drop(self, run: _SpeedwalkRun) -> None:
@@ -2529,6 +2553,8 @@ class MapperPlugin(BasePlugin):
         if self._current == target:
             return
         if self._goto_own(target):
+            # the goto forgot the options the room was asked for with
+            self._speedwalk_aim(run)
             self._client([f"Mapper: in the area of {run.name}; going to {target}"])
         else:
             self._client([f"Mapper: in the area of {run.name}; no path to {target}"])
@@ -2582,7 +2608,8 @@ class MapperPlugin(BasePlugin):
         entry = lookup(self._speedwalk_entries(), str(area))
         if entry is None or not entry.route:
             return False
-        return self._speedwalk_start(entry)
+        steps = expand_route(entry.route)
+        return steps is not None and self._speedwalk_start(_SpeedwalkRun(entry.name, steps))
 
     @AddAPI("speedwalk.goto", description="walk the area route to a room the map has no path to")
     def _api_speedwalk_goto(self, uid: str) -> bool:
