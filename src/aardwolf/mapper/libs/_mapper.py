@@ -124,6 +124,8 @@ CEXIT_MAX_TIMEOUT = 40
 # the name of the setting that defaults to CEXIT_TIMEOUT
 SETTING_CEXIT_TIMEOUT = "cexittimeout"
 MAX_WAIT = 40
+# seconds an item portal has to bring a new room
+PORTAL_ARRIVAL_TIMEOUT = 5.0
 RECALL_COMMANDS = ("recall", "home", "hom")
 IMPORT_SLICE = 0.05
 # most rows of one map.batch.add call; mirrors the core mapper's BATCH_LIMIT, which a plugin
@@ -593,9 +595,21 @@ def movement_chunks(steps: list[dict[str, Any]]) -> list[tuple[float, list[str]]
 
 @dataclass(frozen=True)
 class PortalStep:
-    """A walk step that uses the portal item with this serial."""
+    """A walk step that uses the portal item with this serial.
+
+    `touid` is the room the portal leads to. `entry` is the room the step before it leads to,
+    None when the portal is the first step. Either is None when it is not known.
+    """
 
     serial: int
+    touid: str | None = None
+    entry: str | None = None
+
+
+def _step_touid(step: Mapping[str, Any]) -> str | None:
+    """Return the room a walk step leads to, or None when it is not known."""
+    touid = step.get("touid")
+    return None if touid is None or str(touid) == UNKNOWN_UID else str(touid)
 
 
 def step_portal_serial(step: Mapping[str, Any]) -> int | None:
@@ -615,7 +629,9 @@ def movement_plan(
     """
     plan: list[tuple[float, list[str]] | PortalStep] = []
     segment: list[dict[str, Any]] = []
+    entry: str | None = None
     for step in steps:
+        touid = _step_touid(step)
         serial = step_portal_serial(step)
         if serial is None:
             extra = before.get((str(step.get("fromuid")), str(step.get("dir")))) if before else None
@@ -624,10 +640,12 @@ def movement_plan(
                 segment = []
                 plan.append((0.0, list(extra)))
             segment.append(step)
+            entry = touid
             continue
         plan.extend(movement_chunks(segment))
         segment = []
-        plan.append(PortalStep(serial))
+        plan.append(PortalStep(serial, touid, entry))
+        entry = touid
     plan.extend(movement_chunks(segment))
     return plan
 
