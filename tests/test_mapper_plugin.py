@@ -201,6 +201,7 @@ class FakeApi:
             f"{MAPPER}:requirement.unregister": lambda owner: None,
             f"{MAPPER}:movement.register": self._register("movement"),
             f"{MAPPER}:movement.unregister": lambda owner: None,
+            f"{MAPPER}:goto.end.unregister": lambda owner: None,
             f"{MAPPER}:room.marker.register": self._register_extra("marker"),
             f"{MAPPER}:room.marker.unregister": lambda owner: None,
             f"{MAPPER}:room.kind.register": self.kind_callbacks.__setitem__,
