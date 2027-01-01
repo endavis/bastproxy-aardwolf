@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798846673628,
+  "lastUpdate": 1798847023359,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -8169,6 +8169,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 7.258114771123892e-7",
             "extra": "mean: 5.815467317643206 usec\nrounds: 183723"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b67a812364b2b233df01014be5a93cdd09789613",
+          "message": "fix(mapper): keep a goto's commands behind a wait when a door follows (merges PR #489, addresses #437)\n\nThe open of a later known door made the core mapper split the path, and\nthe second part cancelled what waited behind a wait(N) of the first. From\nthe first wait or portal item of a goto on, the opens are now kept back\nand sent just before their own steps, so the path stays in one piece. A\nsecond portal item no longer loses an open kept back before it.\n\nAddresses #437\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-01T23:42:51Z",
+          "tree_id": "1a5ffaf1fbae71ca615ab7cf28ce4f9cecc739cf",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/b67a812364b2b233df01014be5a93cdd09789613"
+        },
+        "date": 1798847022904,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3056775.3887773324,
+            "unit": "iter/sec",
+            "range": "stddev: 4.824384814292152e-8",
+            "extra": "mean: 327.1421261998534 nsec\nrounds: 196541"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 164866.75226775344,
+            "unit": "iter/sec",
+            "range": "stddev: 8.058192658061708e-7",
+            "extra": "mean: 6.065504331497598 usec\nrounds: 171881"
           }
         ]
       }
