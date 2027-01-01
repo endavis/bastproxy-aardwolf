@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798824434329,
+  "lastUpdate": 1798829609453,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7865,6 +7865,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 7.471269456881577e-7",
             "extra": "mean: 5.033026452135557 usec\nrounds: 105020"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0f944ff5db5ace1b7e62c1bd23db8d0b48d2b3b0",
+          "message": "fix(mapper): send stop to the game when a goto is stopped (merges PR #476, addresses #472)\n\n* chore: update bastproxy to bdd1fa91\n\nBrings the travel_stopped event and the travel.set and travel.clear APIs\nthat the mapper plugin needs to send `stop` to the game.\n\nAddresses #472\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* fix(mapper): send stop to the game when a goto is stopped\n\nThe plugin learned of a stop from commands_args_modify, which core does\nnot raise for a command without arguments or for a web request. It now\nhandles travel_stopped, so a typed stop, the web client's Stop and\nCtrl+click, and another plugin's walk.clear all send one `stop` to the\ngame when commands may still be queued there.\n\n- A speedwalk, a grid walk and a resume that waits for the game's reply\n  are recorded with travel.set, so stop ends them too.\n- A plain `next` and a web walkto with no path start the fallbacks, and\n  a walk or goto from any source cancels a speedwalk or grid walk.\n\nBREAKING CHANGE: GRID_CANCEL_COMMANDS of aardwolf.mapper.libs no longer\nlists `stop`. The plugin reacts to a stop through the core event\ntravel_stopped instead. No command, API or event of the plugin changed.\n\nAddresses #472\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n---------\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-01T18:52:54Z",
+          "tree_id": "60cb28d04d8d3c484b2408b6c2a761fbd9325c40",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/0f944ff5db5ace1b7e62c1bd23db8d0b48d2b3b0"
+        },
+        "date": 1798829608687,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3032435.7217290504,
+            "unit": "iter/sec",
+            "range": "stddev: 4.699851582935567e-8",
+            "extra": "mean: 329.7679132436201 nsec\nrounds: 197668"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 162080.60186286765,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000001536312347555554",
+            "extra": "mean: 6.1697697843328285 usec\nrounds: 173281"
           }
         ]
       }
