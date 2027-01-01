@@ -18,6 +18,7 @@ from ..libs import (
     ALL_LINES_ID,
     DAMAGE_COLUMNS,
     EQ_WORN_API,
+    EVENT_DISCONNECT,
     EVENT_GMCP_STATUS,
     EVENTS,
     SECOND_SLOT,
@@ -48,7 +49,7 @@ SPECIAL_FLAGS = (
 
 
 class MobkPlugin(BasePlugin):
-    """Collect the facts of a kill and raise an event once, at the sacrifice or the next prompt."""
+    """Collect the facts of a kill and raise it once: at the sacrifice, prompt or a finisher."""
 
     @RegisterPluginHook("__init__")
     def _phook_init_plugin(self) -> None:
@@ -56,6 +57,8 @@ class MobkPlugin(BasePlugin):
         self.kill: dict[str, Any] = new_kill()
         # True once an xp line was seen for the kill, so it is worth raising
         self._pending = False
+        # True once a line or GMCP showed a fight for the kill
+        self._fighting = False
         # True while the prompt callback is registered on every line
         self._waiting_prompt = False
         # a copy of the last raised kill, kept in memory only
@@ -148,6 +151,7 @@ class MobkPlugin(BasePlugin):
         """Start a new kill and stop waiting for the prompt."""
         self.kill = new_kill()
         self._pending = False
+        self._fighting = False
         self._stop_waiting_prompt()
 
     def _mark_pending(self) -> None:
@@ -183,6 +187,27 @@ class MobkPlugin(BasePlugin):
         if self._pending:
             self._raise_kill()
 
+    def _start_fight(self) -> None:
+        """Open the kill, dropping the name and gold that were looted before it."""
+        if self._fighting or self._pending:
+            return
+        self._fighting = True
+        self.kill["name"] = ""
+        self.kill["gold"] = 0
+
+    def _gold_counts(self, name: str | None) -> bool:
+        """Return True when a gold line belongs to the kill; a split line has no name.
+
+        Only a fight before its experience line refuses a line: a corpse of another mob, or a
+        split share before any gold of the kill's own corpse.
+        """
+        if self._pending or not self._fighting:
+            return True
+        if name is None:
+            return bool(self.kill["gold"])
+        known = self.kill["name"]
+        return not known or known.casefold() == name.casefold()
+
     def _finisher_starts_new_kill(self, flag: str, name: str) -> bool:
         """Return True when a finisher line belongs to a new kill, not the pending one."""
         if not self._pending:
@@ -203,6 +228,7 @@ class MobkPlugin(BasePlugin):
         """The experience of the kill."""
         matches = self._matches()
         self._raise_pending()
+        self._start_fight()
         self.kill["xp"] = sum_xp(str(matches.get("xp", "")))
         self._mark_pending()
         if matches.get("dont"):
@@ -223,6 +249,7 @@ class MobkPlugin(BasePlugin):
     def _trigger_pointless(self) -> None:
         """A kill with no experience."""
         self._raise_pending()
+        self._start_fight()
         self.kill["xp"] = 0
         self._mark_pending()
 
@@ -230,17 +257,22 @@ class MobkPlugin(BasePlugin):
 
     def _trigger_switch(self) -> None:
         """The character switched targets."""
+        self._start_fight()
         self.kill["name"] = self._matches().get("name", "")
         self._reset_damage()
 
     def _trigger_none(self) -> None:
         """The character fled or retreated: forget the mob."""
         self.kill["name"] = ""
+        self._fighting = False
         self._reset_damage()
 
     def _trigger_gold(self) -> None:
         """The gold of the kill."""
         matches = self._matches()
+        if not self._gold_counts(matches.get("name")):
+            log_to([self.plugin_id], logging.DEBUG, "gold is not from this kill: %s", matches)
+            return
         gold = parse_gold(str(matches.get("gold", "")))
         if gold is None:
             log_to([self.plugin_id], logging.DEBUG, "invalid gold in mobk_gold: %s", matches)
@@ -269,6 +301,7 @@ class MobkPlugin(BasePlugin):
 
     def _trigger_vorpal(self) -> None:
         """A vorpal kill."""
+        self._start_fight()
         self.kill["vorpal"] = 1
 
     def _trigger_assassinate(self) -> None:
@@ -276,6 +309,7 @@ class MobkPlugin(BasePlugin):
         name = self._matches().get("name", "")
         if self._finisher_starts_new_kill("assassinate", name):
             self._raise_kill()
+        self._start_fight()
         self.kill["name"] = name
         self.kill["assassinate"] = 1
 
@@ -284,6 +318,7 @@ class MobkPlugin(BasePlugin):
         name = self._matches().get("name", "")
         if self._finisher_starts_new_kill("deathblow", name):
             self._raise_kill()
+        self._start_fight()
         self.kill["name"] = name
         self.kill["deathblow"] = 1
 
@@ -304,6 +339,7 @@ class MobkPlugin(BasePlugin):
         name = self._matches().get("name", "")
         if self._finisher_starts_new_kill(flag, name):
             self._raise_kill()
+        self._start_fight()
         self.kill["name"] = name
         self.kill[flag] = 1
         self._mark_pending()
@@ -313,6 +349,7 @@ class MobkPlugin(BasePlugin):
 
     def _trigger_damage(self) -> None:
         """A damage line."""
+        self._start_fight()
         tdam = aardu.parse_damage_line(self._line_text())
         if not self.kill["starttime"]:
             self.kill["starttime"] = self._now()
@@ -328,19 +365,29 @@ class MobkPlugin(BasePlugin):
 
     def _trigger_backstab(self) -> None:
         """A backstab in combat."""
+        self._start_fight()
         log_to([self.plugin_id], logging.DEBUG, "saw a backstab in combat")
         self.kill["damage"].setdefault("backstab", damage_default())["incombat"] = True
 
     @RegisterToEvent(event_name=EVENT_GMCP_STATUS)
     def _eventcb_char_status(self) -> None:
-        """Take the enemy of GMCP char.status as the mob, when there is none yet.
+        """Open a fight for the enemy of GMCP char.status and name the mob, when not named.
 
         A pending kill is never named here: its mob is dead, so the enemy is the next mob.
         """
         enemy = self._gmcp_value("char.status.enemy")
-        if enemy and isinstance(enemy, str) and not self.kill["name"] and not self._pending:
+        if not enemy or not isinstance(enemy, str) or self._pending:
+            return
+        self._start_fight()
+        if not self.kill["name"]:
             self.kill["name"] = self._strip_colour(enemy)
             self._reset_damage()
+
+    @RegisterToEvent(event_name=EVENT_DISCONNECT)
+    def _eventcb_disconnect(self) -> None:
+        """Drop the open or pending kill and the cached damage; the last kill is kept."""
+        self._reset_kill()
+        self.mobdamcache = {}
 
     # the kill
 

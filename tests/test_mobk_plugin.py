@@ -773,3 +773,181 @@ def test_kill_counts_crits_and_crit_damage_per_type(env: Env) -> None:
     assert damage["stab"]["damage"] == 116
     assert damage["slash"]["crits"] == 0
     assert damage["slash"]["critdamage"] == 0
+
+
+GOBLIN_HIT = "[2] Your slash hits a goblin! [30]"
+SPLIT = "Bob splits 9 gold coins. Your share is 7 gold."
+
+
+def summary(kill: dict[str, Any]) -> tuple[str, int, int, list[str]]:
+    """The name, gold, experience and damage types of a kill."""
+    return kill["name"], kill["gold"], kill["xp"], sorted(kill["damage"])
+
+
+def loot_after_the_prompt(env: Env) -> None:
+    """A kill raised at the prompt, then its corpse looted by hand."""
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT, XP)
+    env.fake.feed(PROMPT, prompt=True)
+    env.fake.feed(gold_line("A rat", 12))
+
+
+def test_loot_after_the_prompt_does_not_name_the_next_kill(env: Env) -> None:
+    """The next fight's enemy replaces the looted name, and the looted gold is dropped (#439)."""
+    loot_after_the_prompt(env)
+    env.gmcp_enemy("a goblin")
+    env.fake.feed(GOBLIN_HIT, XP)
+    env.fake.feed(PROMPT, prompt=True)
+    assert summary(env.fake.kills()[1]) == ("a goblin", 0, 100, ["slash"])
+
+
+@pytest.mark.parametrize(
+    "opener",
+    [
+        GOBLIN_HIT,
+        "You switch targets and direct your attacks at a goblin!.",
+        "Deep magic stirs within your weapon. It seems to have a life of its own.",
+    ],
+)
+def test_a_line_that_opens_a_fight_drops_older_loot(env: Env, opener: str) -> None:
+    """A damage line, a switch or a vorpal opens the kill without the looted name and gold."""
+    loot_after_the_prompt(env)
+    env.fake.feed(opener, GOBLIN_HIT, XP)
+    env.fake.feed(PROMPT, prompt=True)
+    assert summary(env.fake.kills()[1]) == ("a goblin", 0, 100, ["slash"])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "You sneak behind a goblin and slit its throat.",
+        "You have disintegrated a goblin!",
+        "You look at a goblin very strangely.",
+        "You assassinate a goblin with cold efficiency.",
+        "Your death blow CLEAVES a goblin in two!",
+    ],
+)
+def test_a_finisher_drops_older_loot(env: Env, line: str) -> None:
+    """Every finisher opens its own kill without the looted gold."""
+    loot_after_the_prompt(env)
+    env.fake.feed(line)
+    env.fake.feed(XP)
+    env.fake.feed(PROMPT, prompt=True)
+    assert summary(env.fake.kills()[1])[:2] == ("a goblin", 0)
+
+
+def test_a_backstab_drops_older_loot(env: Env) -> None:
+    """An in-combat backstab opens the kill without the looted name and gold."""
+    loot_after_the_prompt(env)
+    env.fake.feed(
+        "You spin around a goblin, catching it off guard, and execute a vicious double backstab."
+    )
+    assert (env.plugin.kill["name"], env.plugin.kill["gold"]) == ("", 0)
+
+
+@pytest.mark.parametrize("line", [XP, "That was a pointless no experience kill!"])
+def test_experience_with_no_fight_ignores_older_loot(env: Env, line: str) -> None:
+    """A kill with no fight seen is Unknown, with no gold of an earlier loot."""
+    loot_after_the_prompt(env)
+    env.fake.feed(line)
+    env.fake.feed(PROMPT, prompt=True)
+    assert summary(env.fake.kills()[1])[:2] == ("Unknown", 0)
+
+
+def test_split_line_with_no_fight_is_dropped(env: Env) -> None:
+    """A split line between fights does not set the next kill's gold."""
+    env.fake.feed("Bob splits 5 gold coins. Your share is 999999 gold.")
+    env.gmcp_enemy("a goblin")
+    env.fake.feed(GOBLIN_HIT, XP)
+    env.fake.feed(PROMPT, prompt=True)
+    assert summary(env.fake.kills()[0]) == ("a goblin", 0, 100, ["slash"])
+
+
+def test_another_corpse_looted_during_a_fight_is_ignored(env: Env) -> None:
+    """Gold and split of another mob's corpse, before the experience, do not count."""
+    env.gmcp_enemy("a goblin")
+    env.fake.feed(GOBLIN_HIT, gold_line("A rat", 12), SPLIT)
+    assert (env.plugin.kill["name"], env.plugin.kill["gold"]) == ("a goblin", 0)
+    env.fake.feed(XP)
+    env.fake.feed(PROMPT, prompt=True)
+    assert summary(env.fake.kills()[0]) == ("a goblin", 0, 100, ["slash"])
+
+
+@pytest.mark.parametrize("corpse", ["a goblin", "A Goblin"])
+def test_own_corpse_and_split_before_the_experience(env: Env, corpse: str) -> None:
+    """The kill's own corpse gold, in any case, lets the split share count."""
+    env.gmcp_enemy("a goblin")
+    env.fake.feed(GOBLIN_HIT, gold_line(corpse, 12), SPLIT, XP)
+    env.fake.feed(PROMPT, prompt=True)
+    assert summary(env.fake.kills()[0]) == ("a goblin", 7, 100, ["slash"])
+
+
+def test_split_during_a_fight_without_own_gold_is_ignored(env: Env) -> None:
+    """Another player's split before the kill's own gold does not count."""
+    env.fake.feed(GOBLIN_HIT, SPLIT, XP)
+    env.fake.feed(PROMPT, prompt=True)
+    assert env.fake.kills()[0]["gold"] == 0
+
+
+def test_gold_of_a_pending_kill_counts(env: Env) -> None:
+    """Between the experience and the prompt the share is kept, and any corpse name counts."""
+    env.fake.feed(GOBLIN_HIT, XP, gold_line("A rat", 12), SPLIT)
+    env.fake.feed(PROMPT, prompt=True)
+    assert summary(env.fake.kills()[0]) == ("a goblin", 7, 100, ["slash"])
+
+
+def test_split_after_an_autosacrifice_is_not_on_the_next_kill(env: Env) -> None:
+    """A split line after the sacrifice raised the kill does not reach the next one."""
+    env.fake.feed(HIT, XP, GOLD, SAC, SPLIT, GOBLIN_HIT, XP)
+    env.fake.feed(PROMPT, prompt=True)
+    assert [k["gold"] for k in env.fake.kills()] == [1234, 0]
+
+
+def test_two_sacrificed_mobs_keep_their_own_gold(env: Env) -> None:
+    """Each mob with experience, gold and sacrifice before one prompt has its own gold."""
+    env.fake.feed(HIT, XP, gold_line("A rat", 10), sac_line("A rat"))
+    env.fake.feed(GOBLIN_HIT, XP2, gold_line("a goblin", 20), sac_line("a goblin"))
+    env.fake.feed(PROMPT, prompt=True)
+    assert [(k["name"], k["gold"]) for k in env.fake.kills()] == [("A rat", 10), ("a goblin", 20)]
+
+
+@pytest.mark.parametrize("line", ["You flee from combat!", "You retreat from the combat!"])
+def test_gold_of_a_fled_fight_is_dropped(env: Env, line: str) -> None:
+    """Gold accepted before a flee or retreat is not on the next fight's kill."""
+    env.fake.feed(HIT, GOLD, line, GOBLIN_HIT, XP)
+    env.fake.feed(PROMPT, prompt=True)
+    assert summary(env.fake.kills()[0]) == ("a goblin", 0, 100, ["slash"])
+
+
+def test_disconnect_during_a_fight(env: Env) -> None:
+    """A disconnect drops the fight and the cached damage."""
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT, "[1] Your stab hits A bat! [5]")
+    assert env.plugin.mobdamcache
+    env.plugin._eventcb_disconnect()
+    assert env.plugin.mobdamcache == {}
+    env.gmcp_enemy("a goblin")
+    env.fake.feed(XP)
+    env.fake.feed(PROMPT, prompt=True)
+    assert summary(env.fake.kills()[0]) == ("a goblin", 0, 100, [])
+
+
+def test_disconnect_drops_a_pending_kill(env: Env) -> None:
+    """A pending kill is not raised after a disconnect, and the last kill is kept."""
+    env.kill()
+    env.fake.feed(GOBLIN_HIT, XP)
+    env.plugin._eventcb_disconnect()
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+    env.fake.feed(PROMPT, prompt=True)
+    assert len(env.fake.kills()) == 1
+    assert env.plugin.last_kill is not None
+    assert env.plugin.last_kill["name"] == "A rat"
+
+
+def test_disconnect_handler_is_registered() -> None:
+    """The disconnect handler is declared for the MUD disconnect event."""
+    from aardwolf.mobk.libs import EVENT_DISCONNECT
+
+    path = Path(aardwolf.__file__).resolve().parent / "mobk" / "plugin" / "_mobk.py"
+    assert "RegisterToEvent(event_name=EVENT_DISCONNECT)" in path.read_text(encoding="utf-8")
+    assert EVENT_DISCONNECT == "ev_libs.net.mud_muddisconnect"
