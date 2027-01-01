@@ -1347,6 +1347,13 @@ class MapperPlugin(BasePlugin):
             or self._step_open
             or is_running(self._gmcp(GMCP_STATE)) is True
         )
+        plugins = record.get("plugins") or {}
+        recording = self.plugin_id in plugins and self._pending_cexit is not None
+        if recording:
+            # nothing is learned from a room that arrives later; _halt_run drops what waits
+            self._pending_cexit = None
+            self._cexit_token += 1
+            queued = True
         flight = self._stop_flight
         # sent after the stop in flight, so that stop does not cancel it
         newer = own_moves or (flight is not None and self._sent_after_stop(flight))
@@ -1356,7 +1363,6 @@ class MapperPlugin(BasePlugin):
         if flight is not None:
             flight.resume = False
             self._travel_update()
-        plugins = record.get("plugins") or {}
         self._drop_stopped_waiter(record, self.plugin_id in plugins)
         if self.plugin_id in plugins or record.get("goto_search"):
             self._cancel_own_movements()
@@ -1862,6 +1868,7 @@ class MapperPlugin(BasePlugin):
         # after the cancels, which set it for a move they leave unanswered
         self._step_open = False
         self._learner.clear()
+        self._travel_update()
 
     def _mud(self, commands: list[str]) -> None:
         """Send commands to the MUD."""
@@ -2188,6 +2195,10 @@ class MapperPlugin(BasePlugin):
             label = f"speedwalk of {self._speedwalk.name}"
         elif self._grid_target is not None:
             label = f"grid walk to {self._grid_target}"
+        elif self._pending_cexit is not None:
+            # cut the command, not the label, so the closing bracket stays within 200
+            command = "".join(char for char in self._pending_cexit[1] if char.isprintable())
+            label = f"custom exit ({command[:186]})"
         elif self._waiter is not None and self._waiter.kind == "cexit":
             label = "waiting custom exit"
         elif self._stop_flight is not None and self._stop_flight.resume:
@@ -3084,6 +3095,7 @@ class MapperPlugin(BasePlugin):
         fromuid, command, requirement, _ = pending
         self._pending_cexit = None
         self._cexit_token += 1
+        self._travel_update()
         self._mapper_api("exit.add")(fromuid, command, uid, 1, requirement)
         self._forget_learned(fromuid, command)
         self._client([f"Mapper: custom exit {fromuid} ({command}) -> {uid}"])
@@ -3336,6 +3348,7 @@ class MapperPlugin(BasePlugin):
         if token != self._cexit_token or pending is None:
             return
         self._pending_cexit = None
+        self._travel_update()
         self._client([f"Mapper: no new room after {pending[1]}; the custom exit was not stored"])
 
     @AddCommand()
@@ -3422,6 +3435,7 @@ class MapperPlugin(BasePlugin):
         self._send_token += 1
         self._goto_sent()  # the bump dropped what still waited of a goto
         self._pending_cexit = (str(current), text, requirement, self._cexit_token)
+        self._travel_update()
         if chunks[0][1]:
             self._mud(chunks[0][1])
         self._send_rest(chunks[1:], self._send_token)
