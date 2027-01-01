@@ -75,6 +75,7 @@ from ..libs import (
     EVENT_GMCP_ROOM,
     EVENT_GMCP_STATUS,
     EVENT_GMCP_WRONGDIR,
+    EVENT_GOTO_FAILED,
     EVENT_GOTO_STARTED,
     EVENT_MAP_CHANGED,
     EVENT_MOVE_ROOM,
@@ -98,7 +99,6 @@ from ..libs import (
     GOTO_END_TRIGGER,
     GRID_CANCEL_COMMANDS,
     GRID_CANDIDATES,
-    GRID_GOTO_COMMAND,
     GRID_MAX_RESTARTS,
     GRID_MOVE_TIMEOUT,
     GRID_REFUSAL_REGEX,
@@ -191,7 +191,6 @@ from ..libs import (
     exit_directions,
     expand_route,
     filter_entries,
-    first_positional,
     goto_end_command,
     grid_cell,
     is_cexit,
@@ -329,15 +328,12 @@ class _StopFlight:
 class _Waiter:
     """A new run held until the ``stop`` for the old one is answered (#474).
 
-    ``go`` starts it and ``drop`` abandons it. ``hint`` is the target of a goto hint that
-    was skipped while the goto waited.
+    ``go`` starts it and ``drop`` abandons it.
     """
 
     kind: Literal["goto", "walk", "cexit", "speedwalk"]
     go: Callable[[], None]
     drop: Callable[[], None]
-    target: str = ""
-    hint: str | None = None
 
 
 class MapperPlugin(BasePlugin):
@@ -388,6 +384,10 @@ class MapperPlugin(BasePlugin):
         self._stop_older: list[_StopFlight] = []
         # the new run that waits for the reply to a stop (#474)
         self._waiter: _Waiter | None = None
+        # the target of a goto the plugin started itself, until it sends or fails (#480), and
+        # True while goto.start runs for it
+        self._own_goto: str | None = None
+        self._own_starting = False
         # True once the game's running state was answered by a stop reply, the timeout or
         # our echo, until the state leaves running
         self._run_answered = False
@@ -1240,7 +1240,6 @@ class MapperPlugin(BasePlugin):
         kind: Literal["goto", "walk", "cexit", "speedwalk"],
         go: Callable[[], None],
         drop: Callable[[], None],
-        target: str = "",
     ) -> bool:
         """Stop the run under way before a new one; True when the new one has to wait.
 
@@ -1250,7 +1249,7 @@ class MapperPlugin(BasePlugin):
         flight = self._stop_flight
         if flight is None and not self._under_way():
             return False
-        old, self._waiter = self._waiter, _Waiter(kind, go, drop, target)
+        old, self._waiter = self._waiter, _Waiter(kind, go, drop)
         if old is not None:
             old.drop()
         if flight is not None:
@@ -1282,8 +1281,6 @@ class MapperPlugin(BasePlugin):
         waiter, self._waiter = self._waiter, None
         self._travel_update()
         waiter.go()
-        if waiter.hint is not None:
-            self._goto_hint(waiter.hint)
 
     def _run_hold(self, request: dict[str, Any]) -> bool:
         """Hold a new goto or walk of the core mapper until the run under way has stopped.
@@ -1293,11 +1290,13 @@ class MapperPlugin(BasePlugin):
         """
         hold_id = int(request["hold_id"])
         kind: Literal["goto", "walk"] = "walk" if request["kind"] == "walk" else "goto"
+        if kind == "goto" and not self._own_starting:
+            # someone else's goto replaces the plugin's own, also one to the same room
+            self._own_goto = None
         held = self._stop_before(
             kind,
             partial(self._hold_finish, hold_id, True),
             partial(self._hold_finish, hold_id, False),
-            str(request["target"]),
         )
         if kind == "goto":
             self._end_walk()
@@ -1497,6 +1496,7 @@ class MapperPlugin(BasePlugin):
         It replaces a movement of the plugin's own, unless it is a speedwalk's recall leg.
         """
         record = self._record()
+        self._own_goto = None
         run = self._speedwalk
         recalling = run is not None and run.state == "recall"
         if not (recalling and record.get("target") == AYLOR_RECALL_UID):
@@ -1858,6 +1858,7 @@ class MapperPlugin(BasePlugin):
         self._resumed_id = None
         self._goto_forget()
         self._waiter = None
+        self._own_goto = None
         self._run_answered = False
         self._stop_older.clear()
         self._stop_end()
@@ -1917,29 +1918,26 @@ class MapperPlugin(BasePlugin):
         The core raises it only for a command with arguments; the walk events cover the rest.
         A walk command cancels a grid leg and a speedwalk at once. ``walkto`` and ``next``
         are remembered, with whether ``-n`` was given, so a ``no path`` from them starts the
-        grid fallback without the portals; ``goto`` may get a hint.
+        grid fallback without the portals. A goto with no path is handled from its event.
         """
         record = self._record()
         command = record.get("command")
         if record.get("plugin_id") != MAPPER:
             return
-        if command not in (*GRID_CANCEL_COMMANDS, GRID_GOTO_COMMAND):
+        if command not in GRID_CANCEL_COMMANDS:
             return
         args = str(record.get("args") or "")
         self._pending_walk = None
-        if command in GRID_CANCEL_COMMANDS:
-            if not self._resume_running:
-                self._resume_claim = False
-                self._resumed_id = None
-                if self._stop_flight is not None:
-                    # a typed command is the user's decision: no stand or resume behind it
-                    self._stop_flight.resume = False
-            self._grid_cancel()
-            self._speedwalk_cancel()
+        if not self._resume_running:
+            self._resume_claim = False
+            self._resumed_id = None
+            if self._stop_flight is not None:
+                # a typed command is the user's decision: no stand or resume behind it
+                self._stop_flight.resume = False
+        self._grid_cancel()
+        self._speedwalk_cancel()
         if command in GRID_WATCHED_COMMANDS:
             self._pending_walk = (str(command), noportals_arg(args))
-        elif command == GRID_GOTO_COMMAND:
-            self._goto_hint(first_positional(args))
 
     def _current_cell(self) -> tuple[Cell, str] | None:
         """Return the cell and area of the current room when it is a continent cell."""
@@ -1949,40 +1947,38 @@ class MapperPlugin(BasePlugin):
             return None
         return cell, str(room["area"])
 
-    def _goto_hint(self, target: str | None) -> None:
-        """Queue a check that tells the user to use walkto when goto has no path to give.
+    def _goto_own(self, target: str) -> bool:
+        """Start a goto of the plugin's own, whose failure starts no fallback (#480)."""
+        self._own_goto, self._own_starting = target, True
+        try:
+            started = bool(self._mapper_api("goto.start")(target))
+        finally:
+            self._own_starting = False
+        if not started:
+            self._own_goto = None
+        return started
 
-        While a run is under way the goto will wait and start from another room, so the check
-        is queued whatever this room is.
+    @RegisterToEvent(event_name=EVENT_GOTO_FAILED)
+    def _eventcb_goto_failed(self) -> None:
+        """A goto sent nothing: with no path, walk the area's speedwalk or hint at walkto.
+
+        The plugin's own goto gets neither; a failed leg to the recall room ends its speedwalk.
         """
-        if not target:
+        record = self._record()
+        target, reason = str(record.get("target")), str(record.get("reason"))
+        own, self._own_goto = self._own_goto == target, None
+        if own:
+            run = self._speedwalk
+            if run is not None and run.state == "recall":
+                self._speedwalk_stop(f"the goto to the Aylor recall room failed: {reason}")
             return
-        if (
-            self._stop_flight is None
-            and not self._under_way()
-            and (
-                target == self._current
-                or (self._current_cell() is None and self._speedwalk_entry(target) is None)
-            )
+        self._cancel_own_movements()
+        if reason != "no path":
+            return
+        # goto -n found no path without the portals or recalls, which the fallback may use
+        if not (record.get("portals", True) and record.get("recalls", True)) and (
+            self._mapper_api("path.get")(str(record.get("start")), target) is not None
         ):
-            return
-        self._grid_cancel()
-        self.api("libs.asynch:task.add")(
-            self._goto_check(target, self._current, self._grid_token), f"{self.plugin_id}:grid"
-        )
-
-    async def _goto_check(self, target: str, start: str | None, token: int) -> None:
-        """Say so when there is no stored path to target, unless the character moved."""
-        await asyncio.sleep(0)
-        if token != self._grid_token:
-            return
-        waiter = self._waiter
-        if waiter is not None and waiter.kind == "goto" and waiter.target == target:
-            waiter.hint = target  # asked again on release, from the room after the stop
-            return
-        if self._current != start or start is None:
-            return
-        if self._mapper_api("path.get")(start, target) is not None:
             return
         if self._speedwalk_fallback(target):
             return
@@ -2382,7 +2378,7 @@ class MapperPlugin(BasePlugin):
             self._client([f"Mapper: stopping the run under way for the speedwalk of {entry.name}"])
             return True
         there = self._current == AYLOR_RECALL_UID
-        if not there and not self._mapper_api("goto.start")(AYLOR_RECALL_UID):
+        if not there and not self._goto_own(AYLOR_RECALL_UID):
             self._client([f"Mapper: no path to the Aylor recall room, {entry.name} not walked"])
             return False
         self._grid_cancel()
@@ -2532,7 +2528,7 @@ class MapperPlugin(BasePlugin):
         self._speedwalk_end("")
         if self._current == target:
             return
-        if self._mapper_api("goto.start")(target):
+        if self._goto_own(target):
             self._client([f"Mapper: in the area of {run.name}; going to {target}"])
         else:
             self._client([f"Mapper: in the area of {run.name}; no path to {target}"])

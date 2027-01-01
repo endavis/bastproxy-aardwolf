@@ -71,6 +71,20 @@ def fail(env: Env, reason: str = "no path", target: str = "900") -> None:
     env.plugin._eventcb_walk_failed()
 
 
+def goto_fail(
+    env: Env, reason: str = "no path", target: str = "900", *, portals: bool = True
+) -> None:
+    """The core goto sent nothing."""
+    env.fake.record = {
+        "target": target,
+        "reason": reason,
+        "start": env.fake.current,
+        "portals": portals,
+        "recalls": True,
+    }
+    env.plugin._eventcb_goto_failed()
+
+
 def run_next(env: Env) -> None:
     """Run the oldest queued task."""
     asyncio.run(env.fake.tasks.pop(0))
@@ -350,7 +364,7 @@ def test_no_fallback_from_a_room_without_a_cell(grid: Env) -> None:
 def test_goto_hint_from_a_cell_with_no_path(grid: Env) -> None:
     """goto from a continent cell with no path gets a walkto hint."""
     command(grid, "goto")
-    run_next(grid)
+    goto_fail(grid)
     assert any("walkto 900" in line for batch in grid.sent for line in batch)
     assert grid.fake.mud == []
 
@@ -359,18 +373,19 @@ def test_goto_hint_stays_quiet(grid: Env) -> None:
     """No hint when there is a path, when the room changed, or off the continent."""
     grid.fake.paths[("100", "900")] = PATH
     command(grid, "goto")
-    run_next(grid)
+    goto_fail(grid, portals=False)
     assert grid.sent == []
     del grid.fake.paths[("100", "900")]
     command(grid, "goto")
     arrive(grid, 101, 1, 0)
-    run_next(grid)
+    goto_fail(grid, "moved during search")
     assert grid.sent == []
     command(grid, "goto", "-x")
     assert grid.fake.tasks == []
     grid.fake.rooms["101"] = {"uid": "101", "area": "cont1", "x": None, "y": None}
     command(grid, "goto")
-    assert grid.fake.tasks == []
+    goto_fail(grid)
+    assert not [line for batch in grid.sent for line in batch if "walkto 900" in line]
 
 
 @pytest.mark.parametrize("name", ["walkto", "next", "goto", "resume", "stop"])

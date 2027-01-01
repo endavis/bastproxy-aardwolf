@@ -70,6 +70,7 @@ from ._continent import (
 )
 from ._gotoend import (
     ECHO_SELF_LEVEL,
+    EVENT_GOTO_FAILED,
     EVENT_GOTO_STARTED,
     GOTO_END_REGEX,
     GOTO_END_TRIGGER,
@@ -345,6 +346,7 @@ __all__ = [
     "EVENT_GMCP_ROOM",
     "EVENT_GMCP_STATUS",
     "EVENT_GMCP_WRONGDIR",
+    "EVENT_GOTO_FAILED",
     "EVENT_GOTO_STARTED",
     "EVENT_MAP_CHANGED",
     "EVENT_MOVE_ROOM",

@@ -7,6 +7,7 @@ The original sends a hidden echo after its last command and ends the run when th
 from ._mapper import _maybe_int
 
 EVENT_GOTO_STARTED = "ev_plugins.client.mapper_goto_started"
+EVENT_GOTO_FAILED = "ev_plugins.client.mapper_goto_failed"
 GOTO_END_TRIGGER = "goto_end"
 # the marker, plain or as ``echo self`` answers it, with or without the AFK prefix
 GOTO_END_REGEX = (
