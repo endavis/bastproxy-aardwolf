@@ -115,8 +115,7 @@ core `plugins.client.mapper`, so loading it loads them too.
   the client told `Mapper: waiting N seconds`. A new movement, a walk that is stopped, cleared or
   fails (`ev_plugins.client.mapper_walk_failed`), a stop (see **Stop** below), a run that stops the
   old one (see **A new run stops the old one**), a disconnect and an
-  unload drop the commands still waiting. With only a `cexit` running, `stop` stops nothing and
-  its waiting commands are still sent ([#475](https://github.com/endavis/bastproxy-aardwolf/issues/475)).
+  unload drop the commands still waiting. A `stop` during a `cexit` also ends its recording.
 - **Custom exits.** An exit whose command is not a plain direction and does not leave from `*` or
   `**`. `cexit` stores one. A wait is part of the command, as in MUSHclient:
   `open north;wait(2);north`. The commands of an imported MUSHclient custom exit already have this
@@ -309,8 +308,8 @@ named below are also read while a goto is awaited (see **One run for each goto**
   plugin's `walk.clear` all reach the plugin through `ev_plugins.client.mapper_travel_stopped`.
   Like the original's `mapper stop`, the plugin then sends one `stop` to the MUD when commands may
   still be queued there: a goto or walk has sent commands, a speedwalk is walking or a grid leg is
-  running, the end of a goto is still awaited, a walk step has had no new room, or GMCP says the
-  character is running. Commands of a goto, walk, speedwalk or grid leg still
+  running, a `cexit` is being recorded, the end of a goto is still awaited, a walk step has
+  had no new room, or GMCP says the character is running. Commands of a goto, walk, `cexit`, speedwalk or grid leg still
   waiting in the proxy are dropped, a portal item is put back
   and nothing resumes.
     - **A waiting resume.** While the proxy waits for the reply before it wakes or stands,
@@ -321,6 +320,9 @@ named below are also read while a goto is awaited (see **One run for each goto**
     - **The plugin's own movements.** `stop` ends a speedwalk and a grid leg too, and answers
       `speedwalk of <name> stopped` or `grid walk to <target> stopped` (`travel.set` of the core
       mapper). Another plugin's `walk.clear` leaves them running.
+    - **A `cexit`.** `stop` ends the recording too, and answers
+      `custom exit (<command>) stopped`, with a long command cut short. Nothing is stored, also
+      when the new room arrives after it. Another plugin's `walk.clear` leaves the recording.
     - **A second stop.** While an earlier `stop` is unanswered, another one is sent only when
       something was sent after it.
     - **After a stop.** `resume` continues a stopped goto or walk; for a goto the reply of `stop`
@@ -662,6 +664,10 @@ reports "No shops found in aylor".
   `Mapper: waiting for the run to stop before recording custom exit (<command>)`, reads the current
   room after the wait and records from there; with no known room it says so and sends nothing.
   `#bp.client.mapper.stop` drops a waiting `cexit` (`waiting custom exit stopped`).
+- **Stopping.** `#bp.client.mapper.stop` while the exit is recorded ends the recording: one `stop`
+  is sent to the MUD, the commands behind a `wait(N)` are not sent and nothing is stored (see
+  **Stop** above). The original still sends the commands behind the wait, and can store a
+  move that lands after the `stop`.
 - **A new run while recording.** A new goto, walk, `resume`, speedwalk or second `cexit` drops the
   recording, as it drops a waiting `cexit`, and says
   `Mapper: custom exit (<command>) is not recorded, a new run began`. Nothing of the dropped one is stored, also when its new room arrives late. A second
@@ -865,7 +871,7 @@ A core command is `#bp.client.mapper.<name>`. The commands of this plugin have t
 | `stop`: sends `stop` to clear the MUD's queue | X 2387 | `stop` | same |
 | `stop` also ends a run typed to the game | X 2451 | nothing is sent for it | [core #1234](https://github.com/endavis/bastproxy/issues/1234) |
 | `stop` sends nothing once the commands were carried out | X 2451 | a goto blocked on the way may still get one `stop` | approved in [#472](https://github.com/endavis/bastproxy-aardwolf/issues/472) |
-| `stop` during a `cexit` | X 2507 | nothing is stopped while it is recorded; a new run ends the recording | [#475](https://github.com/endavis/bastproxy-aardwolf/issues/475) |
+| `stop` during a `cexit` | X 2507 | sends `stop` and ends the recording at once; the original still sends the commands behind a `wait(N)`, checks the room when its delay ends and can store the exit; here nothing more is sent or stored | differs as asked in [#475](https://github.com/endavis/bastproxy-aardwolf/issues/475) |
 | A new run or `cexit` stops the one under way first | X 2507, 2545 | the same; after 5 seconds without a reply it goes on | approved in [#474](https://github.com/endavis/bastproxy-aardwolf/issues/474) |
 | A new run while a `cexit` is recorded | X 2545 | the recording is dropped and the client is told | approved in [#474](https://github.com/endavis/bastproxy-aardwolf/issues/474) |
 | A goto to the current room during a run | X 2814 | a goto or `walkto`, typed or clicked, stops the run | approved in [#474](https://github.com/endavis/bastproxy-aardwolf/issues/474) |

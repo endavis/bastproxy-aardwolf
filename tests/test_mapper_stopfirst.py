@@ -5,7 +5,8 @@ Through the real core mapper, on a made-up map.
 
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -16,8 +17,10 @@ from test_mapper_stop import goto_ends, grid_leg, reply, start, stop
 from aardwolf.mapper.libs import (
     AYLOR_RECALL_UID,
     EVENT_GMCP_STATUS,
+    EVENT_TO_MUD_READ,
     GMCP_STATE,
     STATE_RUNNING,
+    pending_rows,
 )
 
 if TYPE_CHECKING:
@@ -502,7 +505,8 @@ def test_a_replaced_speedwalk_never_starts(world: CoreWorld, new: str, room: str
     assert world.plugin._speedwalk is None
     assert "s" not in world.mud
     assert world.mud.count("stop") == 1
-    assert world.core.travels == {}
+    recording = {PLUGIN_ID: "custom exit (enter x)"} if new == "cexit" else {}
+    assert world.core.travels == recording
 
 
 def test_a_speedwalk_in_the_recall_room_during_a_goto(world: CoreWorld) -> None:
@@ -633,7 +637,7 @@ def test_cexit_stops_the_run_first(
     waits(world, before)
     reply(world)
     assert world.mud == [*before, "stop", "enter x"]
-    assert world.core.travels == {}
+    assert world.core.travels == {PLUGIN_ID: "custom exit (enter x)"}
     world.move("4")
     assert exits(world, "2")["enter x"] == "4"
     assert "enter x" not in exits(world, "1")
@@ -827,3 +831,125 @@ def test_a_reply_to_the_older_stop_keeps_the_hold(
     world.run("stop", monkeypatch)
     world.search()
     assert world.mud[sent] == "n"
+
+
+# stop while a cexit is recorded (#475)
+
+TWO_PARTS = "open x;wait(2);enter x"
+
+
+def learner_sees_sends(world: CoreWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Raise the to-MUD event for each command the plugin sends, as the proxy does."""
+    from aardwolf.mapper.plugin import _mapper as plugin_module
+
+    send: Any = plugin_module.SendDataDirectlyToMud
+
+    def to_mud(data: list[str]) -> MagicMock:
+        for text in data:
+            line = SimpleNamespace(line=text, fromclient=False, is_io=True, mask_log=False)
+            world.raise_event(EVENT_TO_MUD_READ, {"line": line})
+        result: MagicMock = send(data)
+        return result
+
+    monkeypatch.setattr(plugin_module, "SendDataDirectlyToMud", to_mud)
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_stop_ends_a_recording_cexit(
+    world: CoreWorld, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """One stop, nothing behind the wait, nothing stored; a second stop sends nothing."""
+    assert cexit(world, TWO_PARTS).success
+    assert world.core.travels == {PLUGIN_ID: f"custom exit ({TWO_PARTS})"}
+    stop(world, source)
+    if source == "typed":
+        assert f"custom exit ({TWO_PARTS}) stopped" in world.client
+    assert world.plugin._pending_cexit is None
+    assert world.core.travels == {}
+    world.run("walk", monkeypatch)
+    stop(world, source)
+    reply(world)
+    world.move("2")
+    world.run("cexit", monkeypatch)
+    assert world.mud == ["open x", "stop"]
+    assert TWO_PARTS not in exits(world, "1")
+    assert not [line for line in world.client if "no new room" in line]
+    assert world.fake.eq.calls == []
+
+
+def test_the_record_of_a_long_cexit_keeps_its_bracket(world: CoreWorld) -> None:
+    """The command is cut, not the label, so stop still names and ends it."""
+    assert cexit(world, "enter " + "x" * 300).success
+    label = world.core.travels[PLUGIN_ID]
+    assert len(label) == 200
+    assert label.startswith("custom exit (enter x")
+    assert label.endswith("x)")
+    stop(world)
+    assert world.mud[-1] == "stop"
+
+
+@pytest.mark.parametrize("new", ["typed goto", "walkto", "cexit"])
+def test_a_new_run_after_stopping_a_cexit_waits_for_the_reply(world: CoreWorld, new: str) -> None:
+    """It is sent only once the game answers the stop."""
+    assert cexit(world, "enter x").success
+    stop(world)
+    if new == "cexit":
+        assert cexit(world, "enter y").success
+    else:
+        ask(world, new, "3")
+    assert world.mud == ["enter x", "stop"]
+    answer(world)
+    assert world.mud[2] == ("enter y" if new == "cexit" else "n")
+
+
+@pytest.mark.parametrize("how", ["stored", "timeout", "dropped", "disconnect", "unload"])
+def test_a_cexit_that_is_over_leaves_nothing_to_stop(
+    world: CoreWorld, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """The record never outlives the recording."""
+    assert cexit(world, "enter x").success
+    if how == "stored":
+        world.move("4")
+    elif how == "timeout":
+        world.run("cexit", monkeypatch)
+    elif how == "dropped":
+        ask(world, "typed goto", "3")
+    elif how == "disconnect":
+        world.disconnect()
+    else:
+        world.plugin._phook_uninitialize()
+    assert world.plugin._pending_cexit is None
+    assert world.core.travels == {}
+    if how in ("stored", "timeout"):
+        sent = list(world.mud)
+        stop(world)
+        assert "there is nothing to stop" in world.client
+        assert world.mud == sent
+
+
+def test_walk_clear_by_another_plugin_keeps_the_recording(world: CoreWorld) -> None:
+    """One stop is sent, and the exit is still stored when its room arrives."""
+    assert cexit(world, "enter x").success
+    # a new walk drops the recording, so the walk is put beside it directly
+    world.core.walk.start("3", [MagicMock()], "1")
+    assert world.core._api_walk_clear("other")
+    assert world.mud == ["enter x", "stop"]
+    assert world.core.travels == {PLUGIN_ID: "custom exit (enter x)"}
+    world.move("4")
+    assert exits(world, "1")["enter x"] == "4"
+
+
+def test_a_stopped_cexit_is_not_learned_as_a_typed_command(
+    world: CoreWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The move still lands after the stop: no exit and no candidate are stored."""
+    learner_sees_sends(world, monkeypatch)
+    line = SimpleNamespace(line="climb rope", fromclient=True, is_io=True, mask_log=False)
+    world.raise_event(EVENT_TO_MUD_READ, {"line": line})
+    assert world.plugin._learner.watching
+    assert cexit(world, "enter x").success
+    stop(world)
+    world.move("2")
+    assert pending_rows(world.plugin.cexit_pending) == []
+    assert "enter x" not in exits(world, "1")
+    assert "climb rope" not in exits(world, "1")
