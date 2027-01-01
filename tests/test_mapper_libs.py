@@ -36,6 +36,7 @@ from aardwolf.mapper.libs import (
     exit_directions,
     is_cexit,
     is_recall_command,
+    is_running,
     keep_door_flags,
     mismatch_lines,
     movement_chunks,
@@ -128,6 +129,26 @@ def test_to_int() -> None:
     assert to_int("5") == 5
     assert to_int("x") == 0
     assert to_int(None) == 0
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        (12, True),
+        ("12", True),
+        (3, False),
+        ("8", False),
+        (0, False),
+        (None, None),
+        ("", None),
+        ("x", None),
+        (True, None),
+        ({}, None),
+    ],
+)
+def test_is_running(state: object, expected: bool | None) -> None:
+    """Only state 12 is running; a missing or non-numeric state is unknown."""
+    assert is_running(state) is expected
 
 
 def test_room_from_gmcp_full() -> None:
