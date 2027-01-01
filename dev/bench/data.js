@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798835686489,
+  "lastUpdate": 1798837490332,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7941,6 +7941,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000012246714002925105",
             "extra": "mean: 6.278894471529121 usec\nrounds: 170011"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "be9e0364fc8068bfdd4a72c510cb09062d3acf9c",
+          "message": "fix(mapper): let stop end a custom exit being recorded (merges PR #478, addresses #475)\n\n`stop` answered that there was nothing to stop while a cexit was\nrecorded: the commands behind a wait(N) were still sent and the exit was\nstored. The plugin now reports the recording to the core mapper, so a\ntyped stop and the web client's Stop and Ctrl+click end it: one `stop`\ngoes to the game, the waiting commands are dropped and nothing is stored.\n\nAddresses #475\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-01T21:04:16Z",
+          "tree_id": "fc2a258febb6e84b4c2e29be70526c74475ea9c8",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/be9e0364fc8068bfdd4a72c510cb09062d3acf9c"
+        },
+        "date": 1798837489690,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4263504.543791091,
+            "unit": "iter/sec",
+            "range": "stddev: 2.1671254129108856e-8",
+            "extra": "mean: 234.5488294263207 nsec\nrounds: 45294"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 222088.44224180837,
+            "unit": "iter/sec",
+            "range": "stddev: 7.887641755880801e-7",
+            "extra": "mean: 4.502710676457475 usec\nrounds: 121848"
           }
         ]
       }
