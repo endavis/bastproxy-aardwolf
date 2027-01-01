@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798845062786,
+  "lastUpdate": 1798846673628,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -8131,6 +8131,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000011569991274374824",
             "extra": "mean: 4.742688779429234 usec\nrounds: 110449"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "61a06e36cfaec0735a598aca2b591f03bcec8e8d",
+          "message": "fix(mapper): send a goto held behind a portal only from the portal's room (merges PR #488, addresses #436)\n\nAfter a portal item, any next room released the rest of the path, so a\nportal that landed elsewhere sent it from the wrong room, and a portal\nwith no answer held it for ever. Now another room, or 5 seconds without a\nnew one, ends the goto with a message, puts the gear back and leaves it\nfor resume. A walk goes around a portal that gives no answer.\n\nAddresses #436\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-01T23:37:17Z",
+          "tree_id": "9f20ce41a1c35254d45c203511260ce197a63806",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/61a06e36cfaec0735a598aca2b591f03bcec8e8d"
+        },
+        "date": 1798846673036,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3125170.231304283,
+            "unit": "iter/sec",
+            "range": "stddev: 5.909408668896245e-8",
+            "extra": "mean: 319.9825692639637 nsec\nrounds: 194970"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 171955.22653289762,
+            "unit": "iter/sec",
+            "range": "stddev: 7.258114771123892e-7",
+            "extra": "mean: 5.815467317643206 usec\nrounds: 183723"
           }
         ]
       }
