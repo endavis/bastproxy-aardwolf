@@ -7,8 +7,9 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from bastproxy.libs.api import AddAPI
@@ -293,7 +294,8 @@ class _GridWalk:
 class _SpeedwalkRun:
     """A route being walked one command at a time from the Aylor recall room.
 
-    ``state`` is ``recall`` while the character goes to the recall room, then ``walking``. With
+    ``state`` is ``stopping`` while a run under way is stopped first, ``recall`` while the
+    character goes to the recall room, then ``walking``. With
     a ``handoff`` room, the walk ends on the first arrival in ``area`` and goes on to that room.
     """
 
@@ -321,6 +323,21 @@ class _StopFlight:
     action: str | None
     resume: bool
     goto: int | None
+
+
+@dataclass
+class _Waiter:
+    """A new run held until the ``stop`` for the old one is answered (#474).
+
+    ``go`` starts it and ``drop`` abandons it. ``hint`` is the target of a goto hint that
+    was skipped while the goto waited.
+    """
+
+    kind: Literal["goto", "walk", "cexit", "speedwalk"]
+    go: Callable[[], None]
+    drop: Callable[[], None]
+    target: str = ""
+    hint: str | None = None
 
 
 class MapperPlugin(BasePlugin):
@@ -369,6 +386,11 @@ class MapperPlugin(BasePlugin):
         self._stop_trigger = False
         # stops sent before the one in flight and not yet answered, oldest first
         self._stop_older: list[_StopFlight] = []
+        # the new run that waits for the reply to a stop (#474)
+        self._waiter: _Waiter | None = None
+        # True once the game's running state was answered by a stop reply, the timeout or
+        # our echo, until the state leaves running
+        self._run_answered = False
         # True while our own walk.clear runs: the stop it needs is sent by its caller
         self._halting = False
         # a move may still be queued: a walk step with no new room since, or a goto whose end
@@ -552,9 +574,11 @@ class MapperPlugin(BasePlugin):
     def _phook_goto_end(self) -> None:
         """Tell the core mapper that the end of each goto is reported, and hide its marker.
 
-        The trigger is always on, so a late echo is hidden as well.
+        The trigger is always on, so a late echo is hidden as well. Also register the callback
+        that holds a new goto or walk until the run under way has stopped.
         """
         self._mapper_api("goto.end.register")(self.plugin_id)
+        self._mapper_api("travel.hold.register")(self.plugin_id, self._run_hold)
         self._add_trigger(
             GOTO_END_TRIGGER,
             GOTO_END_REGEX,
@@ -584,6 +608,7 @@ class MapperPlugin(BasePlugin):
         self._unload_token += 1
         self._cancel_walk()
         self._mapper_api("goto.end.unregister")(self.plugin_id)
+        self._mapper_api("travel.hold.unregister")(self.plugin_id)
         self._doors(False)
         self._mapper_api("walk.step.unregister")(self.plugin_id)
         self._mapper_api("requirement.unregister")(self.plugin_id)
@@ -762,6 +787,8 @@ class MapperPlugin(BasePlugin):
         running = is_running(self._gmcp(GMCP_STATE))
         if running is None:
             return
+        if not running:
+            self._run_answered = False
         self._mapper_api("character.running.set")(self.plugin_id, running)
 
     @RegisterToEvent(event_name=EVENT_DISCONNECT)
@@ -1176,11 +1203,120 @@ class MapperPlugin(BasePlugin):
             finally:
                 self._halting = False
             return
+        self._drop_waiting()
+        self._doors(self._walking())
+
+    def _drop_waiting(self) -> None:
+        """Drop the commands still waiting in the proxy, and the route of a goto."""
         self._send_token += 1
         self._held_walk = None
         self._clear_walk_ids()
         self._route = []
-        self._doors(self._walking())
+
+    # a new run while one is under way (#474)
+
+    def _under_way(self) -> bool:
+        """Return True when commands of a run may still be queued in the game."""
+        grid, run = self._grid, self._speedwalk
+        return (
+            self._goto_run is not None
+            or self._step_open
+            or (grid is not None and grid.sent is not None)
+            or (run is not None and run.sent is not None)
+            or self._pending_cexit is not None
+            or (is_running(self._gmcp(GMCP_STATE)) is True and not self._run_answered)
+        )
+
+    def _sent_after_stop(self, flight: _StopFlight) -> bool:
+        """Return True when something was sent after a stop, so it does not cancel it."""
+        return self._step_open or (self._goto_run is not None and self._goto_run != flight.goto)
+
+    def _answer_run(self) -> None:
+        """The run the game reports is answered: it needs no stop while the state stays."""
+        self._run_answered = is_running(self._gmcp(GMCP_STATE)) is True
+
+    def _stop_before(
+        self,
+        kind: Literal["goto", "walk", "cexit", "speedwalk"],
+        go: Callable[[], None],
+        drop: Callable[[], None],
+        target: str = "",
+    ) -> bool:
+        """Stop the run under way before a new one; True when the new one has to wait.
+
+        With True, ``go`` is called once the stop is answered or times out, unless a newer
+        run, ``stop`` or a disconnect drops the waiting one first. Only the newest waits.
+        """
+        flight = self._stop_flight
+        if flight is None and not self._under_way():
+            return False
+        old, self._waiter = self._waiter, _Waiter(kind, go, drop, target)
+        if old is not None:
+            old.drop()
+        if flight is not None:
+            flight.resume = False
+        if self._grid is not None or self._grid_target is not None:
+            self._grid_cancel()
+        if self._speedwalk is not None:
+            self._speedwalk_cancel()
+        self._drop_waiting()
+        self._assumed_token += 1
+        self._doors(False)
+        pending, self._pending_cexit = self._pending_cexit, None
+        if pending is not None:
+            self._cexit_token += 1
+            self._client([f"Mapper: custom exit ({pending[1]}) is not recorded, a new run began"])
+        if flight is None or self._sent_after_stop(flight):
+            if flight is not None:
+                self._stop_older.append(flight)
+            self._stop_begin(None, resume=False)
+        else:
+            self._travel_update()
+        self._restore_portal()
+        return True
+
+    def _release_waiter(self) -> None:
+        """Start the waiting run once no stop is unanswered."""
+        if self._stop_flight is not None or self._waiter is None:
+            return
+        waiter, self._waiter = self._waiter, None
+        self._travel_update()
+        waiter.go()
+        if waiter.hint is not None:
+            self._goto_hint(waiter.hint)
+
+    def _run_hold(self, request: dict[str, Any]) -> bool:
+        """Hold a new goto or walk of the core mapper until the run under way has stopped.
+
+        A goto also ends an active walk, which would send its next step into the goto. A
+        walk leaves it: the core mapper replaces it.
+        """
+        hold_id = int(request["hold_id"])
+        kind: Literal["goto", "walk"] = "walk" if request["kind"] == "walk" else "goto"
+        held = self._stop_before(
+            kind,
+            partial(self._hold_finish, hold_id, True),
+            partial(self._hold_finish, hold_id, False),
+            str(request["target"]),
+        )
+        if kind == "goto":
+            self._end_walk()
+        return held
+
+    def _hold_finish(self, hold_id: int, go: bool) -> None:
+        """Release or drop a held goto or walk; the core mapper ignores an old id."""
+        if self.api("libs.api:api.exists")(f"{MAPPER}:travel.hold.finish"):
+            self._mapper_api("travel.hold.finish")(self.plugin_id, hold_id, go)
+
+    def _end_walk(self) -> None:
+        """Clear an active walk that a new goto, cexit or speedwalk replaces."""
+        if self._walk_state().get("state") not in ("walking", "searching"):
+            return
+        self._halting = True
+        try:
+            self._mapper_api("walk.clear")("replaced")
+        finally:
+            self._halting = False
 
     @RegisterToEvent(event_name=EVENT_GMCP_WRONGDIR)
     def _eventcb_wrongdir(self) -> None:
@@ -1213,11 +1349,7 @@ class MapperPlugin(BasePlugin):
         )
         flight = self._stop_flight
         # sent after the stop in flight, so that stop does not cancel it
-        newer = (
-            own_moves
-            or self._step_open
-            or (flight is not None and self._goto_run is not None and self._goto_run != flight.goto)
-        )
+        newer = own_moves or (flight is not None and self._sent_after_stop(flight))
         self._resume_claim = False
         self._resumed_id = None
         self._pending_walk = None
@@ -1225,6 +1357,7 @@ class MapperPlugin(BasePlugin):
             flight.resume = False
             self._travel_update()
         plugins = record.get("plugins") or {}
+        self._drop_stopped_waiter(record, self.plugin_id in plugins)
         if self.plugin_id in plugins or record.get("goto_search"):
             self._cancel_own_movements()
         self._halt_run("stopped")
@@ -1233,6 +1366,25 @@ class MapperPlugin(BasePlugin):
                 self._stop_older.append(flight)
             self._stop_begin(None, resume=False)
         self._restore_portal()
+
+    def _drop_stopped_waiter(self, record: dict[str, Any], ours: bool) -> None:
+        """Forget the waiting run that was just stopped; nothing of it was sent.
+
+        The core mapper drops a goto or walk it holds itself. ``ours`` is True when our own
+        movement label was among the stopped ones.
+        """
+        waiter = self._waiter
+        if waiter is None:
+            return
+        stopped = {
+            "goto": bool(record.get("goto_search")),
+            "walk": bool(record.get("walk_search")),
+            "cexit": ours,
+            "speedwalk": ours,
+        }
+        if stopped[waiter.kind]:
+            self._waiter = None
+            self._travel_update()
 
     def _cancel_own_movements(self) -> None:
         """Cancel a grid leg and a speedwalk; nothing resumes behind the user's new run."""
@@ -1292,7 +1444,9 @@ class MapperPlugin(BasePlugin):
     def _trigger_stop_reply(self) -> None:
         """The MUD cancelled its queue: end the goto, then wake or stand and resume if asked."""
         flight = self._stop_end()
+        self._answer_run()
         self._end_stopped_goto(flight)
+        self._release_waiter()
         if flight is None or not flight.resume or flight.action is None:
             return
         self._mud([flight.action])
@@ -1323,7 +1477,10 @@ class MapperPlugin(BasePlugin):
         await asyncio.sleep(STOP_REPLY_TIMEOUT)
         if self._stop_flight is not None and self._stop_flight.token == token:
             self._stop_older.clear()
-            self._end_stopped_goto(self._stop_end())
+            flight = self._stop_end()
+            self._answer_run()
+            self._end_stopped_goto(flight)
+            self._release_waiter()
 
     # the end of a goto
 
@@ -1378,6 +1535,7 @@ class MapperPlugin(BasePlugin):
         """The marker came back (the line is hidden): end its goto if this load sent it."""
         matches = self._record().get("matches", {})
         if matches.get("load") == self._goto_load:
+            self._answer_run()
             self._goto_end(int(matches["walk"]))
 
     def _goto_end(self, walk_id: int) -> None:
@@ -1693,13 +1851,16 @@ class MapperPlugin(BasePlugin):
         self._resume_claim = False
         self._resumed_id = None
         self._goto_forget()
+        self._waiter = None
+        self._run_answered = False
         self._stop_older.clear()
         self._stop_end()
-        self._step_open = False
         self._pending_walk = None
         self._assumed_token += 1
         self._grid_cancel()
         self._speedwalk_cancel()
+        # after the cancels, which set it for a move they leave unanswered
+        self._step_open = False
         self._learner.clear()
 
     def _mud(self, commands: list[str]) -> None:
@@ -1782,10 +1943,21 @@ class MapperPlugin(BasePlugin):
         return cell, str(room["area"])
 
     def _goto_hint(self, target: str | None) -> None:
-        """Queue a check that tells the user to use walkto when goto has no path to give."""
-        if not target or target == self._current:
+        """Queue a check that tells the user to use walkto when goto has no path to give.
+
+        While a run is under way the goto will wait and start from another room, so the check
+        is queued whatever this room is.
+        """
+        if not target:
             return
-        if self._current_cell() is None and self._speedwalk_entry(target) is None:
+        if (
+            self._stop_flight is None
+            and not self._under_way()
+            and (
+                target == self._current
+                or (self._current_cell() is None and self._speedwalk_entry(target) is None)
+            )
+        ):
             return
         self._grid_cancel()
         self.api("libs.asynch:task.add")(
@@ -1795,7 +1967,13 @@ class MapperPlugin(BasePlugin):
     async def _goto_check(self, target: str, start: str | None, token: int) -> None:
         """Say so when there is no stored path to target, unless the character moved."""
         await asyncio.sleep(0)
-        if token != self._grid_token or self._current != start or start is None:
+        if token != self._grid_token:
+            return
+        waiter = self._waiter
+        if waiter is not None and waiter.kind == "goto" and waiter.target == target:
+            waiter.hint = target  # asked again on release, from the room after the stop
+            return
+        if self._current != start or start is None:
             return
         if self._mapper_api("path.get")(start, target) is not None:
             return
@@ -1970,6 +2148,8 @@ class MapperPlugin(BasePlugin):
         self._grid_target = None
         if grid is not None:
             self._grid_trigger_set(False)
+            if grid.sent is not None:
+                self._step_open = True
         self._travel_update()
         return grid
 
@@ -2008,6 +2188,8 @@ class MapperPlugin(BasePlugin):
             label = f"speedwalk of {self._speedwalk.name}"
         elif self._grid_target is not None:
             label = f"grid walk to {self._grid_target}"
+        elif self._waiter is not None and self._waiter.kind == "cexit":
+            label = "waiting custom exit"
         elif self._stop_flight is not None and self._stop_flight.resume:
             label = "waiting resume"
         if label is None and not self._travel_recorded:
@@ -2166,11 +2348,28 @@ class MapperPlugin(BasePlugin):
     def _speedwalk_start(
         self, entry: Speedwalk, handoff: str | None = None, area: str | None = None
     ) -> bool:
-        """Start a route: go to the Aylor recall room if not there, then walk it. False if not."""
+        """Start a route: go to the Aylor recall room if not there, then walk it. False if not.
+
+        A run under way is stopped first; the route then starts on the reply or the timeout.
+        """
         steps = expand_route(entry.route) if entry.route else None
         if steps is None or self._speedwalk is not None:
             return False
         run = _SpeedwalkRun(entry.name, steps, handoff, area)
+        # stop the run under way before anything of the speedwalk is sent, the goto to the
+        # recall room too: its arrival must not start the walk while a stop is unanswered
+        waiting = self._stop_before(
+            "speedwalk",
+            partial(self._speedwalk_resume_start, run, entry),
+            partial(self._speedwalk_drop, run),
+        )
+        self._end_walk()
+        if waiting:
+            run.state = "stopping"
+            self._speedwalk = run
+            self._travel_update()
+            self._client([f"Mapper: stopping the run under way for the speedwalk of {entry.name}"])
+            return True
         there = self._current == AYLOR_RECALL_UID
         if not there and not self._mapper_api("goto.start")(AYLOR_RECALL_UID):
             self._client([f"Mapper: no path to the Aylor recall room, {entry.name} not walked"])
@@ -2190,6 +2389,19 @@ class MapperPlugin(BasePlugin):
         )
         self._client([f"Mapper: going to the Aylor recall room for the speedwalk of {entry.name}"])
         return True
+
+    def _speedwalk_resume_start(self, run: _SpeedwalkRun, entry: Speedwalk) -> None:
+        """Start a speedwalk that waited for a stop, checking the room again."""
+        if self._speedwalk is not run:
+            return
+        self._speedwalk = None
+        self._speedwalk_start(entry, run.handoff, run.area)
+        self._travel_update()
+
+    def _speedwalk_drop(self, run: _SpeedwalkRun) -> None:
+        """Drop a speedwalk that waited for a stop and was replaced."""
+        if self._speedwalk is run:
+            self._speedwalk_cancel()
 
     async def _speedwalk_recall_timeout(self, token: int) -> None:
         """Stop a speedwalk whose leg to the Aylor recall room stalled."""
@@ -2330,6 +2542,8 @@ class MapperPlugin(BasePlugin):
 
     def _speedwalk_cancel(self) -> None:
         """Drop a speedwalk without a word."""
+        if self._speedwalk is not None and self._speedwalk.sent is not None:
+            self._step_open = True
         self._speedwalk = None
         self._sw_token += 1
         self._travel_update()
@@ -3168,15 +3382,42 @@ class MapperPlugin(BasePlugin):
         current = self._mapper_api("room.current.get")()
         if self._known_room(current) is None:
             return CommandResult(False, ["Mapper: the current room is not known"])
-        if self._pending_cexit is not None:
-            return CommandResult(False, ["Mapper: a custom exit is already being recorded"])
         timeout = to_int(args.get("timeout")) or int(str(self._setting(SETTING_CEXIT_TIMEOUT)))
         if not CEXIT_MIN_TIMEOUT <= timeout <= CEXIT_MAX_TIMEOUT:
             return CommandResult(
                 False,
                 [f"Mapper: the timeout must be {CEXIT_MIN_TIMEOUT} to {CEXIT_MAX_TIMEOUT} seconds"],
             )
-        chunks = command_chunks(parts)
+        wait = timeout + total_wait(parts)
+        begin = partial(self._cexit_begin, text, requirement, command_chunks(parts), wait)
+
+        def go() -> None:
+            self._client(list(begin().message))
+
+        dropped = partial(
+            self._client, [f"Mapper: custom exit ({text}) is not recorded, a new run began"]
+        )
+        waiting = self._stop_before("cexit", go, dropped)
+        self._end_walk()
+        if waiting:
+            self._travel_update()
+            return CommandResult(
+                True,
+                [f"Mapper: waiting for the run to stop before recording custom exit ({text})"],
+            )
+        return begin()
+
+    def _cexit_begin(
+        self,
+        text: str,
+        requirement: dict[str, Any] | None,
+        chunks: list[tuple[float, list[str]]],
+        wait: float,
+    ) -> CommandResult:
+        """Send a custom exit from the current room and wait for the new one."""
+        current = self._mapper_api("room.current.get")()
+        if self._known_room(current) is None:
+            return CommandResult(False, ["Mapper: the current room is not known"])
         self._cexit_token += 1
         self._send_token += 1
         self._goto_sent()  # the bump dropped what still waited of a goto
@@ -3185,7 +3426,7 @@ class MapperPlugin(BasePlugin):
             self._mud(chunks[0][1])
         self._send_rest(chunks[1:], self._send_token)
         self.api("libs.asynch:task.add")(
-            self._cexit_timeout(self._cexit_token, timeout + total_wait(parts)),
+            self._cexit_timeout(self._cexit_token, wait),
             f"{self.plugin_id}:cexit",
         )
         return CommandResult(True, [f"Mapper: recording custom exit ({text}) from {current}"])

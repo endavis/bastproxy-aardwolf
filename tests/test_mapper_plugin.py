@@ -188,6 +188,8 @@ class FakeApi:
             "plugins.core.settings:setting.get": lambda pid, name: self.settings[name],
             f"{MAPPER}:area.add": lambda **kwargs: True,
             f"{MAPPER}:character.running.set": lambda owner, running: running,
+            f"{MAPPER}:travel.hold.register": lambda owner, callback: None,
+            f"{MAPPER}:travel.hold.unregister": lambda owner: None,
             f"{MAPPER}:map.batch.add": self._batch_add,
             "plugins.core.mudcmds:type.add": self._type_add,
             "plugins.core.mudcmds:command.queue": self.queued.append,
@@ -864,11 +866,10 @@ def test_cexit_same_room_is_ignored(env: Env) -> None:
 
 
 def test_cexit_refusals(env: Env) -> None:
-    """Unknown room, a second recording, a bad wait and a bad timeout send nothing."""
+    """Unknown room, a bad wait and a bad timeout send nothing."""
     env.fake.args = {"command": ["go"], "level": 0, "timeout": 0, "touid": None, "fromuid": None}
     assert not env.plugin._command_cexit().success
     assert start_cexit(env).success
-    assert not env.plugin._command_cexit().success
     env.plugin._pending_cexit = None
     env.fake.mud.clear()
     for bad in ({"command": ["go;wait(41)"]}, {"command": [" "]}, {"timeout": 1}, {"timeout": 41}):
