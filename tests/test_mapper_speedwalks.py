@@ -774,6 +774,18 @@ def no_path(env: Env, target: str = "9001") -> None:
     env.plugin._eventcb_walk_failed()
 
 
+def goto_failed(env: Env, reason: str = "no path", *, portals: bool = True) -> None:
+    """The core goto to the stored room sent nothing."""
+    env.fake.record = {
+        "target": "9001",
+        "reason": reason,
+        "start": env.fake.current,
+        "portals": portals,
+        "recalls": True,
+    }
+    env.plugin._eventcb_goto_failed()
+
+
 def test_walkto_with_no_path_walks_the_route(sw: Walk) -> None:
     """The route starts, from the recall room, instead of the grid fallback."""
     stored(sw)
@@ -796,11 +808,10 @@ def test_next_with_no_path_walks_the_route_through_the_recall_room(sw: Walk) -> 
 
 
 def test_goto_with_no_path_walks_the_route(sw: Walk) -> None:
-    """The typed goto, after its own path check finds none, starts the route."""
+    """A goto the core reports as having no path starts the route."""
     stored(sw)
     command(sw, "goto")
-    assert len(sw.fake.tasks) == 1
-    asyncio.run(sw.fake.tasks.pop(0))
+    goto_failed(sw)
     assert sent(sw) == [["s"]]
     assert sw.plugin._speedwalk is not None
 
@@ -810,17 +821,17 @@ def test_goto_with_a_path_does_not_walk_the_route(sw: Walk) -> None:
     stored(sw)
     sw.fake.paths[(AYLOR_RECALL_UID, "9001")] = {"steps": []}
     command(sw, "goto")
-    asyncio.run(sw.fake.tasks.pop(0))
+    goto_failed(sw, portals=False)
     assert sent(sw) == []
     assert sw.plugin._speedwalk is None
 
 
 def test_goto_after_a_move_is_left_alone(sw: Walk) -> None:
-    """The character moved before the check ran, so nothing starts."""
+    """The character moved during the goto's search, so nothing starts."""
     stored(sw)
     command(sw, "goto")
     arrive(sw)
-    asyncio.run(sw.fake.tasks.pop(0))
+    goto_failed(sw, "moved during search")
     assert sw.plugin._speedwalk is None
     assert sent(sw) == []
 
