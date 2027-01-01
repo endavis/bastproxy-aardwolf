@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798840925117,
+  "lastUpdate": 1798844356327,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -8055,6 +8055,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 9.465982757590151e-7",
             "extra": "mean: 6.160533577525758 usec\nrounds: 170069"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "67cd62a487a51793b8a1c8f2f900108cdcbbfd98",
+          "message": "feat(mapper): let resume go for the room asked for after a speedwalk fallback (merges PR #484, addresses #482)\n\n* chore: update bastproxy to 5e48dc19\n\nIt has travel.destination.set, which the mapper needs for resume.\n\nAddresses #482\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* feat(mapper): let resume go for the room asked for after a speedwalk fallback\n\nAfter a stopped or failed speedwalk that was started for a room, resume\nwent on to the Aylor recall room or found nothing to resume. The plugin\nnow names the room to the core mapper, so resume and where use it, with\nthe portal and recall choice it was asked for with. A resume of the\nplugin's own after standing up sends no second stop.\n\nAddresses #482\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n---------\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-01T22:58:26Z",
+          "tree_id": "41440b5fb28c350b0d12a2ea0f63a6c80c7985b3",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/67cd62a487a51793b8a1c8f2f900108cdcbbfd98"
+        },
+        "date": 1798844355253,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4045921.2546199635,
+            "unit": "iter/sec",
+            "range": "stddev: 1.6106467679657674e-8",
+            "extra": "mean: 247.16249701056796 nsec\nrounds: 41814"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 209867.480339554,
+            "unit": "iter/sec",
+            "range": "stddev: 5.136640226956133e-7",
+            "extra": "mean: 4.7649116403458756 usec\nrounds: 107136"
           }
         ]
       }
