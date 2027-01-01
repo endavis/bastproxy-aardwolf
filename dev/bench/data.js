@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798844356327,
+  "lastUpdate": 1798845062786,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -8093,6 +8093,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.136640226956133e-7",
             "extra": "mean: 4.7649116403458756 usec\nrounds: 107136"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "368ea9adc0621361e9fefaa5f74539ef35749045",
+          "message": "chore(tests): open the test databases without disk syncs (merges PR #486, addresses #485)\n\nThe mapper, statdb and eqdb tests each build a database on disk, and\nwaiting for the disk after every write seems to be what makes the\nWindows CI leg slow. The helpers now turn the syncs off. The databases\nstay real files, so reopening and WAL are tested as before.\n\nAddresses #485\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-01T23:10:27Z",
+          "tree_id": "742d7f586fa38ed92832545f74884f5dbc9430a4",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/368ea9adc0621361e9fefaa5f74539ef35749045"
+        },
+        "date": 1798845062054,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3931183.559235522,
+            "unit": "iter/sec",
+            "range": "stddev: 5.365480903888649e-8",
+            "extra": "mean: 254.3763182084698 nsec\nrounds: 41124"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 210850.8583437656,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000011569991274374824",
+            "extra": "mean: 4.742688779429234 usec\nrounds: 110449"
           }
         ]
       }
