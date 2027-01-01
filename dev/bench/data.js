@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798829609453,
+  "lastUpdate": 1798835686489,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7903,6 +7903,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000001536312347555554",
             "extra": "mean: 6.1697697843328285 usec\nrounds: 173281"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "67c93e9bb035fff23b0120cb817f7b3fb9913542",
+          "message": "feat(mapper): stop a run under way before a new one (merges PR #477, addresses #474)\n\n* chore: update bastproxy to 5d4cb998\n\nBrings the travel.hold APIs, which let the mapper plugin stop the old run\nbefore core starts a new goto or walk, and the resume of a stopped goto.\n\nAddresses #474\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* feat(mapper): stop a run under way before a new one\n\nA new goto, walk, cexit or speedwalk was sent behind an older run, so the\ncharacter ended in the wrong room, and a cexit could store a false exit.\nAs in the original mapper, the plugin now sends one `stop` first, waits\nfor the reply (at most 5 seconds) and starts from the room the character\nis in then. Gotos and walks are held through the core mapper's\ntravel.hold APIs. The newest run wins, and a user's stop, a disconnect\nor an unload drops the waiting one.\n\nA new run also ends a cexit being recorded, and tells the client. A\nsecond cexit replaces the first instead of being refused.\n\nAddresses #474\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n---------\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-01T20:34:09Z",
+          "tree_id": "919cbe758688e152a5910386816fe9033ed7e857",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/67c93e9bb035fff23b0120cb817f7b3fb9913542"
+        },
+        "date": 1798835685785,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3014667.0722408006,
+            "unit": "iter/sec",
+            "range": "stddev: 7.336690763492979e-8",
+            "extra": "mean: 331.7115873948563 nsec\nrounds: 190115"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 159263.70550331395,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000012246714002925105",
+            "extra": "mean: 6.278894471529121 usec\nrounds: 170011"
           }
         ]
       }
