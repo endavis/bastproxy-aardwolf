@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798837490332,
+  "lastUpdate": 1798839985924,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7979,6 +7979,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 7.887641755880801e-7",
             "extra": "mean: 4.502710676457475 usec\nrounds: 121848"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8af0f68d328de5e61fc9fdade616df6cd02631cf",
+          "message": "fix(mapper): record whole commands in the core mapper test helper (merges PR #481, addresses #479)\n\ncore_world recorded what the core mapper sends one character at a time,\nbecause the core passes one string and the helper extended a list with\nit. A check that a command of the core was not sent could never fail.\nEach command is now one entry. No existing check fails with it.\n\nAddresses #479\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-01T21:45:47Z",
+          "tree_id": "d08f6f844aae7f4854ec128bbcec7d157b965f11",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/8af0f68d328de5e61fc9fdade616df6cd02631cf"
+        },
+        "date": 1798839985199,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4273008.750198423,
+            "unit": "iter/sec",
+            "range": "stddev: 1.7495213193089893e-8",
+            "extra": "mean: 234.02713602062337 nsec\nrounds: 40957"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 212570.56871761457,
+            "unit": "iter/sec",
+            "range": "stddev: 5.5464935175989e-7",
+            "extra": "mean: 4.70432010429643 usec\nrounds: 109494"
           }
         ]
       }
