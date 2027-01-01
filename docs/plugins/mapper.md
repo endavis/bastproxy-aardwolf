@@ -113,7 +113,8 @@ core `plugins.client.mapper`, so loading it loads them too.
   exit, is split on `;` and each part is sent as a command. A `wait(N)` part (N seconds, up to 40,
   fractions allowed) ends the commands sent now: the ones after it are sent N seconds later, with
   the client told `Mapper: waiting N seconds`. A new movement, a walk that is stopped, cleared or
-  fails (`ev_plugins.client.mapper_walk_failed`), a stop (see **Stop** below), a disconnect and an
+  fails (`ev_plugins.client.mapper_walk_failed`), a stop (see **Stop** below), a run that stops the
+  old one (see **A new run stops the old one**), a disconnect and an
   unload drop the commands still waiting. With only a `cexit` running, `stop` stops nothing and
   its waiting commands are still sent ([#475](https://github.com/endavis/bastproxy-aardwolf/issues/475)).
 - **Custom exits.** An exit whose command is not a plain direction and does not leave from `*` or
@@ -322,9 +323,31 @@ named below are also read while a goto is awaited (see **One run for each goto**
       mapper). Another plugin's `walk.clear` leaves them running.
     - **A second stop.** While an earlier `stop` is unanswered, another one is sent only when
       something was sent after it.
-    - **After a stop.** `resume` continues a stopped walk. The core mapper forgets a stopped goto
-      (core [#1235](https://github.com/endavis/bastproxy/issues/1235)). A run you typed to the game is not ended (core
+    - **After a stop.** `resume` continues a stopped goto or walk; for a goto the reply of `stop`
+      reads `goto to <uid> stopped`, and for a goto that still waits for a `stop` it reads
+      `goto search stopped`. A run you typed to the game is not ended by `stop` (core
       [#1234](https://github.com/endavis/bastproxy/issues/1234)).
+- **A new run stops the old one.** As in the original, a new goto, walk, `cexit` or speedwalk does
+  not send its commands behind an older run. This holds for the typed commands, `next`, `resume`,
+  the web client, and `goto.start`, `walk.start`, `walk.restart` and `speedwalk.run` of other
+  plugins. It uses `travel.hold.register` of the core mapper, which asks the plugin before a path
+  is searched.
+    - **Under way.** A run is under way while the end of a goto is awaited, a walk step has had no
+      new room, a grid or speedwalk move is unanswered, a `cexit` is being recorded, a `stop` is
+      unanswered, or GMCP says the character is running and no `stop` reply, timeout or echo has
+      answered that yet. With nothing under way, no `stop` is sent and nothing waits.
+    - **The wait.** The plugin drops what still waits in the proxy, puts a portal item back and
+      sends one `stop`. The new run starts on the MUD's reply, or after 5 seconds without one. Its
+      path starts from the room the character is in then.
+    - **Newest wins.** Only one run waits; a newer one replaces it, with no second `stop` unless
+      something was sent after the first. `stop`, a disconnect and an unload drop the waiting run.
+    - **Walks.** A goto, `cexit` or speedwalk also ends an active walk, so that it sends no step
+      into the new run. The steps, reroutes and detours of a walk never stop it. `resume` can
+      continue a walk that a `cexit` ended.
+    - **The plugin's own movements.** A speedwalk or grid leg under way is cancelled. When a
+      speedwalk starts while a run is under way, it waits for the `stop` and then goes on,
+      to the recall room first when needed. The hand-over from a speedwalk or grid leg to its
+      room waits the same way when the game still reports a run.
 - **`room.wrongdir`.** Like the original's GMCP `room.wrongdir` handler, the message stops a
   running walk or goto, sends `stop` and reports. It does not resume.
 - **Assumed continent steps.** `There is no exit in that direction.` and `Alas, you cannot go that
@@ -473,7 +496,8 @@ when asked, and learns the missing step as a custom exit.
   the room's area drops the rest and calls `goto.start` for the room. The walk is adapter-only: it
   needs no hook in the core mapper. A new `walkto`, `next`, `goto` or `resume` cancels it as it
   cancels a grid leg (see above), except the `goto` of its own recall leg. A `stop`, a disconnect
-  and an unload cancel it too.
+  and an unload cancel it too. A run under way is stopped before the route starts (see **A new run
+  stops the old one**).
 - **APIs.** `speedwalk.get(area)` returns the stored `key`, `name`, `keyword`, `route` and `note`,
   or None. `speedwalk.run(area)` goes to the Aylor recall room, walks the route and learns its
   steps, cancelling a grid leg, and returns False when the area has no route that can be read, no speedwalks are stored (it starts
@@ -521,9 +545,12 @@ with `noprompt` on or off.
   read; the `promptfix` plugin prevents that. An echo still in the game when this plugin is
   unloaded for good is shown, since no trigger is left. An echo that never comes back is not timed
   out: runs you type are not reported until the next goto or walk with steps,
-  `#bp.client.mapper.stop`, a cancelled-queue line or a disconnect. It is not known whether the
+  `#bp.client.mapper.stop`, a new run (which sends `stop`), a cancelled-queue line or a disconnect.
+  It is not known whether the
   live game answers `echo` while you are asleep, fighting, writing a note or in an editor; where it
   takes input as text, the marker lands in that text, as the commands of the goto do.
+- A walk step the MUD refused, with no new room since, still counts as under way: the next goto,
+  walk, `cexit` or speedwalk sends one `stop` that has nothing to cancel and waits for its reply.
 - The nine not-ready lines are taken from the original plugin, and their wording on the live MUD is
   not verified. Only the bare `The door is locked.` line is matched by them; the door lines that say
   `is locked and you do not have a key.` or `is locked from the other side.` keep their door handling.
@@ -625,13 +652,22 @@ reports "No shops found in aylor".
 
 ### Custom exits, locks and portals
 
-- **Recording.** `cexit open north;wait(2);north -l 50` needs a known current room and no other
-  recording. Every `wait(N)` must be over 0 and at most 40, and a bad command is refused before
-  anything is sent. The command is sent the way a walk sends it. The next room that differs from the
+- **Recording.** `cexit open north;wait(2);north -l 50` needs a known current room. Every
+  `wait(N)` must be over 0 and at most 40, and a bad command is refused before anything is sent. The command is sent the way a walk sends it. The next room that differs from the
   one it left stores the exit, at cost 1, with the requirement of `-l`, and the client gets
   `Mapper: custom exit <from> (<command>) -> <to>`. With no new room after the timeout
   (`-T`, 2 to 40 seconds, default the `cexittimeout` setting, which is 5, plus the waits) the client is told and nothing is stored. An
   exit that leads back to the same room therefore times out.
+- **A run under way.** `cexit` first stops it (see **A new run stops the old one**). It answers
+  `Mapper: waiting for the run to stop before recording custom exit (<command>)`, reads the current
+  room after the wait and records from there; with no known room it says so and sends nothing.
+  `#bp.client.mapper.stop` drops a waiting `cexit` (`waiting custom exit stopped`).
+- **A new run while recording.** A new goto, walk, `resume`, speedwalk or second `cexit` drops the
+  recording, as it drops a waiting `cexit`, and says
+  `Mapper: custom exit (<command>) is not recorded, a new run began`. Nothing of the dropped one is stored, also when its new room arrives late. A second
+  `cexit` with a refused argument leaves the recording as it is.
+- **After it ends a walk.** A `cexit` typed during a walk ends that walk. Once the character has
+  moved on, `#bp.client.mapper.resume` finds a new path from there to the same room.
 - **Direct.** With `-t` the exit is stored from `-f` (default the current room) to that room and
   nothing is sent. Both rooms must be known and differ.
 - **Directions are not custom exits.** `cexit` refuses a bare direction letter or word (`down`,
@@ -747,7 +783,7 @@ entered, so a change needs no reload.
 | `ev_plugins.client.mapper_goto_started` | send the echo that marks the end of the goto; cancel a speedwalk or grid leg |
 | `ev_plugins.client.mapper_walk_started` | cancel a speedwalk or grid leg |
 | `ev_plugins.client.mapper_walk_failed` | drop the commands still waiting after a wait; stop reading door lines; for a walk you asked for, cancel a speedwalk or grid leg; start the fallbacks after a `no path` of `walkto` or `next` |
-| `ev_plugins.client.mapper_travel_stopped` | send `stop` to the MUD and cancel the plugin's own movements |
+| `ev_plugins.client.mapper_travel_stopped` | send `stop` to the MUD, cancel the plugin's own movements and forget a run that waits for a `stop` |
 | `ev_plugins.client.mapper_walk_step` | start reading door lines; age the exits line; time out an assumed step |
 | `ev_plugins.client.mapper_walk_done` | stop reading door lines |
 | `ev_plugins.client.mapper_room_changed` | update the assumed continent exit index |
@@ -825,12 +861,17 @@ A core command is `#bp.client.mapper.<name>`. The commands of this plugin have t
 | `findpath <from> <to>` | X 2847 | `speedwalk <start> <target>` | swap |
 | `goto <id>` | X 2814 | `goto <uid>` | same |
 | `walkto <id>`: the whole path at once, no portals or recalls | X 2839 | `walkto` goes step by step and uses portals unless `-n` | approved; `goto -n` in [core #1209](https://github.com/endavis/bastproxy/issues/1209) |
-| `resume` | X 2924 | `resume`; a stopped goto is forgotten | [core #1235](https://github.com/endavis/bastproxy/issues/1235) |
+| `resume` | X 2924 | `resume`; it continues a stopped goto | same |
 | `stop`: sends `stop` to clear the MUD's queue | X 2387 | `stop` | same |
 | `stop` also ends a run typed to the game | X 2451 | nothing is sent for it | [core #1234](https://github.com/endavis/bastproxy/issues/1234) |
 | `stop` sends nothing once the commands were carried out | X 2451 | a goto blocked on the way may still get one `stop` | approved in [#472](https://github.com/endavis/bastproxy-aardwolf/issues/472) |
-| `stop` during a `cexit` | X 2507 | nothing is stopped | [#475](https://github.com/endavis/bastproxy-aardwolf/issues/475) |
-| A new run or `cexit` stops the one under way first | X 2507, 2545 | a new goto, walk or `cexit` does not | [#474](https://github.com/endavis/bastproxy-aardwolf/issues/474) |
+| `stop` during a `cexit` | X 2507 | nothing is stopped while it is recorded; a new run ends the recording | [#475](https://github.com/endavis/bastproxy-aardwolf/issues/475) |
+| A new run or `cexit` stops the one under way first | X 2507, 2545 | the same; after 5 seconds without a reply it goes on | approved in [#474](https://github.com/endavis/bastproxy-aardwolf/issues/474) |
+| A new run while a `cexit` is recorded | X 2545 | the recording is dropped and the client is told | approved in [#474](https://github.com/endavis/bastproxy-aardwolf/issues/474) |
+| A goto to the current room during a run | X 2814 | a goto or `walkto`, typed or clicked, stops the run | approved in [#474](https://github.com/endavis/bastproxy-aardwolf/issues/474) |
+| A refused step of the old run (wrong direction, locked door) while a run waits | X 387-852, 5523 | the original drops the waiting run too; here it still starts | approved in [#474](https://github.com/endavis/bastproxy-aardwolf/issues/474) |
+| A `cexit` that led to no new room, before a new run | X 761 | it counts as under way until its timeout, so one `stop` may have nothing to cancel; the original's end echo tells it earlier | approved in [#474](https://github.com/endavis/bastproxy-aardwolf/issues/474) |
+| `find` with `quicklist off` stops the run | X 2287 | `find` stops nothing | approved in [#474](https://github.com/endavis/bastproxy-aardwolf/issues/474) |
 | `addnote [text]`, `delete note` | X 3890, 3839 | `note <text>`, `note -d` | swap; the room of a note in [core #1210](https://github.com/endavis/bastproxy/issues/1210) |
 | `shownotes on/off` | X 5579 | the `shownotes` setting | swap |
 | `cexit <command>` | X 2522 | `cexit`; a plain direction is refused | approved |

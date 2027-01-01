@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from mapper_core import PORTAL, CoreWorld, core_world
@@ -11,6 +12,7 @@ from test_mapper_plugin import PLUGIN_ID
 from aardwolf.mapper.libs import (
     AYLOR_RECALL_UID,
     EVENT_GMCP_WRONGDIR,
+    EVENT_WALK_STEP,
     GMCP_STATE,
     STATE_RUNNING,
     STOP_REPLY_TRIGGER,
@@ -281,10 +283,9 @@ def test_stop_while_the_game_says_running_sends_stop(world: CoreWorld) -> None:
 def test_walk_clear_by_another_plugin_keeps_own_movements(world: CoreWorld) -> None:
     """One stop is sent, and the speedwalk goes on."""
     world.move(AYLOR_RECALL_UID)
-    world.type_line("walkto 3")
-    world.search()
-    # speedwalk.run does not stop a walk, so both are under way
     assert world.plugin._api_speedwalk_run("kimr")
+    # a new run stops the one before it, so the walk is put beside the speedwalk directly
+    world.core.walk.start("3", [MagicMock()], AYLOR_RECALL_UID)
     before = list(world.mud)
     assert world.core._api_walk_clear("other")
     assert world.mud == [*before, "stop"]
@@ -317,7 +318,7 @@ def test_a_disconnect_sends_no_stop(world: CoreWorld, monkeypatch: pytest.Monkey
 
 
 def test_a_goto_right_after_stop(world: CoreWorld, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The stop goes out first, and its reply ends only the old goto."""
+    """The stop goes out first; its reply ends the old goto, then the new one is sent."""
     ended = goto_ends(world, monkeypatch)
     world.type_line("goto 3")
     world.search()
@@ -326,42 +327,42 @@ def test_a_goto_right_after_stop(world: CoreWorld, monkeypatch: pytest.MonkeyPat
     stop(world)
     world.type_line("goto 2")
     world.search()
-    new = world.plugin._goto_run
-    assert world.mud[: len(before) + 1] == [*before, "stop"]
-    assert world.mud[len(before) + 1] == "n"
-    reply(world)
+    assert world.mud == [*before, "stop"]
     assert ended == []
-    assert world.plugin._goto_run == new != old
+    reply(world)
+    assert ended == [old]
+    world.search()
+    assert world.mud[len(before) + 1] == "n"
+    assert world.plugin._goto_run not in (None, old)
 
 
 def test_two_stops_with_late_replies(world: CoreWorld, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A newer goto needs its own stop, and each reply ends only its own goto."""
+    """A goto that still waits was never sent, so a second stop sends nothing."""
     ended = goto_ends(world, monkeypatch)
     world.type_line("goto 3")
     world.search()
+    first = world.plugin._goto_run
     stop(world)
     world.type_line("goto 2")
     world.search()
-    second = world.plugin._goto_run
     stop(world)
-    assert world.mud.count("stop") == 2
+    assert world.mud.count("stop") == 1
     reply(world)
-    assert ended == []
-    assert world.plugin._goto_run == second
-    reply(world)
-    assert ended == [second]
+    world.search()
+    assert ended == [first]
+    assert world.mud[-1] == "stop"
     assert world.plugin._stop_flight is None
 
 
 def test_a_walk_after_an_unanswered_stop_needs_its_own(world: CoreWorld) -> None:
-    """A walk step sent after the first stop may be queued behind it."""
+    """A walk that waits for the first stop has sent nothing, so one stop is enough."""
     world.type_line("goto 3")
     world.search()
     stop(world)
     world.type_line("walkto 2")
     world.search()
     stop(world)
-    assert world.mud.count("stop") == 2
+    assert world.mud.count("stop") == 1
 
 
 def test_no_second_stop_when_nothing_newer_was_sent(world: CoreWorld) -> None:
@@ -388,19 +389,25 @@ def test_a_goto_ended_without_an_echo_may_still_be_queued(world: CoreWorld) -> N
 def test_an_unanswered_stop_times_out_with_the_older_one(
     world: CoreWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The newest stop's timeout ends them all and its goto."""
+    """The newest stop's timeout ends them all, their goto, and releases the waiting one."""
     ended = goto_ends(world, monkeypatch)
     world.type_line("goto 3")
     world.search()
+    first = world.plugin._goto_run
     stop(world)
+    # a walk step sent after the first stop needs one of its own
+    world.core.walk.start("2", [MagicMock()], "1")
+    world.raise_event(EVENT_WALK_STEP)
+    stop(world)
+    assert world.mud.count("stop") == 2
     world.type_line("goto 2")
-    world.search()
-    second = world.plugin._goto_run
-    stop(world)
+    sent = list(world.mud)
     world.run("stop", monkeypatch)
-    assert ended == [second]
+    assert ended == [first]
     assert world.plugin._stop_older == []
     assert world.plugin._stop_flight is None
+    world.search()
+    assert world.mud[len(sent)] == "n"
 
 
 def test_stop_cancels_a_waiting_auto_resume(world: CoreWorld) -> None:

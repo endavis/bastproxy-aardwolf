@@ -469,16 +469,28 @@ def record_cexit(env: Env) -> None:
     assert env.plugin._command_cexit().success
 
 
-@pytest.mark.parametrize("drop", [fail_walk, record_cexit])
-def test_a_dropped_wait_still_ends_once(
-    env: Env, delays: list[float], drop: Callable[[Env], None]
-) -> None:
-    """A failed walk or a cexit drops the waiting commands, so the echo goes at once."""
+def test_a_dropped_wait_still_ends_once(env: Env, delays: list[float]) -> None:
+    """A failed walk drops the waiting commands, so the echo goes at once."""
     send_goto(env, 1, WAIT_STEP)
-    drop(env)
+    fail_walk(env)
     env.run_tasks()
     assert echoes(env) == [echo(1)]
     assert ["north"] not in env.fake.mud
+
+
+def test_a_cexit_stops_a_waiting_goto_first(env: Env, delays: list[float]) -> None:
+    """A cexit sends one stop; the reply ends the goto once and the exit is tried."""
+    send_goto(env, 1, WAIT_STEP)
+    record_cexit(env)
+    assert env.fake.mud.count(["stop"]) == 1
+    assert ["enter hole"] not in env.fake.mud
+    env.plugin._trigger_stop_reply()
+    env.run_tasks()
+    assert api(env).ends == [(1, True)]
+    assert env.fake.mud.count(["stop"]) == 1
+    assert echoes(env) == []
+    assert ["north"] not in env.fake.mud
+    assert env.fake.mud[-1] == ["enter hole"]
 
 
 def test_a_walk_sends_no_echo(env: Env) -> None:
