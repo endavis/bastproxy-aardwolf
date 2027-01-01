@@ -71,6 +71,7 @@ from ..libs import (
     EVENT_EQ_PORTALS_CARRIED_CHANGED,
     EVENT_GMCP_AREA,
     EVENT_GMCP_ROOM,
+    EVENT_GMCP_STATUS,
     EVENT_GMCP_WRONGDIR,
     EVENT_MAP_CHANGED,
     EVENT_MOVE_ROOM,
@@ -86,6 +87,7 @@ from ..libs import (
     FLAG_NORECALL,
     GMCP_LEVEL,
     GMCP_ROOM,
+    GMCP_STATE,
     GMCP_TIER,
     GRID_CANCEL_COMMANDS,
     GRID_CANDIDATES,
@@ -187,6 +189,7 @@ from ..libs import (
     is_cexit,
     is_learnable,
     is_recall_command,
+    is_running,
     keep_door_flags,
     keep_level_details,
     learned_key,
@@ -697,6 +700,19 @@ class MapperPlugin(BasePlugin):
         )
         self._mapper_api("area.add")(**kwargs)
         self._requested_areas.discard(kwargs["uid"])
+
+    @RegisterToEvent(event_name=EVENT_GMCP_STATUS)
+    def _eventcb_char_status(self) -> None:
+        """Tell the core mapper whether the game says the character is running.
+
+        The adapter keeps no state: core finds the start of a run, ignores repeats and
+        absorbs the report that follows a mapper goto or walk. A missing or non-numeric
+        state reports nothing.
+        """
+        running = is_running(self._gmcp(GMCP_STATE))
+        if running is None:
+            return
+        self._mapper_api("character.running.set")(self.plugin_id, running)
 
     @RegisterToEvent(event_name=EVENT_DISCONNECT)
     def _eventcb_disconnect(self) -> None:

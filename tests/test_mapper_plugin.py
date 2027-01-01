@@ -187,6 +187,7 @@ class FakeApi:
             "plugins.core.settings:setting.add": self._setting_add,
             "plugins.core.settings:setting.get": lambda pid, name: self.settings[name],
             f"{MAPPER}:area.add": lambda **kwargs: True,
+            f"{MAPPER}:character.running.set": lambda owner, running: running,
             f"{MAPPER}:map.batch.add": self._batch_add,
             "plugins.core.mudcmds:type.add": self._type_add,
             "plugins.core.mudcmds:command.queue": self.queued.append,
@@ -347,6 +348,11 @@ class Env:
         """Run the queued tasks in order."""
         while self.fake.tasks:
             asyncio.run(self.fake.tasks.pop(0))
+
+    def char_status(self, state: object) -> None:
+        """The MUD sends a char.status message with this state."""
+        self.fake.gmcp["char.status.state"] = state
+        self.plugin._eventcb_char_status()
 
     def area_info(self, data: object) -> None:
         """The MUD sends a Room.Area message."""
@@ -612,6 +618,48 @@ def test_disconnect_resets(env: Env) -> None:
     env.room_info(ROOM_A)
     assert len(env.fake.called(f"{MAPPER}:room.add")) == 2
     assert len(env.fake.called("libs.net.protocols:gmcp.send")) == 2
+
+
+RUNNING = f"{MAPPER}:character.running.set"
+
+
+def test_char_status_is_registered(env: Env) -> None:
+    """The handler listens to the char.status event."""
+    registered = {reg["event_name"] for reg in env.plugin._eventcb_char_status.event_registration}
+    assert registered == {"ev_libs.net.mud_gmcp_char.status"}
+
+
+@pytest.mark.parametrize("state", [12, "12"])
+def test_char_status_running_reports_once(env: Env, state: object) -> None:
+    """State 12, as a number or as text, reports running once."""
+    env.char_status(state)
+    assert env.fake.called(RUNNING) == [(PLUGIN_ID, True)]
+
+
+@pytest.mark.parametrize("state", [3, 8, 11])
+def test_char_status_other_states_report_not_running(env: Env, state: int) -> None:
+    """Active, fighting and sitting report not running, never running."""
+    env.char_status(state)
+    assert env.fake.called(RUNNING) == [(PLUGIN_ID, False)]
+
+
+def test_char_status_keeps_no_state(env: Env) -> None:
+    """Every message is passed on; core ignores the repeat."""
+    for state in (3, 12, 12, 3):
+        env.char_status(state)
+    assert env.fake.called(RUNNING) == [
+        (PLUGIN_ID, False),
+        (PLUGIN_ID, True),
+        (PLUGIN_ID, True),
+        (PLUGIN_ID, False),
+    ]
+
+
+@pytest.mark.parametrize("state", [None, "", "x"])
+def test_char_status_without_a_number_reports_nothing(env: Env, state: object) -> None:
+    """An uncached, empty or non-numeric state makes no call."""
+    env.char_status(state)
+    assert not env.fake.called(RUNNING)
 
 
 @pytest.mark.parametrize(("trigger", "flag"), [("noportal", "noportal"), ("norecall", "norecall")])

@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 MAPPER = "plugins.client.mapper"
 EVENT_GMCP_ROOM = "ev_libs.net.mud_gmcp_room.info"
 EVENT_GMCP_AREA = "ev_libs.net.mud_gmcp_room.area"
+EVENT_GMCP_STATUS = "ev_libs.net.mud_gmcp_char.status"
 EVENT_MOVE_ROOM = "ev_plugins.aardwolf.move_room"
 EVENT_ROOM_MISMATCH = "ev_plugins.client.mapper_room_mismatch"
 EVENT_DISCONNECT = "ev_libs.net.mud_muddisconnect"
@@ -20,6 +21,9 @@ EVENT_MAP_CHANGED = "ev_plugins.client.mapper_map_changed"
 GMCP_ROOM = "room.info"
 GMCP_LEVEL = "char.status.level"
 GMCP_TIER = "char.base.tier"
+GMCP_STATE = "char.status.state"
+# the char.status state of a character that is running
+STATE_RUNNING = 12
 NOPORTAL_REGEX = r"^Magic walls bounce you back\.$"
 # door lines, read only while a walk is walking; the first two can be cleared by opening the door
 DOOR_CLOSED_REGEX = r"^The (?P<door>.+) is closed\.$"
@@ -244,6 +248,14 @@ def _maybe_int(value: object) -> int | None:
         return int(value)
     except (ValueError, OverflowError):
         return None
+
+
+def is_running(state: object) -> bool | None:
+    """Return whether a char.status state is running, or None when it is missing or not numeric."""
+    number = _maybe_int(state)
+    if number is None:
+        return None
+    return number == STATE_RUNNING
 
 
 def room_uid(info: object) -> str | None:

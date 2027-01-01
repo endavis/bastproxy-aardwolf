@@ -180,6 +180,17 @@ core `plugins.client.mapper`, so loading it loads them too.
   fills it with the terrain colour; see the two tables under [Map markers and terrain
   colours](#map-markers-and-terrain-colours). It also registers the `lockexit` room action the same
   way (see Exit locks).
+- **Runs typed in the game.** On every `char.status` message the plugin passes on whether the GMCP
+  state is 12 (running), through `character.running.set` of the core mapper, so a web client is told
+  when a typed `run` starts. The plugin keeps no state and passes on what it sees; a missing or
+  non-numeric state reports nothing. The core mapper keeps the running state and ignores repeats.
+  It absorbs the first running report after a goto or walk, while the mapper is still moving the
+  character, so that is not a second run. Each later stretch of running the game reports counts as
+  a run, so a goto with doors can be reported more than once. The original reports one run per goto;
+  core [#1226](https://github.com/endavis/bastproxy/issues/1226) and
+  [#470](https://github.com/endavis/bastproxy-aardwolf/issues/470) will match that. See
+  [#469](https://github.com/endavis/bastproxy-aardwolf/issues/469) and core
+  [#1224](https://github.com/endavis/bastproxy/issues/1224).
 - **Disconnect.** Clears the current room and the pending area requests.
 
 ### Map markers and terrain colours
@@ -675,6 +686,7 @@ entered, so a change needs no reload.
 | `ev_plugins.aardwolf.move_room` | store the room entered and make it current |
 | `ev_libs.net.mud_gmcp_room.info` | take the first room when there is no current room |
 | `ev_libs.net.mud_gmcp_room.area` | store the area the MUD sent |
+| `ev_libs.net.mud_gmcp_char.status` | tell the core mapper whether the state is running (12) |
 | `ev_plugins.client.mapper_room_mismatch` | tell the client about a contradicting room |
 | `ev_libs.net.mud_muddisconnect` | forget the room, the pending areas and waiting commands |
 | `ev_plugins.client.mapper_walk_failed` | drop the commands still waiting after a wait; stop reading door lines; start the grid fallback after a `no path` of `walkto` or `next` |
@@ -796,7 +808,8 @@ Here the map is the web client's **Local Map** window.
 | Click a room to go there, Ctrl+click to stop | X 2393 | none | [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
 | Room menu: the level lock of an exit | X 4143 | the room action `lockexit`, "Change exit level lock" (core [#1208](https://github.com/endavis/bastproxy/issues/1208), shown by [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157)) | done |
 | Room menu: edit note; change an exit's destination or custom command; ignore exit mismatches; delete an exit or the room | X 4143 | none | [core #1208](https://github.com/endavis/bastproxy/issues/1208), [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
-| Wheel zoom, drag to pan, **Center Map**, gliding back when a run starts | M 2990, 2790, 2545, 2860 | none | [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) |
+| Wheel zoom, drag to pan, **Center Map** | M 2990, 2790, 2545 | none | [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) |
+| Gliding back when a run starts | M 1568, 2860; X 5540 | the plugin and the core mapper report the run ([#469](https://github.com/endavis/bastproxy-aardwolf/issues/469), core [#1224](https://github.com/endavis/bastproxy/issues/1224)); one run per goto is core [#1226](https://github.com/endavis/bastproxy/issues/1226) and [#470](https://github.com/endavis/bastproxy-aardwolf/issues/470); the glide itself is [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) | partly done |
 | **Bring To Front**, **Send To Back**, move, resize | M 2546, 3001 | the web client's windows | swap |
 | The `*` button: the settings panel | M 573 | none | [webclient #259](https://github.com/endavis/bastproxy-webclient/issues/259) |
 | The `?` button: help | M 1649 | none; the usage page of the web client | swap |
