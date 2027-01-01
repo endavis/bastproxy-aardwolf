@@ -66,6 +66,13 @@ def start(world: CoreWorld, monkeypatch: pytest.MonkeyPatch, what: str) -> None:
     assert world.mud
 
 
+def test_the_world_records_whole_commands(world: CoreWorld) -> None:
+    """A command of the core mapper is one entry, so a check that it was not sent can fail."""
+    world.type_line("goto 3")
+    world.search()
+    assert world.mud[:3] == ["n", "open e", "e"]
+
+
 def stop(world: CoreWorld, source: str = "typed") -> None:
     """Stop, by a typed line or a web request."""
     if source == "typed":
