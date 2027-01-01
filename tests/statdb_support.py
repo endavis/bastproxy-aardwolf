@@ -7,6 +7,8 @@ so a test sets that with ``monkeypatch.setenv`` before it calls ``make_db``.
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sqlite_support import skip_syncs
+
 if TYPE_CHECKING:
     from bastproxy.plugins.core.sqldb.libs._sqlite import Sqldb
 
@@ -24,6 +26,7 @@ def make_db(directory: Path, *, journal_mode: str | None = None) -> "Sqldb":
 
     from aardwolf.statdb.libs import DB_NAME, DB_VERSION, MIGRATIONS, TABLES
 
+    skip_syncs()
     return create_database(
         OWNER,
         DB_NAME,
