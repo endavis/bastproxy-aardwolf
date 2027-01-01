@@ -185,8 +185,10 @@ core `plugins.client.mapper`, so loading it loads them too.
   when a typed `run` starts. The plugin keeps no state and passes on what it sees; a missing or
   non-numeric state reports nothing. The core mapper keeps the running state and ignores repeats.
   It absorbs the first running report after a goto or walk, while the mapper is still moving the
-  character, so that is not a second run. Each stretch of running the game reports counts as a run,
-  as in the original MUSHclient mapper, so a goto with doors can be reported more than once. See
+  character, so that is not a second run. Each later stretch of running the game reports counts as
+  a run, so a goto with doors can be reported more than once. The original reports one run per goto;
+  core [#1226](https://github.com/endavis/bastproxy/issues/1226) and
+  [#470](https://github.com/endavis/bastproxy-aardwolf/issues/470) will match that. See
   [#469](https://github.com/endavis/bastproxy-aardwolf/issues/469) and core
   [#1224](https://github.com/endavis/bastproxy/issues/1224).
 - **Disconnect.** Clears the current room and the pending area requests.
@@ -806,8 +808,8 @@ Here the map is the web client's **Local Map** window.
 | Click a room to go there, Ctrl+click to stop | X 2393 | none | [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
 | Room menu: the level lock of an exit | X 4143 | the room action `lockexit`, "Change exit level lock" (core [#1208](https://github.com/endavis/bastproxy/issues/1208), shown by [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157)) | done |
 | Room menu: edit note; change an exit's destination or custom command; ignore exit mismatches; delete an exit or the room | X 4143 | none | [core #1208](https://github.com/endavis/bastproxy/issues/1208), [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
-| Wheel zoom, drag to pan, **Center Map** | M 2990, 2790, 2545, 2860 | none | [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) |
-| Gliding back when a run starts | M 2990, 2790, 2545, 2860 | the plugin and the core mapper report the run ([#469](https://github.com/endavis/bastproxy-aardwolf/issues/469), core [#1224](https://github.com/endavis/bastproxy/issues/1224)); the glide itself is [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) | partly done |
+| Wheel zoom, drag to pan, **Center Map** | M 2990, 2790, 2545 | none | [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) |
+| Gliding back when a run starts | M 1568, 2860; X 5540 | the plugin and the core mapper report the run ([#469](https://github.com/endavis/bastproxy-aardwolf/issues/469), core [#1224](https://github.com/endavis/bastproxy/issues/1224)); one run per goto is core [#1226](https://github.com/endavis/bastproxy/issues/1226) and [#470](https://github.com/endavis/bastproxy-aardwolf/issues/470); the glide itself is [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) | partly done |
 | **Bring To Front**, **Send To Back**, move, resize | M 2546, 3001 | the web client's windows | swap |
 | The `*` button: the settings panel | M 573 | none | [webclient #259](https://github.com/endavis/bastproxy-webclient/issues/259) |
 | The `?` button: help | M 1649 | none; the usage page of the web client | swap |
