@@ -130,6 +130,8 @@ core `plugins.client.mapper`, so loading it loads them too.
   fails (`ev_plugins.client.mapper_walk_failed`), a stop (see **Stop** below), a run that stops the
   old one (see **A new run stops the old one**), a disconnect and an
   unload drop the commands still waiting. A `stop` during a `cexit` also ends its recording.
+  In a `goto`, the whole rest of the path waits: an `open` for a later door is not sent at once
+  but just before its own step.
 - **Custom exits.** An exit whose command is not a plain direction and does not leave from `*` or
   `**`. `cexit` stores one. A wait is part of the command, as in MUSHclient:
   `open north;wait(2);north`. The commands of an imported MUSHclient custom exit already have this
@@ -167,8 +169,9 @@ core `plugins.client.mapper`, so loading it loads them too.
     room arrives, when the portal fails (see above), or when the walk fails or stops. If eq no
     longer knows the item the walk reports it and sends nothing. The whole rest of a goto stays
     held until the portal's room arrives, doors included: an `open` the path needs after the
-    portal is sent in order before its step, not at once. A new goto, a cancel or a failed walk
-    drops what is held.
+    portal is sent in order before its step, not at once. An `open` kept back earlier in the path,
+    by a wait or a portal, stays in its place. A new goto, a cancel or a failed walk drops what is
+    held.
   - *Path search.* The requirement callback allows an item exit only while eq lists the item as
     carried. The vault and the keyring do not count, and with no eq the exit is blocked, besides
     the level and tier check.
@@ -987,7 +990,8 @@ Here the map is the web client's **Local Map** window.
 | `stand` before a run when sleeping or resting | X 2365 | after the MUD refuses the move | [#461](https://github.com/endavis/bastproxy-aardwolf/issues/461) |
 | The lines that say you cannot move, and GMCP `room.wrongdir`, stop the run | X 792, 5523 | the same, only during a run, and some resume it | approved in [#361](https://github.com/endavis/bastproxy-aardwolf/issues/361) |
 | The route with the fewest rooms | X 3001 | the cheapest route; each exit costs 1 unless set | approved in [core #754](https://github.com/endavis/bastproxy/issues/754) |
-| `wait(N)` in a custom exit | X 2471 | the same | same |
+| `wait(N)` in a custom exit | X 2471 | the seconds start when the commands before the wait are sent; in the original, when the game has carried them out | [#487](https://github.com/endavis/bastproxy-aardwolf/issues/487) |
+| `stop` while a goto is behind a `wait(N)` | X 2451, 2471 | the commands behind the wait are not sent | approved in [#437](https://github.com/endavis/bastproxy-aardwolf/issues/437) |
 | A run goes on whatever room a portal lands in | none | a `goto` stops in a room that is not the portal's, and can be resumed | approved in [#436](https://github.com/endavis/bastproxy-aardwolf/issues/436) |
 | No time limit for a portal | none | 5 seconds without a new room ends it | approved in [#436](https://github.com/endavis/bastproxy-aardwolf/issues/436) |
 | Portals and exits need your level; portals count 10 levels per tier | X 3075 | the same | same |

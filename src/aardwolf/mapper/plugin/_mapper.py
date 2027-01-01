@@ -240,6 +240,7 @@ from ..libs import (
     route_step,
     serial_arg,
     step_cell,
+    step_has_wait,
     step_portal_serial,
     table_data,
     table_view,
@@ -389,7 +390,7 @@ class MapperPlugin(BasePlugin):
         self._goto_unsent: int | None = None
         self._rest_token: int | None = None
         self._goto_load = uuid4().hex[:8]
-        # (walk_id, opens kept back) after an item portal of a goto's path
+        # (walk_id, opens kept back) from the first item portal or wait(N) of a goto's path
         self._after_portal: tuple[int, dict[tuple[str, str], list[str]]] | None = None
         self._closed: frozenset[str] = frozenset()
         self._closed_at = 0
@@ -1786,7 +1787,8 @@ class MapperPlugin(BasePlugin):
         """Return the open to send before a step's move: the exit is a known door or shows closed.
 
         A door seen closed on a fresh exits line is remembered. Under pass door only a warded
-        door is opened.
+        door is opened. From the first item portal or wait(N) of a goto on, the opens of later
+        steps are kept back for `_movement`, and nothing is returned.
         """
         walk_id = self._walk_of(step)
         if walk_id is not None and walk_id != self._walk_seen:
@@ -1802,14 +1804,16 @@ class MapperPlugin(BasePlugin):
             return commands
         if self._after_portal is not None and self._after_portal[0] != walk_id:
             self._after_portal = None
-        if step_portal_serial(step) is not None:
-            self._after_portal = (walk_id, {})
-        elif commands and self._after_portal is not None:
-            # after an item portal the walk is held until landing: keep the open for its step
+        if self._after_portal is None:
+            if step_portal_serial(step) is not None or step_has_wait(step):
+                self._after_portal = (walk_id, {})
+            return commands
+        # the rest of the goto waits, so the open waits for its step; and the core mapper
+        # then gets no reason to split the path, which would cancel what waits (#437)
+        if commands:
             key = (str(step.get("fromuid")), str(step.get("dir")))
             self._after_portal[1][key] = commands
-            return []
-        return commands
+        return []
 
     @staticmethod
     def _walk_of(step: dict[str, Any]) -> int | None:
