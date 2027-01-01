@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798807121015,
+  "lastUpdate": 1798824434329,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7827,6 +7827,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 3.062877936725845e-7",
             "extra": "mean: 3.4092532193232237 usec\nrounds: 152672"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ca9e05c342296b2dfd133d34b376a6740d95a470",
+          "message": "feat(mapper): mark the end of a goto with a hidden echo (merges PR #473, addresses #470)\n\n* chore: update the locked core to bastproxy d8cebccc\n\nIt has goto.end.register, goto.end.unregister and goto.end.set.\n\nAddresses #470\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* feat(mapper): mark the end of a goto with a hidden echo\n\nAfter the last command of a mapper goto the plugin sends an echo with a\nmarker, hides the line, and tells the core mapper that the goto is over. A\ngoto that stops at a door, a portal or a wait is then one run, as in the\noriginal. A cancelled queue ends the goto as well.\n\nFrom level 202 the echo is sent as echo self. No echo is sent for a walk.\n\nAddresses #470\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n---------\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-01T17:26:40Z",
+          "tree_id": "c0595b183b868e7c51e1ac6388ca54b38356f08a",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/ca9e05c342296b2dfd133d34b376a6740d95a470"
+        },
+        "date": 1798824433688,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3628748.4166614413,
+            "unit": "iter/sec",
+            "range": "stddev: 4.154737022562117e-8",
+            "extra": "mean: 275.577109564413 nsec\nrounds: 198492"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 198687.61062753628,
+            "unit": "iter/sec",
+            "range": "stddev: 7.471269456881577e-7",
+            "extra": "mean: 5.033026452135557 usec\nrounds: 105020"
           }
         ]
       }
