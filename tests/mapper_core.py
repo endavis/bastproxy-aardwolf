@@ -17,6 +17,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from sqlite_support import skip_syncs
 from test_mapper_plugin import PLUGIN_ID, FakeApi
 
 from aardwolf.mapper.libs import (
@@ -88,6 +89,7 @@ class CoreWorld:
         core: Any = CoreMapper.__new__(CoreMapper)
         core.plugin_id = CORE_ID
         core._phook_init_plugin()
+        skip_syncs()
         self.database = create_database(CORE_ID, "map", TABLES, directory=tmp_path)
         core.store = MapStore(self.database)
         core.graph = MapGraph()
