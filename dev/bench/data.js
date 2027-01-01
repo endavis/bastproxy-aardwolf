@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798733325278,
+  "lastUpdate": 1798807121015,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -7789,6 +7789,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 8.990860605011084e-7",
             "extra": "mean: 6.036076519505144 usec\nrounds: 174217"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1d26d8794639608e6f3921eb6a340dff09ea4829",
+          "message": "feat(mapper): report the game's own runs to the core mapper (merges PR #471, addresses #469)\n\n* chore: update the locked core to bastproxy e9ae9d89 (addresses #469)\n\nBrings in the character.running.set API and the run data provider (core #1224).\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* feat(mapper): report the game's own runs to the core mapper (addresses #469)\n\nOn every GMCP char.status message the plugin passes on whether the state is 12\n(running) to character.running.set of the core mapper, so a web client is told\nwhen a run typed in the game starts. The plugin keeps no state: core ignores\nrepeats, absorbs the first running report after a mapper goto or walk and\ndrops the report on a disconnect or an unload. A missing or non-numeric state\nreports nothing. Each stretch of running the game reports counts as a run, as\nin the original MUSHclient mapper.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* docs(mapper): say that the original reports one run per goto\n\nThe original ignores the game's running state while a goto or walk is under\nway, so a goto with doors is one run there. Link the issues that will match it.\n\nAddresses #469\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n---------\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-01T12:38:04Z",
+          "tree_id": "1f9c799343a8b7e04ef7958604bf7752d3126f8d",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/1d26d8794639608e6f3921eb6a340dff09ea4829"
+        },
+        "date": 1798807120222,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 6045737.527795931,
+            "unit": "iter/sec",
+            "range": "stddev: 5.806379103775535e-8",
+            "extra": "mean: 165.40579133685375 nsec\nrounds: 63557"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 293319.3681044647,
+            "unit": "iter/sec",
+            "range": "stddev: 3.062877936725845e-7",
+            "extra": "mean: 3.4092532193232237 usec\nrounds: 152672"
           }
         ]
       }
