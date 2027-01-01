@@ -113,8 +113,9 @@ core `plugins.client.mapper`, so loading it loads them too.
   exit, is split on `;` and each part is sent as a command. A `wait(N)` part (N seconds, up to 40,
   fractions allowed) ends the commands sent now: the ones after it are sent N seconds later, with
   the client told `Mapper: waiting N seconds`. A new movement, a walk that is stopped, cleared or
-  fails (`ev_plugins.client.mapper_walk_failed`), a disconnect and an unload drop the commands still
-  waiting.
+  fails (`ev_plugins.client.mapper_walk_failed`), a stop (see **Stop** below), a disconnect and an
+  unload drop the commands still waiting. With only a `cexit` running, `stop` stops nothing and
+  its waiting commands are still sent ([#475](https://github.com/endavis/bastproxy-aardwolf/issues/475)).
 - **Custom exits.** An exit whose command is not a plain direction and does not leave from `*` or
   `**`. `cexit` stores one. A wait is part of the command, as in MUSHclient:
   `open north;wait(2);north`. The commands of an imported MUSHclient custom exit already have this
@@ -200,7 +201,8 @@ core `plugins.client.mapper`, so loading it loads them too.
     - **Hiding.** The marker line, plain or as `Name echo> ...` (with or without `*[AFK]*`), is
       omitted: no client sees it and no later trigger runs on it. The trigger is always on.
     - **Cancelled queue.** While a goto is awaited, `-- Input Cancelled --` and `There are no
-      commands in your queue to cancel.` end it, also when you typed `stop` yourself. A reply to a
+      commands in your queue to cancel.` end it, also when you typed `stop` to the game yourself. A
+      reply to a
       `stop` the mapper sent ends only the goto it was sent for, before any resume. With no reply,
       the goto ends when the wait for it ends.
     - **No level.** When the GMCP level is missing or not a number, no echo is sent, since the
@@ -297,22 +299,43 @@ named below are also read while a goto is awaited (see **One run for each goto**
 - **Wake, stand, resume.** For the sleeping, standing and sitting lines, the proxy waits for the
   MUD's `-- Input Cancelled --` or `There are no commands in your queue to cancel.` reply, sends
   `wake` or `stand`, and runs `#bp.client.mapper.resume`. This happens once per run: a second stop
-  in the run only reports, and `#bp.client.mapper.resume` continues it. A typed `walkto`, `next`,
-  `goto`, `resume` or `stop` starts a new run. A resume that starts no walk (already there, or no
-  path) ends its claim after 60 seconds, so the next walk is not counted as the resumed one. Without a reply within 5 seconds the wait ends and
-  nothing resumes. The other lines stop only.
-- **Typed stop and `room.wrongdir`.** Like the original's `mapper stop` and its GMCP `room.wrongdir`
-  handler, `#bp.client.mapper.stop` sends `stop` to the MUD to clear its queue while a walk or goto
-  runs (only when typed with no argument, as the core command takes none), and a `room.wrongdir` message stops the run, sends `stop` and reports. Neither resumes.
-  Ctrl-click on the map has no equivalent here.
+  in the run only reports, and `#bp.client.mapper.resume` continues it. A new walk or goto, from
+  any source, and any stop end a resume that is still waiting. A resume that starts no walk
+  (already there, or no path) ends its claim after 60 seconds, so the next walk is not counted as
+  the resumed one. Without a reply within 5 seconds the wait ends and nothing resumes. The other
+  lines stop only.
+- **Stop.** `#bp.client.mapper.stop`, the web client's **Stop** and Ctrl+click, and another
+  plugin's `walk.clear` all reach the plugin through `ev_plugins.client.mapper_travel_stopped`.
+  Like the original's `mapper stop`, the plugin then sends one `stop` to the MUD when commands may
+  still be queued there: a goto or walk has sent commands, a speedwalk is walking or a grid leg is
+  running, the end of a goto is still awaited, a walk step has had no new room, or GMCP says the
+  character is running. Commands of a goto, walk, speedwalk or grid leg still
+  waiting in the proxy are dropped, a portal item is put back
+  and nothing resumes.
+    - **A waiting resume.** While the proxy waits for the reply before it wakes or stands,
+      `stop` answers `waiting resume stopped`: nothing is sent, and no `wake`, `stand` or
+      resume follows. After the reply, `stop` stops the resumed walk as any walk.
+    - **Not sent.** Nothing is sent when there is nothing to stop, when only a path search is
+      running and none of the above holds, or on a disconnect.
+    - **The plugin's own movements.** `stop` ends a speedwalk and a grid leg too, and answers
+      `speedwalk of <name> stopped` or `grid walk to <target> stopped` (`travel.set` of the core
+      mapper). Another plugin's `walk.clear` leaves them running.
+    - **A second stop.** While an earlier `stop` is unanswered, another one is sent only when
+      something was sent after it.
+    - **After a stop.** `resume` continues a stopped walk. The core mapper forgets a stopped goto
+      (core [#1235](https://github.com/endavis/bastproxy/issues/1235)). A run you typed to the game is not ended (core
+      [#1234](https://github.com/endavis/bastproxy/issues/1234)).
+- **`room.wrongdir`.** Like the original's GMCP `room.wrongdir` handler, the message stops a
+  running walk or goto, sends `stop` and reports. It does not resume.
 - **Assumed continent steps.** `There is no exit in that direction.` and `Alas, you cannot go that
   way.` on an assumed step are left to the refusal handling above, which reroutes.
 
 ### Walking across unvisited continent cells
 
 The assumed exits above let the core search find most of these routes. The grid fallback stays
-for the rest: skipped areas and routes that need cells outside the box. When `walkto` or `next`
-reports `no path` and the character stands on a continent cell, the plugin tries it. A continent room has map coordinates, and a path the character has
+for the rest: skipped areas and routes that need cells outside the box. When a `walkto` or
+`next`, typed or from the web client, reports `no path` and the character stands on a continent
+cell, the plugin tries it. A continent room has map coordinates, and a path the character has
 never walked has no stored exits, so the plugin sends plain `n`, `s`, `e` and `w` moves toward a
 stored room that does lead on, then hands over to the core walk.
 
@@ -325,14 +348,21 @@ stored room that does lead on, then hands over to the core walk.
 - An arrival off the expected cell restarts toward the same goal from there, up to 5 times. Each
   goal has a move budget of twice its distance plus 10. A room that is not a cell of this
   continent hands the walk over from there. At the goal cell the plugin calls `walk.start`, with
-  portals and recalls off when `-n` was given.
-- The moves are sent and never stored as exits. A new `walkto`, `next`, `goto`, `resume` or `stop`,
-  a disconnect or an unload cancels the leg.
+  portals and recalls off when you typed `-n`. The core mapper does not show the plugin a web
+  request's `portals: false`, so such a walk is handed over with portals; the web client does not
+  send that option.
+- The moves are sent and never stored as exits. A `walkto`, `next`, `goto` or `resume`, from any
+  source, cancels the leg: at once when typed with an argument, otherwise when its path is found
+  or a walk is reported to have none. A `stop`, a disconnect, an unload and a speedwalk cancel it
+  too.
 - `goto` has no event on `no path`; from a continent cell with no stored path, the plugin adds a
-  line telling you to use `walkto`.
+  line telling you to use `walkto`. A web `goto` with no path gets no line, starts no fallback and
+  does not cancel a running leg (core [#1236](https://github.com/endavis/bastproxy/issues/1236)). A `resume` of a goto with no path does
+  not cancel the leg either.
 - Only `walkto` and `next` start the fallback, not another caller of `walk.start`, `resume` or
-  the hand-over itself. The plugin reads the command's arguments through
-  `commands_args_modify` without changing them.
+  the hand-over itself. The plugin reads the typed arguments through `commands_args_modify`
+  without changing them, and learns of the rest through `walk_started`, `goto_started` and
+  `walk_failed`.
 
 ### The area list
 
@@ -433,18 +463,20 @@ when asked, and learns the missing step as a custom exit.
   with that command, as `cexit` records one, so a path search reaches the area afterwards. An other
   step that times out learns nothing, and the rest of that walk learns nothing, so a late arrival
   is never credited to a later command.
-- **Fallback.** When `walkto` or `next` reports `no path`, or a typed `goto` finds no stored path,
+- **Fallback.** When a `walkto` or `next`, typed or from the web client, reports `no path`, or a
+  typed `goto` finds no stored path,
   the plugin looks for a route of the target room's area before the continent grid fallback. It
   applies only when the room is stored and is not a continent room, the area has a route and the
   character is not in that area. The character goes to the Aylor recall room (`32418`, the value on
   the owner's map; the mapper has no other source for it) with a whole-path `goto`, unless it is
   there, and gives up after 20 seconds without it. It walks the route, and on the first arrival in
   the room's area drops the rest and calls `goto.start` for the room. The walk is adapter-only: it
-  needs no hook in the core mapper. A `walkto`, `next`, `goto`, `resume` or `stop` you type, a
-  disconnect or an unload cancels it.
+  needs no hook in the core mapper. A new `walkto`, `next`, `goto` or `resume` cancels it as it
+  cancels a grid leg (see above), except the `goto` of its own recall leg. A `stop`, a disconnect
+  and an unload cancel it too.
 - **APIs.** `speedwalk.get(area)` returns the stored `key`, `name`, `keyword`, `route` and `note`,
   or None. `speedwalk.run(area)` goes to the Aylor recall room, walks the route and learns its
-  steps, and returns False when the area has no route that can be read, no speedwalks are stored (it starts
+  steps, cancelling a grid leg, and returns False when the area has no route that can be read, no speedwalks are stored (it starts
   the read) or a speedwalk is running.
   `speedwalk.goto(uid)` is the fallback for one room. Apart from the read above, nothing is sent
   unless a caller asks.
@@ -712,8 +744,10 @@ entered, so a change needs no reload.
 | `ev_libs.net.mud_gmcp_char.status` | tell the core mapper whether the state is running (12) |
 | `ev_plugins.client.mapper_room_mismatch` | tell the client about a contradicting room |
 | `ev_libs.net.mud_muddisconnect` | forget the room, the pending areas and waiting commands |
-| `ev_plugins.client.mapper_goto_started` | send the echo that marks the end of the goto |
-| `ev_plugins.client.mapper_walk_failed` | drop the commands still waiting after a wait; stop reading door lines; start the grid fallback after a `no path` of `walkto` or `next` |
+| `ev_plugins.client.mapper_goto_started` | send the echo that marks the end of the goto; cancel a speedwalk or grid leg |
+| `ev_plugins.client.mapper_walk_started` | cancel a speedwalk or grid leg |
+| `ev_plugins.client.mapper_walk_failed` | drop the commands still waiting after a wait; stop reading door lines; for a walk you asked for, cancel a speedwalk or grid leg; start the fallbacks after a `no path` of `walkto` or `next` |
+| `ev_plugins.client.mapper_travel_stopped` | send `stop` to the MUD and cancel the plugin's own movements |
 | `ev_plugins.client.mapper_walk_step` | start reading door lines; age the exits line; time out an assumed step |
 | `ev_plugins.client.mapper_walk_done` | stop reading door lines |
 | `ev_plugins.client.mapper_room_changed` | update the assumed continent exit index |
@@ -722,7 +756,7 @@ entered, so a change needs no reload.
 | `ev_plugins.aardwolf.eq_portal_used` | skip or undo a learned exit that was a portal use |
 | `cmd_mapperareas_timeout` | drop an area list read that got no end |
 | `cmd_mapperspeedwalks_timeout` | drop a speedwalks read that got no end |
-| `ev_plugins.core.commands_args_modify` | read, never changed: see which walk command ran, and whether `-n` was given; cancel a speedwalk |
+| `ev_plugins.core.commands_args_modify` | read, never changed: see which walk command was typed with arguments, and whether `-n` was given; cancel a speedwalk or grid leg at once |
 
 ## Published values
 
@@ -791,7 +825,12 @@ A core command is `#bp.client.mapper.<name>`. The commands of this plugin have t
 | `findpath <from> <to>` | X 2847 | `speedwalk <start> <target>` | swap |
 | `goto <id>` | X 2814 | `goto <uid>` | same |
 | `walkto <id>`: the whole path at once, no portals or recalls | X 2839 | `walkto` goes step by step and uses portals unless `-n` | approved; `goto -n` in [core #1209](https://github.com/endavis/bastproxy/issues/1209) |
-| `resume`, `stop` | X 2924, 2387 | `resume`, `stop` | same |
+| `resume` | X 2924 | `resume`; a stopped goto is forgotten | [core #1235](https://github.com/endavis/bastproxy/issues/1235) |
+| `stop`: sends `stop` to clear the MUD's queue | X 2387 | `stop` | same |
+| `stop` also ends a run typed to the game | X 2451 | nothing is sent for it | [core #1234](https://github.com/endavis/bastproxy/issues/1234) |
+| `stop` sends nothing once the commands were carried out | X 2451 | a goto blocked on the way may still get one `stop` | approved in [#472](https://github.com/endavis/bastproxy-aardwolf/issues/472) |
+| `stop` during a `cexit` | X 2507 | nothing is stopped | [#475](https://github.com/endavis/bastproxy-aardwolf/issues/475) |
+| A new run or `cexit` stops the one under way first | X 2507, 2545 | a new goto, walk or `cexit` does not | [#474](https://github.com/endavis/bastproxy-aardwolf/issues/474) |
 | `addnote [text]`, `delete note` | X 3890, 3839 | `note <text>`, `note -d` | swap; the room of a note in [core #1210](https://github.com/endavis/bastproxy/issues/1210) |
 | `shownotes on/off` | X 5579 | the `shownotes` setting | swap |
 | `cexit <command>` | X 2522 | `cexit`; a plain direction is refused | approved |
@@ -829,7 +868,8 @@ Here the map is the web client's **Local Map** window.
 
 | Original | Lines | Here | Decision |
 | :--- | :--- | :--- | :--- |
-| Click a room to go there, Ctrl+click to stop | X 2393 | none | [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
+| Click a room to go there, Ctrl+click to stop | X 2393 | the same, and **Stop** in the room menu ([webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157)) | done |
+| Click a room the map has no path to, as `mapper goto` | X 2393 | no fallback and no hint | [core #1236](https://github.com/endavis/bastproxy/issues/1236) |
 | Room menu: the level lock of an exit | X 4143 | the room action `lockexit`, "Change exit level lock" (core [#1208](https://github.com/endavis/bastproxy/issues/1208), shown by [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157)) | done |
 | Room menu: edit note; change an exit's destination or custom command; ignore exit mismatches; delete an exit or the room | X 4143 | none | [core #1208](https://github.com/endavis/bastproxy/issues/1208), [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
 | Wheel zoom, drag to pan, **Center Map** | M 2990, 2790, 2545 | none | [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) |

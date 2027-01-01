@@ -671,14 +671,19 @@ def test_a_refusal_is_not_read_while_an_other_step_waits(sw: Walk) -> None:
 
 
 def test_a_walk_command_cancels_the_speedwalk(sw: Walk) -> None:
-    """goto, walkto, next, resume and stop end it; nothing more is sent."""
+    """goto, walkto, next, resume and stop end it; no more moves are sent."""
     for name in ("goto", "walkto", "next", "resume", "stop"):
         assert run_area(sw, "kimr")
-        sw.fake.record = {"plugin_id": MAPPER, "command": name, "args": ""}
-        sw.plugin._eventcb_args_modify()
+        if name == "stop":
+            # the core raises travel_stopped for it, and the MUD's queue is cleared once
+            sw.fake.record = {"plugins": {sw.plugin.plugin_id: "speedwalk of Kimr's Farm"}}
+            sw.plugin._eventcb_travel_stopped()
+        else:
+            sw.fake.record = {"plugin_id": MAPPER, "command": name, "args": ""}
+            sw.plugin._eventcb_args_modify()
         assert sw.plugin._speedwalk is None
         arrive(sw)
-        assert sent(sw)[-1] == ["s"]
+        assert sent(sw) == ([["s"], ["stop"]] if name == "stop" else [["s"]])
         sw.fake.mud.clear()
         for task in sw.fake.tasks:
             task.close()

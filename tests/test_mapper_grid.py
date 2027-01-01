@@ -377,18 +377,25 @@ def test_goto_hint_stays_quiet(grid: Env) -> None:
 def test_a_walk_command_cancels_the_leg(grid: Env, name: str) -> None:
     """A new walk command ends a running leg."""
     begin(grid)
-    command(grid, name, "")
+    if name == "stop":
+        # the core raises travel_stopped for it, and the MUD's queue is cleared once
+        grid.fake.record = {"plugins": {grid.plugin.plugin_id: "grid walk to 900"}}
+        grid.plugin._eventcb_travel_stopped()
+    else:
+        command(grid, name, "")
     assert grid.plugin._grid is None
     assert grid.fake.groups[GRID_GROUP] is False
     arrive(grid, 101, 1, 0)
-    assert grid.fake.mud == [["e"]]
+    assert grid.fake.mud == ([["e"], ["stop"]] if name == "stop" else [["e"]])
 
 
 def test_a_command_cancels_a_search_not_yet_run(grid: Env) -> None:
     """A walk command before the search runs leaves nothing to start."""
     command(grid, "walkto")
     fail(grid)
-    command(grid, "stop", "")
+    # the core raises travel_stopped for a typed stop, naming the plugin's movement
+    grid.fake.record = {"plugins": {grid.plugin.plugin_id: "grid walk to 900"}}
+    grid.plugin._eventcb_travel_stopped()
     run_next(grid)
     assert grid.fake.mud == []
     assert grid.plugin._grid is None
