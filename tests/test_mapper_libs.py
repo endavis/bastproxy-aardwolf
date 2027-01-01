@@ -663,6 +663,22 @@ def test_movement_plan() -> None:
     assert movement_plan([{"fromuid": "1", "dir": marker}]) == [(0.0, [marker])]
 
 
+def test_movement_plan_names_the_portal_rooms() -> None:
+    """A portal step knows where it leads and which room it is used from."""
+    marker = portal_marker(9)
+    first = {"fromuid": "*", "dir": marker, "touid": "3"}
+    walked = {"fromuid": "1", "dir": "n", "touid": "2"}
+    again = {"fromuid": "*", "dir": marker, "touid": 6}
+    assert movement_plan([first]) == [PortalStep(9, "3", None)]
+    assert movement_plan([walked, first, again]) == [
+        (0.0, ["n"]),
+        PortalStep(9, "3", "2"),
+        PortalStep(9, "6", "3"),
+    ]
+    unknown = {"fromuid": "*", "dir": marker, "touid": "-1"}
+    assert movement_plan([{**walked, "touid": -1}, unknown]) == [(0.0, ["n"]), PortalStep(9)]
+
+
 def made_up_room(details: object) -> dict[str, Any]:
     """Return a made-up room dict carrying the given details."""
     return {"uid": "9001", "details": details, "flags": [], "terrain": "city"}

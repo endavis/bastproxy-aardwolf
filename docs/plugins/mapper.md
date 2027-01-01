@@ -48,6 +48,7 @@ core `plugins.client.mapper`, so loading it loads them too.
   mapper forget the current and previous room (`room.current.clear`), the published values are
   removed, and the custom exit learning and the last exits line are forgotten. Nothing is sent to
   the MUD or the client. A walk, a goto, a custom exit being recorded and a held walk go on. A
+  goto held behind an item portal still waits only until the portal's 5 second timeout. A
   refused portal or recall there flags no room. The way back to the same numbered room is a normal
   arrival.
 - **Area.** When the area of a room is unknown to the mapper, the plugin sends `request area` once
@@ -63,6 +64,19 @@ core `plugins.client.mapper`, so loading it loads them too.
   portal are dropped, because they were planned for the portal's room. A `goto` ends there with
   `Mapper: the portal was refused; the goto stops`; a walk goes around. A portal you wore or
   entered yourself is left alone.
+- **Portal that fails without that line.** After `enter` the mapper waits for the portal's room.
+  - *Wrong room.* A `goto` stops: `Mapper: room 2 is not the portal's room 3; the goto stops`.
+    Rooms on the way to the place the portal is used from do not count. A walk gets a new path
+    from the room you are in.
+  - *No new room.* After 5 seconds a `goto` stops with
+    `Mapper: no new room after the portal; the goto stops`. A walk says
+    `Mapper: no new room after the portal; the walk goes around it` and treats the step as
+    blocked. The time counts from `enter`, and starts again at each room on the way.
+  - *After a stop.* The gear is worn again and nothing more of the path is sent. `resume`
+    searches from the room you are in.
+  - *Speedwalk.* If the portal on the way to the Aylor recall room fails, the speedwalk ends with
+    one line, `Mapper: the speedwalk of <name> stopped: <reason>`.
+  - A portal whose room is not known is not checked.
 - **Doors.** While a walk is walking, these lines are read (their triggers are on only then):
   `The <door> is closed.` and `Magical wards around the <door> bounce you back.` ask the core walk
   to open the door and send the step again (`walk.refusal.set` with `closed` and `open <dir>`);
@@ -149,11 +163,12 @@ core `plugins.client.mapper`, so loading it loads them too.
     exit that has one. `lockexit` can change it, but the next sync sets it from the record again.
   - *Level.* A carried portal's level is checked as a walk would (tier adjusted, from GMCP).
   - *Walking.* A walk through the exit takes the item, holds it and sends `enter` at that step,
-    through eq's `portal.use`, then puts it back and wears the previous item on the next room
-    change, or when the walk fails or stops. If eq no longer knows the item the walk reports it
-    and sends nothing. The whole rest of a goto stays held until the portal's room arrives, doors
-    included: an `open` the path needs after the portal is sent in order before its step, not at
-    once. A new goto, a cancel or a failed walk drops what is held.
+    through eq's `portal.use`, then puts it back and wears the previous item when the portal's
+    room arrives, when the portal fails (see above), or when the walk fails or stops. If eq no
+    longer knows the item the walk reports it and sends nothing. The whole rest of a goto stays
+    held until the portal's room arrives, doors included: an `open` the path needs after the
+    portal is sent in order before its step, not at once. A new goto, a cancel or a failed walk
+    drops what is held.
   - *Path search.* The requirement callback allows an item exit only while eq lists the item as
     carried. The vault and the keyring do not count, and with no eq the exit is blocked, besides
     the level and tier check.
@@ -595,9 +610,10 @@ with `noprompt` on or off.
   Aardwolf prints when it refuses a portal are still to be confirmed against the live MUD. Only the
   `noportal` line is a trigger. The put-back sends its commands on the room change, so a portal
   that eq has not yet seen moved is not moved back. A portal to the room it starts from is never
-  learned, since there is no room change. A portal refused with a line other than the `noportal`
-  one can teach the wrong room when the player walks within 5 seconds (see the eq plugin's known
-  limit); the next use corrects it.
+  learned, since there is no room change. A portal refused with another line ends in the 5 second
+  timeout; how long a portal really takes is not yet measured on the live MUD. A portal refused
+  with a line other than the `noportal` one can teach the wrong room when the player walks within
+  5 seconds (see the eq plugin's known limit); the next use corrects it.
 - The import is batched: it writes through the core mapper's `map.batch.add` in batches of at most
   1000 rows, each one transaction, so a large map takes seconds. The proxy stays responsive: the
   file is read in a thread and the loop runs between batches.
@@ -972,6 +988,8 @@ Here the map is the web client's **Local Map** window.
 | The lines that say you cannot move, and GMCP `room.wrongdir`, stop the run | X 792, 5523 | the same, only during a run, and some resume it | approved in [#361](https://github.com/endavis/bastproxy-aardwolf/issues/361) |
 | The route with the fewest rooms | X 3001 | the cheapest route; each exit costs 1 unless set | approved in [core #754](https://github.com/endavis/bastproxy/issues/754) |
 | `wait(N)` in a custom exit | X 2471 | the same | same |
+| A run goes on whatever room a portal lands in | none | a `goto` stops in a room that is not the portal's, and can be resumed | approved in [#436](https://github.com/endavis/bastproxy-aardwolf/issues/436) |
+| No time limit for a portal | none | 5 seconds without a new room ends it | approved in [#436](https://github.com/endavis/bastproxy-aardwolf/issues/436) |
 | Portals and exits need your level; portals count 10 levels per tier | X 3075 | the same | same |
 | A daily backup, put off during a fight, with four older ones kept | X 4225, 4293 | a daily backup at 09:00 UTC, the last 7 kept, not put off | approved |
 

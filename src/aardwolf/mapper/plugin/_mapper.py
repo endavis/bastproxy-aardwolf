@@ -118,6 +118,7 @@ from ..libs import (
     PLACE_COLUMNS,
     PLACE_KINDS,
     PLACE_TEXT_COLUMNS,
+    PORTAL_ARRIVAL_TIMEOUT,
     PORTAL_COLUMNS,
     PORTAL_FILE,
     PORTAL_MIGRATED,
@@ -339,6 +340,21 @@ class _Waiter:
     drop: Callable[[], None]
 
 
+@dataclass
+class _PortalWait:
+    """The room an item portal just used should land in (#436).
+
+    ``entry`` is the room the portal is used from while it has not arrived yet, None once
+    any other new room means the portal failed. The record counts only while
+    ``send_token`` is the current one.
+    """
+
+    touid: str
+    entry: str | None
+    send_token: int
+    walking: bool
+
+
 class MapperPlugin(BasePlugin):
     """Give the core mapper the rooms, areas and walking rules of Aardwolf."""
 
@@ -359,6 +375,9 @@ class MapperPlugin(BasePlugin):
             self.plugin_id, self.plugin_info.data_directory / PORTAL_FILE, "c"
         )
         self._taken: dict[str, Any] | None = None
+        # the portal room still awaited, and the token of its timer
+        self._portal_wait: _PortalWait | None = None
+        self._portal_token = 0
         self._held_walk: tuple[Sequence[tuple[float, list[str]] | PortalStep], int] | None = None
         # the walk_id of the held walk and of the last movement call (#347)
         self._held_id: int | None = None
@@ -687,8 +706,7 @@ class MapperPlugin(BasePlugin):
         self._step_open = False
         self._finish_cexit(uid)
         self._learn_arrived(uid)
-        self._restore_portal()
-        self._release_walk()
+        self._portal_arrived(uid)
         if self._exits_seen and self._closed and self._line_belongs(uid, self._current):
             self._learn_doors(uid, self._closed)
         if not self._exits_seen:
@@ -1107,15 +1125,79 @@ class MapperPlugin(BasePlugin):
         The held commands were planned for the portal's room, so they are never sent. A goto
         ends here and the client is told; a walk goes on by its own refusal handling.
         """
-        if self._taken is None and self._held_walk is None:
+        wait = self._portal_wait
+        waiting = wait is not None and wait.send_token == self._send_token
+        if self._taken is None and self._held_walk is None and not waiting:
             return
-        if self._walking():
-            self._send_token += 1
+        if not self._walking():
+            self._portal_stop("the portal was refused")
+            return
+        self._send_token += 1
+        self._held_walk = None
+        self._clear_walk_ids()
+        self._restore_portal()
+        self._goto_sent()
+
+    def _portal_arrived(self, uid: str) -> None:
+        """Judge a new room against the portal room awaited.
+
+        The portal's room, or any room when none is awaited, puts the gear back and sends
+        what is held. Rooms up to the one the portal is used from keep the wait. Any other
+        room means the portal failed, and nothing held is sent.
+        """
+        wait = self._portal_wait
+        if wait is None or wait.send_token != self._send_token or uid == wait.touid:
+            self._restore_portal()
+            self._release_walk()
+        elif wait.entry is not None:
+            if uid == wait.entry:
+                wait.entry = None
+            self._portal_listen()
+        elif wait.walking:
+            # the core mapper finds the walk a new path from this room
             self._held_walk = None
             self._clear_walk_ids()
+            self._restore_portal()
         else:
-            self._halt_run("portal refused")
-            self._client(["Mapper: the portal was refused; the goto stops"])
+            self._portal_stop(f"room {uid} is not the portal's room {wait.touid}")
+
+    def _portal_listen(self) -> None:
+        """Start the time the portal has to bring a new room, dropping an older timer."""
+        self._portal_token += 1
+        self.api("libs.asynch:task.add")(
+            self._portal_timeout(self._portal_token), f"{self.plugin_id}:portal"
+        )
+
+    async def _portal_timeout(self, token: int) -> None:
+        """Give up on a portal that brought no new room."""
+        await asyncio.sleep(PORTAL_ARRIVAL_TIMEOUT)
+        wait = self._portal_wait
+        if token != self._portal_token or wait is None:
+            return
+        if wait.send_token != self._send_token:
+            # what waited behind the portal was dropped already
+            self._restore_portal()
+        elif wait.walking:
+            self._held_walk = None
+            self._clear_walk_ids()
+            self._restore_portal()
+            self._client(["Mapper: no new room after the portal; the walk goes around it"])
+            if self._walking():
+                self._mapper_api("walk.refusal.set")(REFUSAL_BLOCKED)
+        else:
+            self._portal_stop("no new room after the portal")
+
+    def _portal_stop(self, reason: str) -> None:
+        """End a goto whose portal failed: drop what is held, say why, put the gear back.
+
+        On the leg to the Aylor recall room the speedwalk ends with it.
+        """
+        self._halt_run("portal failed")
+        run = self._speedwalk
+        if run is not None and run.state == "recall":
+            self._speedwalk_stop(reason)
+        else:
+            self._client([f"Mapper: {reason}; the goto stops"])
         self._restore_portal()
         self._goto_sent()
 
@@ -1840,6 +1922,10 @@ class MapperPlugin(BasePlugin):
         if failure is not None:
             self._client([f"Mapper: {failure}; the walk stops"])
             return False
+        if step.touid is not None:
+            entry = None if step.entry == self._current else step.entry
+            self._portal_wait = _PortalWait(step.touid, entry, self._send_token, self._walking())
+            self._portal_listen()
         return True
 
     def _hold_walk(
@@ -1864,6 +1950,8 @@ class MapperPlugin(BasePlugin):
         self._cexit_token += 1
         self._pending_cexit = None
         self._taken = None
+        self._portal_wait = None
+        self._portal_token += 1
         self._resume_claim = False
         self._resumed_id = None
         self._goto_forget()
@@ -2844,7 +2932,12 @@ class MapperPlugin(BasePlugin):
         return None
 
     def _restore_portal(self) -> None:
-        """Put the taken portal back where it came from and wear what it displaced."""
+        """Put the taken portal back where it came from and wear what it displaced.
+
+        The portal's room is no longer awaited.
+        """
+        self._portal_wait = None
+        self._portal_token += 1
         taken = self._taken
         if taken is None:
             return
