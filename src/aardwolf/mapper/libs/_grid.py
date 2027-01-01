@@ -8,7 +8,7 @@ Cell = tuple[int, int]
 EVENT_ARGS_MODIFY = "ev_plugins.core.commands_args_modify"
 # the commands of the core mapper the grid walk watches, and those that cancel it
 GRID_WATCHED_COMMANDS = ("walkto", "next")
-GRID_CANCEL_COMMANDS = ("walkto", "next", "goto", "resume", "stop")
+GRID_CANCEL_COMMANDS = ("walkto", "next", "goto", "resume")
 GRID_GOTO_COMMAND = "goto"
 GROUP_GRID = "grid"
 # unverified against the live MUD; water and no-boat texts are unknown, so a timeout also counts

@@ -80,8 +80,10 @@ from ..libs import (
     EVENT_ROOM_CHANGED,
     EVENT_ROOM_MISMATCH,
     EVENT_TO_MUD_READ,
+    EVENT_TRAVEL_STOPPED,
     EVENT_WALK_DONE,
     EVENT_WALK_FAILED,
+    EVENT_WALK_STARTED,
     EVENT_WALK_STEP,
     EXIT_TEXT_COLUMNS,
     EXITS_REGEX,
@@ -365,6 +367,13 @@ class MapperPlugin(BasePlugin):
         self._stop_flight: _StopFlight | None = None
         self._stop_token = 0
         self._stop_trigger = False
+        # stops sent before the one in flight and not yet answered, oldest first
+        self._stop_older: list[_StopFlight] = []
+        # True while our own walk.clear runs: the stop it needs is sent by its caller
+        self._halting = False
+        # a move may still be queued: a walk step with no new room since, or a goto whose end
+        # was reported without an echo
+        self._step_open = False
         self._notready_triggers = False
         self._walk_seen: int | None = None
         self._resumed_id: int | None = None
@@ -374,6 +383,10 @@ class MapperPlugin(BasePlugin):
         self._grid: _GridWalk | None = None
         self._grid_token = 0
         self._grid_trigger = False
+        # the target of the grid search or leg under way
+        self._grid_target: str | None = None
+        # True while the core mapper holds a movement label of ours
+        self._travel_recorded = False
         self._pending_walk: tuple[str, bool] | None = None
         self._continent = ContinentIndex()
         self._continent_loaded = False
@@ -643,6 +656,7 @@ class MapperPlugin(BasePlugin):
         if uid is None or not isinstance(info, dict) or uid == self._current:
             return
         room = self._store_room(uid, info)
+        self._step_open = False
         self._finish_cexit(uid)
         self._learn_arrived(uid)
         self._restore_portal()
@@ -994,11 +1008,24 @@ class MapperPlugin(BasePlugin):
         self._doors(False)
         record = self._record()
         pending, self._pending_walk = self._pending_walk, None
+        # the client was told: the walk came from a command or a web request
+        reported = record.get("reported") is True
+        if reported:
+            self._cancel_own_movements()
         target = record.get("target")
-        if pending is not None and record.get("reason") == "no path" and target:
-            if self._speedwalk_fallback(str(target)):
-                return
-            self._grid_begin(str(target), not pending[1])
+        if record.get("reason") != "no path" or not target:
+            return
+        # a failed resume leaves the walk stopped and gets no fallback
+        if pending is None and not (reported and self._walk_state().get("state") != "stopped"):
+            return
+        if self._speedwalk_fallback(str(target)):
+            return
+        self._grid_begin(str(target), pending is None or not pending[1])
+
+    @RegisterToEvent(event_name=EVENT_WALK_STARTED)
+    def _eventcb_walk_started(self) -> None:
+        """A walk found its path: it replaces a movement of the plugin's own."""
+        self._cancel_own_movements()
 
     @RegisterToEvent(event_name=EVENT_WALK_DONE)
     def _eventcb_walk_done(self) -> None:
@@ -1011,6 +1038,7 @@ class MapperPlugin(BasePlugin):
     def _eventcb_walk_step(self) -> None:
         """A step was sent (or sent again): read the door lines, and age the exits line."""
         self._steps_sent += 1
+        self._step_open = True
         self._route = []
         self._pending_walk = None
         self._assumed_token += 1
@@ -1139,14 +1167,14 @@ class MapperPlugin(BasePlugin):
         self._stop_begin(entry.action, resume=entry.action is not None and not spent)
         self._client([not_ready_message(entry.reason, entry.action, spent)])
 
-    def _halt_run(self, reason: str, *, clear_walk: bool = True) -> None:
-        """Stop our side of the run: clear the core walk, or drop the goto's queued commands.
-
-        ``clear_walk`` is False when the core's own stop command is about to clear the walk.
-        """
+    def _halt_run(self, reason: str) -> None:
+        """Stop our side of the run: clear the core walk, or drop the goto's queued commands."""
         if self._walking():
-            if clear_walk:
+            self._halting = True
+            try:
                 self._mapper_api("walk.clear")(reason)
+            finally:
+                self._halting = False
             return
         self._send_token += 1
         self._held_walk = None
@@ -1163,22 +1191,77 @@ class MapperPlugin(BasePlugin):
         self._stop_begin(None, resume=False)
         self._client([not_ready_message(WRONGDIR_LINE.reason, None, False)])
 
+    @RegisterToEvent(event_name=EVENT_TRAVEL_STOPPED)
+    def _eventcb_travel_stopped(self) -> None:
+        """Something was stopped: send ``stop`` for what the game may still have queued.
+
+        Raised for a typed ``stop``, a web ``stop`` and another plugin's ``walk.clear``.
+        """
+        if self._halting:
+            return
+        record = self._record()
+        # read before anything below is cleared
+        own_moves = self._grid is not None or (
+            self._speedwalk is not None and self._speedwalk.state == "walking"
+        )
+        queued = (
+            bool(record.get("goto") or record.get("walk"))
+            or own_moves
+            or self._goto_run is not None
+            or self._step_open
+            or is_running(self._gmcp(GMCP_STATE)) is True
+        )
+        flight = self._stop_flight
+        # sent after the stop in flight, so that stop does not cancel it
+        newer = (
+            own_moves
+            or self._step_open
+            or (flight is not None and self._goto_run is not None and self._goto_run != flight.goto)
+        )
+        self._resume_claim = False
+        self._resumed_id = None
+        self._pending_walk = None
+        if flight is not None:
+            flight.resume = False
+            self._travel_update()
+        plugins = record.get("plugins") or {}
+        if self.plugin_id in plugins or record.get("goto_search"):
+            self._cancel_own_movements()
+        self._halt_run("stopped")
+        if queued and (flight is None or newer):
+            if flight is not None:
+                self._stop_older.append(flight)
+            self._stop_begin(None, resume=False)
+        self._restore_portal()
+
+    def _cancel_own_movements(self) -> None:
+        """Cancel a grid leg and a speedwalk; nothing resumes behind the user's new run."""
+        if self._stop_flight is not None:
+            self._stop_flight.resume = False
+        self._grid_cancel()
+        self._speedwalk_cancel()
+
     def _stop_begin(self, action: str | None, *, resume: bool) -> None:
         """Send one ``stop`` and wait for the MUD's answer before anything else is sent."""
         self._stop_token += 1
         self._stop_flight = _StopFlight(self._stop_token, action, resume, self._goto_run)
         self._stop_listen()
+        self._step_open = False
+        self._travel_update()
         self._mud(["stop"])
         self.api("libs.asynch:task.add")(
             self._stop_timeout(self._stop_token), f"{self.plugin_id}:stop"
         )
 
     def _stop_end(self) -> _StopFlight | None:
-        """End the stop in flight and return it."""
+        """End the oldest stop not yet answered and return it."""
+        if self._stop_older:
+            return self._stop_older.pop(0)
         flight, self._stop_flight = self._stop_flight, None
         self._stop_token += 1
         if flight is not None:
             self._stop_listen()
+            self._travel_update()
         return flight
 
     def _stop_listen(self) -> None:
@@ -1236,17 +1319,26 @@ class MapperPlugin(BasePlugin):
             self._resume_claim = False
 
     async def _stop_timeout(self, token: int) -> None:
-        """End a stop the MUD never answered, without resuming."""
+        """End a stop the MUD never answered, without resuming; older ones go with it."""
         await asyncio.sleep(STOP_REPLY_TIMEOUT)
         if self._stop_flight is not None and self._stop_flight.token == token:
+            self._stop_older.clear()
             self._end_stopped_goto(self._stop_end())
 
     # the end of a goto
 
     @RegisterToEvent(event_name=EVENT_GOTO_STARTED)
     def _eventcb_goto_started(self) -> None:
-        """A goto sent its path: echo the marker once the plugin has nothing left to send."""
-        walk_id = self._walk_of(self._record())
+        """A goto sent its path: echo the marker once the plugin has nothing left to send.
+
+        It replaces a movement of the plugin's own, unless it is a speedwalk's recall leg.
+        """
+        record = self._record()
+        run = self._speedwalk
+        recalling = run is not None and run.state == "recall"
+        if not (recalling and record.get("target") == AYLOR_RECALL_UID):
+            self._cancel_own_movements()
+        walk_id = self._walk_of(record)
         if walk_id is None:
             return
         self._goto_run = walk_id
@@ -1269,6 +1361,7 @@ class MapperPlugin(BasePlugin):
             return  # the echo would follow the stop; the reply ends this goto
         command = goto_end_command(self._gmcp(GMCP_LEVEL), self._goto_load, walk_id)
         if command is None:
+            self._step_open = True
             self._goto_end(walk_id)
             return
         self._goto_echoed = True
@@ -1600,7 +1693,9 @@ class MapperPlugin(BasePlugin):
         self._resume_claim = False
         self._resumed_id = None
         self._goto_forget()
+        self._stop_older.clear()
         self._stop_end()
+        self._step_open = False
         self._pending_walk = None
         self._assumed_token += 1
         self._grid_cancel()
@@ -1651,9 +1746,10 @@ class MapperPlugin(BasePlugin):
     def _eventcb_args_modify(self) -> None:
         """Watch the walk commands of the core mapper; the event is read, never changed.
 
-        A walk command cancels a grid leg. ``walkto`` and ``next`` are remembered, with
-        whether ``-n`` was given, so a ``no path`` from them starts the grid fallback;
-        ``goto`` may get a hint.
+        The core raises it only for a command with arguments; the walk events cover the rest.
+        A walk command cancels a grid leg and a speedwalk at once. ``walkto`` and ``next``
+        are remembered, with whether ``-n`` was given, so a ``no path`` from them starts the
+        grid fallback without the portals; ``goto`` may get a hint.
         """
         record = self._record()
         command = record.get("command")
@@ -1663,12 +1759,6 @@ class MapperPlugin(BasePlugin):
             return
         args = str(record.get("args") or "")
         self._pending_walk = None
-        # the core stop command takes no argument: with one (``-h``, a typo) it sends nothing
-        stop_typed = command == "stop" and not args.strip()
-        if stop_typed and self._stop_flight is None and (self._walking() or self._route):
-            # the original's `mapper stop` sends stop to clear the MUD's queue (L383-388, L2451)
-            self._halt_run("stopped", clear_walk=False)
-            self._stop_begin(None, resume=False)
         if command in GRID_CANCEL_COMMANDS:
             if not self._resume_running:
                 self._resume_claim = False
@@ -1722,12 +1812,23 @@ class MapperPlugin(BasePlugin):
         if here is None or target == self._current:
             return
         self._grid_cancel()
+        self._grid_target = target
+        self._travel_update()
         self.api("libs.asynch:task.add")(
             self._grid_search(target, portals, self._current, self._grid_token),
             f"{self.plugin_id}:grid",
         )
 
     async def _grid_search(self, target: str, portals: bool, start: str | None, token: int) -> None:
+        """Search for a grid leg; forget the movement when this search started none."""
+        try:
+            await self._grid_pick(target, portals, start, token)
+        finally:
+            if token == self._grid_token and self._grid is None:
+                self._grid_target = None
+                self._travel_update()
+
+    async def _grid_pick(self, target: str, portals: bool, start: str | None, token: int) -> None:
         """Pick the connecting rooms to walk toward, then start the first leg."""
         here = self._current_cell()
         if here is None or start is None:
@@ -1866,8 +1967,10 @@ class MapperPlugin(BasePlugin):
         """Drop the grid leg and stop reading its refusals; return what was running."""
         grid, self._grid = self._grid, None
         self._grid_token += 1
+        self._grid_target = None
         if grid is not None:
             self._grid_trigger_set(False)
+        self._travel_update()
         return grid
 
     def _grid_cancel(self) -> None:
@@ -1892,6 +1995,33 @@ class MapperPlugin(BasePlugin):
             self._client([f"Mapper: the grid moves are done; walking to {grid.target}"])
         else:
             self._client([f"Mapper: could not start the walk to {grid.target}"])
+
+    def _travel_update(self) -> None:
+        """Tell the core mapper what of the plugin's own ``stop`` would end.
+
+        A movement of the plugin, else a resume that waits for the reply to a ``stop``: without
+        a record the core mapper answers that there is nothing to stop. Nothing is called when
+        there is nothing to set or clear, or the core mapper is not there.
+        """
+        label: str | None = None
+        if self._speedwalk is not None:
+            label = f"speedwalk of {self._speedwalk.name}"
+        elif self._grid_target is not None:
+            label = f"grid walk to {self._grid_target}"
+        elif self._stop_flight is not None and self._stop_flight.resume:
+            label = "waiting resume"
+        if label is None and not self._travel_recorded:
+            return
+        api = "travel.clear" if label is None else "travel.set"
+        self._travel_recorded = False
+        if not self.api("libs.api:api.exists")(f"{MAPPER}:{api}"):
+            return
+        if label is None:
+            self._mapper_api(api)(self.plugin_id)
+            return
+        label = "".join(char for char in label if char.isprintable())[:200]
+        self._mapper_api(api)(self.plugin_id, label)
+        self._travel_recorded = True
 
     # speedwalks
 
@@ -2041,16 +2171,19 @@ class MapperPlugin(BasePlugin):
         if steps is None or self._speedwalk is not None:
             return False
         run = _SpeedwalkRun(entry.name, steps, handoff, area)
-        if self._current == AYLOR_RECALL_UID:
+        there = self._current == AYLOR_RECALL_UID
+        if not there and not self._mapper_api("goto.start")(AYLOR_RECALL_UID):
+            self._client([f"Mapper: no path to the Aylor recall room, {entry.name} not walked"])
+            return False
+        self._grid_cancel()
+        self._speedwalk = run
+        if there:
             run.state = "walking"
-            self._speedwalk = run
+        self._travel_update()
+        if there:
             self._client([f"Mapper: walking the speedwalk of {entry.name}"])
             self._speedwalk_next()
             return True
-        if not self._mapper_api("goto.start")(AYLOR_RECALL_UID):
-            self._client([f"Mapper: no path to the Aylor recall room, {entry.name} not walked"])
-            return False
-        self._speedwalk = run
         self._sw_token += 1
         self.api("libs.asynch:task.add")(
             self._speedwalk_recall_timeout(self._sw_token), f"{self.plugin_id}:speedwalk"
@@ -2185,6 +2318,7 @@ class MapperPlugin(BasePlugin):
         """Drop the speedwalk and say why, unless there is nothing to say."""
         self._speedwalk = None
         self._sw_token += 1
+        self._travel_update()
         if message:
             self._client([message])
 
@@ -2198,6 +2332,7 @@ class MapperPlugin(BasePlugin):
         """Drop a speedwalk without a word."""
         self._speedwalk = None
         self._sw_token += 1
+        self._travel_update()
 
     @AddAPI("speedwalk.get", description="get the stored route or note of an area, or None")
     def _api_speedwalk_get(self, area: str) -> dict[str, Any] | None:

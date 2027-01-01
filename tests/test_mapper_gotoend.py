@@ -165,8 +165,15 @@ def line(env: Env, name: str) -> None:
 
 def typed_stop(env: Env) -> None:
     """The user types the core mapper stop command."""
-    env.fake.record = {"plugin_id": MAPPER, "command": "stop", "args": ""}
-    env.plugin._eventcb_args_modify()
+    # the core stops its walk itself, then raises travel_stopped and no args event
+    walking = env.fake.walk_state["state"] == "walking"
+    if walking:
+        env.fake.walk_state = {**env.fake.walk_state, "state": "stopped"}
+    env.fake.record = {
+        "walk": "9" if walking else None,
+        "goto": "9" if env.plugin._route else None,
+    }
+    env.plugin._eventcb_travel_stopped()
 
 
 def new_run_after(env: Env) -> bool:
