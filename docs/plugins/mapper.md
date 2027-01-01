@@ -327,7 +327,8 @@ named below are also read while a goto is awaited (see **One run for each goto**
       something was sent after it.
     - **After a stop.** `resume` continues a stopped goto or walk; for a goto the reply of `stop`
       reads `goto to <uid> stopped`, and for a goto that still waits for a `stop` it reads
-      `goto search stopped`.
+      `goto search stopped`. After a speedwalk started for a room, `resume` goes for that room
+      (see **After a speedwalk fallback**).
     - **A run typed to the game.** While GMCP says the character is running, `stop` also ends a
       run you typed to the game yourself: one `stop` is sent, and it answers `run stopped` when
       there is nothing else to report. A second `stop` before the reply sends nothing. One just
@@ -502,20 +503,34 @@ when asked, and learns the missing step as a custom exit.
   speedwalk ends at once when that `goto` fails, and after 20 seconds without reaching the room.
   It walks the route, and on the first arrival in the room's area drops the rest and calls
   `goto.start` for the room. The plugin's own two `goto`s start no fallback and no hint when they
-  fail; your own `goto` to the same room replaces them and is handled as yours. The walk is
-  adapter-only: it needs no hook in the core mapper. A new `walkto`, `next`, `goto` or `resume`
-  cancels it as it cancels a grid leg (see above), except the `goto` of its own recall leg. A
-  `stop`, a disconnect and an unload cancel it too. A run under way is stopped before the route
+  fail; your own `goto` to the same room replaces them and is handled as yours. A new `walkto`,
+  `next`, `goto` or `resume` cancels it as it cancels a grid leg (see above), except the `goto` of
+  its own recall leg. A `stop`, a disconnect and an unload cancel it too. A run under way is stopped before the route
   starts (see **A new run stops the old one**).
+- **After a speedwalk fallback.** The plugin names the room you asked for to the core mapper
+  (`travel.destination.set`). After a stopped or failed speedwalk, `resume` goes for that room,
+  with the same portal and recall choice: it finds a path, or starts the speedwalk again.
+  `where` with no room names it.
+    - **While it is under way.** A typed `resume` stops the speedwalk and starts again for the
+      room. When something was sent to the game, one `stop` goes first. The client is told what
+      was stopped.
+    - **The automatic resume.** After the plugin wakes or stands you on the way to the recall
+      room, it does the same, with no second `stop`. It still resumes only once per run.
+    - **Forgotten.** The room is forgotten when you reach it, when a newer goto or walk starts,
+      and on a disconnect. If it is no longer in the map, `resume` says `no path to <uid>`.
+    - **By name.** `speedwalk.run` is for no room, so it changes none of this.
 - **APIs.** `speedwalk.get(area)` returns the stored `key`, `name`, `keyword`, `route` and `note`,
   or None. `speedwalk.run(area)` goes to the Aylor recall room, walks the route and learns its
   steps, cancelling a grid leg, and returns False when the area has no route that can be read, no speedwalks are stored (it starts
   the read) or a speedwalk is running.
-  `speedwalk.goto(uid)` is the fallback for one room. Apart from the read above, nothing is sent
+  `speedwalk.goto(uid)` is the fallback for one room, and counts as asking for that room for
+  `resume`; `speedwalk.run` does not. Apart from the read above, nothing is sent
   unless a caller asks.
 - **Limits.** A row with no `run` command is a note, even when it is a route. The Aylor recall uid is a
   constant. The plugin cannot tell a late arrival of a step that timed out from the next one, so
-  after such a timeout later arrivals are only matched to moves, never learned.
+  after such a timeout later arrivals are only matched to moves, never learned. A web `walkto`
+  sent without portals is resumed with them after a speedwalk, because the plugin is not told
+  that option; the grid fallback has the same limit.
 
 ### Learning custom exits from your commands
 
@@ -876,7 +891,7 @@ A core command is `#bp.client.mapper.<name>`. The commands of this plugin have t
 | `goto <id>` | X 2814 | `goto <uid>` | same |
 | `walkto <id>`: the whole path at once, no portals or recalls | X 2839 | `walkto` goes step by step and uses portals unless `-n` | approved; `goto -n` in [core #1209](https://github.com/endavis/bastproxy/issues/1209) |
 | `resume` | X 2924 | `resume`; it continues a stopped goto | same |
-| `resume` after a stopped speedwalk fallback | none | it goes on to the Aylor recall room, not to the room asked for | [#482](https://github.com/endavis/bastproxy-aardwolf/issues/482) |
+| `resume` after a stopped speedwalk fallback | none | it goes for the room asked for | approved in [#482](https://github.com/endavis/bastproxy-aardwolf/issues/482) |
 | `stop`: sends `stop` to clear the MUD's queue | X 2387 | `stop` | same |
 | `stop` also ends a run typed to the game | X 2451 | the same | same |
 | A second `stop` just after the reply, while the game still reports running | X 2451 | it is sent to the game | approved in [#480](https://github.com/endavis/bastproxy-aardwolf/issues/480) |
