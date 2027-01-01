@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798839985924,
+  "lastUpdate": 1798840925117,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -8017,6 +8017,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.5464935175989e-7",
             "extra": "mean: 4.70432010429643 usec\nrounds: 109494"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9f8a153858837548646adaa5a4191ff607151387",
+          "message": "feat(mapper): try the speedwalk or hint for a goto with no path from any source (merges PR #483, addresses #480)\n\n* chore: update bastproxy to 291497bb\n\nBrings the goto_failed event, and a stop that also ends a run typed to\nthe game.\n\nAddresses #480\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* feat(mapper): try the speedwalk or hint for a goto with no path from any source\n\nThe speedwalk fallback and the walkto hint worked only for a typed goto,\nbecause the plugin guessed from the typed line. They now start from the\ncore mapper's goto_failed event, so a click in the web client, goto.start\nof another plugin and resume get them too. The plugin's own gotos are\nleft out, and a speedwalk whose goto to the recall room fails ends at\nonce instead of after its timeout.\n\nWith the new core, stop also ends a run typed to the game; the docs and\nthe parity table say so.\n\nAddresses #480\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n---------\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-01T22:01:22Z",
+          "tree_id": "cf927e9f39e2bdc459d1ec0ab55272fde5bc005e",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/9f8a153858837548646adaa5a4191ff607151387"
+        },
+        "date": 1798840924403,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 2959097.4506547917,
+            "unit": "iter/sec",
+            "range": "stddev: 6.469806017260866e-8",
+            "extra": "mean: 337.9408811895394 nsec\nrounds: 191242"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 162323.6019113831,
+            "unit": "iter/sec",
+            "range": "stddev: 9.465982757590151e-7",
+            "extra": "mean: 6.160533577525758 usec\nrounds: 170069"
           }
         ]
       }
