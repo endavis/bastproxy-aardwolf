@@ -185,12 +185,26 @@ core `plugins.client.mapper`, so loading it loads them too.
   when a typed `run` starts. The plugin keeps no state and passes on what it sees; a missing or
   non-numeric state reports nothing. The core mapper keeps the running state and ignores repeats.
   It absorbs the first running report after a goto or walk, while the mapper is still moving the
-  character, so that is not a second run. Each later stretch of running the game reports counts as
-  a run, so a goto with doors can be reported more than once. The original reports one run per goto;
-  core [#1226](https://github.com/endavis/bastproxy/issues/1226) and
-  [#470](https://github.com/endavis/bastproxy-aardwolf/issues/470) will match that. See
+  character, so that is not a second run. See
   [#469](https://github.com/endavis/bastproxy-aardwolf/issues/469) and core
   [#1224](https://github.com/endavis/bastproxy/issues/1224).
+- **One run for each goto.** A goto can stop at a door, a portal or a wait, so the game reports
+  several stretches of running. As the original does, the plugin marks the end of the goto with a
+  hidden echo, and every stretch before the echo comes back is part of that goto
+  ([#470](https://github.com/endavis/bastproxy-aardwolf/issues/470), core
+  [#1226](https://github.com/endavis/bastproxy/issues/1226)).
+    - **The echo.** Once no command of the goto still waits in the proxy, the plugin sends
+      `echo {bastproxy goto <load> <walk>}`, or `echo self` with the same marker from level 202.
+      `<load>` is new each time the plugin loads and `<walk>` is the number of the goto, so an old
+      echo ends nothing. A walk needs no echo, and none is sent when the goto sent nothing.
+    - **Hiding.** The marker line, plain or as `Name echo> ...` (with or without `*[AFK]*`), is
+      omitted: no client sees it and no later trigger runs on it. The trigger is always on.
+    - **Cancelled queue.** While a goto is awaited, `-- Input Cancelled --` and `There are no
+      commands in your queue to cancel.` end it, also when you typed `stop` yourself. A reply to a
+      `stop` the mapper sent ends only the goto it was sent for, before any resume. With no reply,
+      the goto ends when the wait for it ends.
+    - **No level.** When the GMCP level is missing or not a number, no echo is sent, since the
+      wrong form could show the marker to others. The goto is reported as ended at once.
 - **Disconnect.** Clears the current room and the pending area requests.
 
 ### Map markers and terrain colours
@@ -277,7 +291,8 @@ door is locked.`, regaining balance, `You fumble about drunkenly.`, `You must be
 the boat, fly or swim line, `You can't ... while sitting.`, `You dream about ...`, `There is no
 exit in that direction.` and `Alas, you cannot go that way.` The walk stops (the core keeps its
 target), one `stop` is sent to the MUD, and the client is told why. The group of these triggers is
-on only during a walk, and the triggers are added on the first step.
+on only during a walk, and the triggers are added on the first step. The two replies to `stop`
+named below are also read while a goto is awaited (see **One run for each goto**).
 
 - **Wake, stand, resume.** For the sleeping, standing and sitting lines, the proxy waits for the
   MUD's `-- Input Cancelled --` or `There are no commands in your queue to cancel.` reply, sends
@@ -469,6 +484,14 @@ with `noprompt` on or off.
 
 ### Limitations
 
+- The end of a goto is read from the echo, which has these limits. If your prompt does not end in
+  a new line, the marker can arrive on the same line as the prompt and is then neither hidden nor
+  read; the `promptfix` plugin prevents that. An echo still in the game when this plugin is
+  unloaded for good is shown, since no trigger is left. An echo that never comes back is not timed
+  out: runs you type are not reported until the next goto or walk with steps,
+  `#bp.client.mapper.stop`, a cancelled-queue line or a disconnect. It is not known whether the
+  live game answers `echo` while you are asleep, fighting, writing a note or in an editor; where it
+  takes input as text, the marker lands in that text, as the commands of the goto do.
 - The nine not-ready lines are taken from the original plugin, and their wording on the live MUD is
   not verified. Only the bare `The door is locked.` line is matched by them; the door lines that say
   `is locked and you do not have a key.` or `is locked from the other side.` keep their door handling.
@@ -689,6 +712,7 @@ entered, so a change needs no reload.
 | `ev_libs.net.mud_gmcp_char.status` | tell the core mapper whether the state is running (12) |
 | `ev_plugins.client.mapper_room_mismatch` | tell the client about a contradicting room |
 | `ev_libs.net.mud_muddisconnect` | forget the room, the pending areas and waiting commands |
+| `ev_plugins.client.mapper_goto_started` | send the echo that marks the end of the goto |
 | `ev_plugins.client.mapper_walk_failed` | drop the commands still waiting after a wait; stop reading door lines; start the grid fallback after a `no path` of `walkto` or `next` |
 | `ev_plugins.client.mapper_walk_step` | start reading door lines; age the exits line; time out an assumed step |
 | `ev_plugins.client.mapper_walk_done` | stop reading door lines |
@@ -809,7 +833,7 @@ Here the map is the web client's **Local Map** window.
 | Room menu: the level lock of an exit | X 4143 | the room action `lockexit`, "Change exit level lock" (core [#1208](https://github.com/endavis/bastproxy/issues/1208), shown by [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157)) | done |
 | Room menu: edit note; change an exit's destination or custom command; ignore exit mismatches; delete an exit or the room | X 4143 | none | [core #1208](https://github.com/endavis/bastproxy/issues/1208), [webclient #157](https://github.com/endavis/bastproxy-webclient/issues/157) |
 | Wheel zoom, drag to pan, **Center Map** | M 2990, 2790, 2545 | none | [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) |
-| Gliding back when a run starts | M 1568, 2860; X 5540 | the plugin and the core mapper report the run ([#469](https://github.com/endavis/bastproxy-aardwolf/issues/469), core [#1224](https://github.com/endavis/bastproxy/issues/1224)); one run per goto is core [#1226](https://github.com/endavis/bastproxy/issues/1226) and [#470](https://github.com/endavis/bastproxy-aardwolf/issues/470); the glide itself is [webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257) | partly done |
+| Gliding back when a run starts | M 1568, 2860; X 5540 | the plugin and the core mapper report the run ([#469](https://github.com/endavis/bastproxy-aardwolf/issues/469), core [#1224](https://github.com/endavis/bastproxy/issues/1224)), one run per goto (core [#1226](https://github.com/endavis/bastproxy/issues/1226), [#470](https://github.com/endavis/bastproxy-aardwolf/issues/470)); the web client glides ([webclient #257](https://github.com/endavis/bastproxy-webclient/issues/257)) | done |
 | **Bring To Front**, **Send To Back**, move, resize | M 2546, 3001 | the web client's windows | swap |
 | The `*` button: the settings panel | M 573 | none | [webclient #259](https://github.com/endavis/bastproxy-webclient/issues/259) |
 | The `?` button: help | M 1649 | none; the usage page of the web client | swap |

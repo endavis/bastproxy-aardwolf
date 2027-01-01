@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from bastproxy.libs.api import AddAPI
 from bastproxy.libs.logger import log_to
@@ -73,6 +74,7 @@ from ..libs import (
     EVENT_GMCP_ROOM,
     EVENT_GMCP_STATUS,
     EVENT_GMCP_WRONGDIR,
+    EVENT_GOTO_STARTED,
     EVENT_MAP_CHANGED,
     EVENT_MOVE_ROOM,
     EVENT_ROOM_CHANGED,
@@ -89,6 +91,8 @@ from ..libs import (
     GMCP_ROOM,
     GMCP_STATE,
     GMCP_TIER,
+    GOTO_END_REGEX,
+    GOTO_END_TRIGGER,
     GRID_CANCEL_COMMANDS,
     GRID_CANDIDATES,
     GRID_GOTO_COMMAND,
@@ -185,6 +189,7 @@ from ..libs import (
     expand_route,
     filter_entries,
     first_positional,
+    goto_end_command,
     grid_cell,
     is_cexit,
     is_learnable,
@@ -307,11 +312,13 @@ class _StopFlight:
     """A ``stop`` sent to the MUD and not yet answered.
 
     ``resume`` is True when the reply should send ``action`` and run the core ``resume``.
+    ``goto`` is the goto awaited when the ``stop`` was sent, the only one the reply ends.
     """
 
     token: int
     action: str | None
     resume: bool
+    goto: int | None
 
 
 class MapperPlugin(BasePlugin):
@@ -338,6 +345,13 @@ class MapperPlugin(BasePlugin):
         # the walk_id of the held walk and of the last movement call (#347)
         self._held_id: int | None = None
         self._movement_id: int | None = None
+        # the goto whose end is awaited (#470), whether its echo was sent, the goto that sent
+        # nothing, the token of the commands a task still has to send, and this load's marker
+        self._goto_run: int | None = None
+        self._goto_echoed = False
+        self._goto_unsent: int | None = None
+        self._rest_token: int | None = None
+        self._goto_load = uuid4().hex[:8]
         # (walk_id, opens kept back) after an item portal of a goto's path
         self._after_portal: tuple[int, dict[tuple[str, str], list[str]]] | None = None
         self._closed: frozenset[str] = frozenset()
@@ -521,6 +535,22 @@ class MapperPlugin(BasePlugin):
         self._sync_portals()
         self._add_client_commands()
 
+    @RegisterPluginHook("after_load")
+    def _phook_goto_end(self) -> None:
+        """Tell the core mapper that the end of each goto is reported, and hide its marker.
+
+        The trigger is always on, so a late echo is hidden as well.
+        """
+        self._mapper_api("goto.end.register")(self.plugin_id)
+        self._add_trigger(
+            GOTO_END_TRIGGER,
+            GOTO_END_REGEX,
+            self._trigger_goto_end,
+            omit=True,
+            priority=1,
+            stopevaluating=True,
+        )
+
     def _add_client_commands(self) -> None:
         """Add each command of this plugin under the core mapper as well.
 
@@ -540,6 +570,7 @@ class MapperPlugin(BasePlugin):
         """Take the callbacks back from the mapper and stop a running import."""
         self._unload_token += 1
         self._cancel_walk()
+        self._mapper_api("goto.end.unregister")(self.plugin_id)
         self._doors(False)
         self._mapper_api("walk.step.unregister")(self.plugin_id)
         self._mapper_api("requirement.unregister")(self.plugin_id)
@@ -582,14 +613,19 @@ class MapperPlugin(BasePlugin):
         log_to(self.plugin_id, logging.DEBUG, message, *args)
 
     def _add_trigger(
-        self, name: str, regex: str, func: Callable[[], None], group: str | None = None
+        self,
+        name: str,
+        regex: str,
+        func: Callable[[], None],
+        group: str | None = None,
+        **options: object,
     ) -> None:
         """Add a trigger and register its callback; a trigger in a group is added off."""
         if group is None:
-            result = self.api("plugins.core.triggers:trigger.add")(name, regex)
+            result = self.api("plugins.core.triggers:trigger.add")(name, regex, **options)
         else:
             result = self.api("plugins.core.triggers:trigger.add")(
-                name, regex, enabled=False, group=f"{self.plugin_id}.{group}"
+                name, regex, enabled=False, group=f"{self.plugin_id}.{group}", **options
             )
         if not result.success:
             log_to(self.plugin_id, logging.ERROR, "could not add the %s trigger", name)
@@ -954,6 +990,7 @@ class MapperPlugin(BasePlugin):
         self._resume_claim = False
         self._assumed_token += 1
         self._restore_portal()
+        self._goto_sent()
         self._doors(False)
         record = self._record()
         pending, self._pending_walk = self._pending_walk, None
@@ -1021,6 +1058,7 @@ class MapperPlugin(BasePlugin):
             self._halt_run("portal refused")
             self._client(["Mapper: the portal was refused; the goto stops"])
         self._restore_portal()
+        self._goto_sent()
 
     def _trigger_norecall(self) -> None:
         """The room does not allow recall."""
@@ -1128,15 +1166,8 @@ class MapperPlugin(BasePlugin):
     def _stop_begin(self, action: str | None, *, resume: bool) -> None:
         """Send one ``stop`` and wait for the MUD's answer before anything else is sent."""
         self._stop_token += 1
-        self._stop_flight = _StopFlight(self._stop_token, action, resume)
-        if not self._stop_trigger:
-            self._add_trigger(
-                STOP_REPLY_TRIGGER, STOP_REPLY_REGEX, self._trigger_stop_reply, GROUP_STOP
-            )
-            self._stop_trigger = True
-        self.api("plugins.core.triggers:group.toggle.enable")(
-            f"{self.plugin_id}.{GROUP_STOP}", True
-        )
+        self._stop_flight = _StopFlight(self._stop_token, action, resume, self._goto_run)
+        self._stop_listen()
         self._mud(["stop"])
         self.api("libs.asynch:task.add")(
             self._stop_timeout(self._stop_token), f"{self.plugin_id}:stop"
@@ -1147,14 +1178,38 @@ class MapperPlugin(BasePlugin):
         flight, self._stop_flight = self._stop_flight, None
         self._stop_token += 1
         if flight is not None:
-            self.api("plugins.core.triggers:group.toggle.enable")(
-                f"{self.plugin_id}.{GROUP_STOP}", False
-            )
+            self._stop_listen()
         return flight
 
+    def _stop_listen(self) -> None:
+        """Read the cancelled-queue lines while a stop is in flight or a goto is awaited.
+
+        The trigger is added on first use.
+        """
+        if not self._stop_trigger:
+            self._add_trigger(
+                STOP_REPLY_TRIGGER, STOP_REPLY_REGEX, self._trigger_stop_reply, GROUP_STOP
+            )
+            self._stop_trigger = True
+        self.api("plugins.core.triggers:group.toggle.enable")(
+            f"{self.plugin_id}.{GROUP_STOP}",
+            self._stop_flight is not None or self._goto_run is not None,
+        )
+
+    def _end_stopped_goto(self, flight: _StopFlight | None) -> None:
+        """End the goto whose commands a ``stop`` cancelled.
+
+        With no ``stop`` of our own in flight it was typed to the MUD and cancels the goto
+        awaited now. A reply to our own ends only the goto it was sent for.
+        """
+        walk_id = self._goto_run
+        if walk_id is not None and (flight is None or flight.goto == walk_id):
+            self._goto_end(walk_id)
+
     def _trigger_stop_reply(self) -> None:
-        """The MUD answered the stop: wake or stand, then resume, when the stop asked for it."""
+        """The MUD cancelled its queue: end the goto, then wake or stand and resume if asked."""
         flight = self._stop_end()
+        self._end_stopped_goto(flight)
         if flight is None or not flight.resume or flight.action is None:
             return
         self._mud([flight.action])
@@ -1184,7 +1239,66 @@ class MapperPlugin(BasePlugin):
         """End a stop the MUD never answered, without resuming."""
         await asyncio.sleep(STOP_REPLY_TIMEOUT)
         if self._stop_flight is not None and self._stop_flight.token == token:
-            self._stop_end()
+            self._end_stopped_goto(self._stop_end())
+
+    # the end of a goto
+
+    @RegisterToEvent(event_name=EVENT_GOTO_STARTED)
+    def _eventcb_goto_started(self) -> None:
+        """A goto sent its path: echo the marker once the plugin has nothing left to send."""
+        walk_id = self._walk_of(self._record())
+        if walk_id is None:
+            return
+        self._goto_run = walk_id
+        self._goto_echoed = False
+        self._stop_listen()
+        if self._goto_unsent == walk_id:
+            self._goto_end(walk_id)
+        else:
+            self._goto_sent()
+
+    def _goto_sent(self) -> None:
+        """Echo the marker of the awaited goto, once, when no command of it waits here.
+
+        Without a level the right form of echo is not known, so the end is reported at once.
+        """
+        walk_id = self._goto_run
+        if walk_id is None or self._goto_echoed or self._rest_waiting():
+            return
+        if self._stop_flight is not None and self._stop_flight.goto == walk_id:
+            return  # the echo would follow the stop; the reply ends this goto
+        command = goto_end_command(self._gmcp(GMCP_LEVEL), self._goto_load, walk_id)
+        if command is None:
+            self._goto_end(walk_id)
+            return
+        self._goto_echoed = True
+        self._mud([command])
+
+    def _rest_waiting(self) -> bool:
+        """Return True when commands are held behind a portal or a task has yet to send them."""
+        held = self._held_walk
+        return (held is not None and held[1] == self._send_token) or (
+            self._rest_token == self._send_token
+        )
+
+    def _trigger_goto_end(self) -> None:
+        """The marker came back (the line is hidden): end its goto if this load sent it."""
+        matches = self._record().get("matches", {})
+        if matches.get("load") == self._goto_load:
+            self._goto_end(int(matches["walk"]))
+
+    def _goto_end(self, walk_id: int) -> None:
+        """Tell the core mapper the commands of a goto were carried out."""
+        if walk_id == self._goto_run:
+            self._goto_forget()
+        self._mapper_api("goto.end.set")(self.plugin_id, walk_id)
+
+    def _goto_forget(self) -> None:
+        """Stop awaiting a goto, without a word to the core mapper."""
+        if self._goto_run is None:
+            return
+        self._goto_run = None
+        self._stop_listen()
 
     def _walk_state(self) -> dict[str, Any]:
         """Return the state of the core walk."""
@@ -1431,6 +1545,8 @@ class MapperPlugin(BasePlugin):
             # the rest of the goto that is held behind a portal: it follows the held chunks
             self._held_walk = ([*held[0], *plan], held[1])
             return []
+        if walk_id != self._goto_run:
+            self._goto_forget()  # the core mapper replaces its wait with this goto or walk
         self._send_token += 1
         self._held_walk = None
         self._held_id = None
@@ -1441,6 +1557,7 @@ class MapperPlugin(BasePlugin):
                 break
             plan.pop(0)
             if not self._walk_portal(head):
+                self._goto_unsent = walk_id
                 return []
             self._hold_walk(plan, self._send_token)
             return []
@@ -1482,6 +1599,7 @@ class MapperPlugin(BasePlugin):
         self._taken = None
         self._resume_claim = False
         self._resumed_id = None
+        self._goto_forget()
         self._stop_end()
         self._pending_walk = None
         self._assumed_token += 1
@@ -1498,6 +1616,7 @@ class MapperPlugin(BasePlugin):
     ) -> None:
         """Queue the chunks that follow a wait."""
         if chunks:
+            self._rest_token = token
             self.api("libs.asynch:task.add")(
                 self._send_later(chunks, token), f"{self.plugin_id}:walk"
             )
@@ -1510,8 +1629,10 @@ class MapperPlugin(BasePlugin):
             if token != self._send_token:
                 return
             if isinstance(chunk, PortalStep):
+                self._rest_token = None
                 if self._walk_portal(chunk):
                     self._hold_walk(chunks[index + 1 :], token)
+                self._goto_sent()
                 return
             delay, commands = chunk
             if delay:
@@ -1521,6 +1642,8 @@ class MapperPlugin(BasePlugin):
                     return
             if commands:
                 self._mud(commands)
+        self._rest_token = None
+        self._goto_sent()
 
     # continent grid
 
@@ -2921,6 +3044,7 @@ class MapperPlugin(BasePlugin):
         chunks = command_chunks(parts)
         self._cexit_token += 1
         self._send_token += 1
+        self._goto_sent()  # the bump dropped what still waited of a goto
         self._pending_cexit = (str(current), text, requirement, self._cexit_token)
         if chunks[0][1]:
             self._mud(chunks[0][1])

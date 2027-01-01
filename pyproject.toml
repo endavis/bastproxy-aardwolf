@@ -368,6 +368,7 @@ pytest_add_cli_args_test_selection = [
     "tests/test_mapper_areas.py",
     "tests/test_mapper_commands.py",
     "tests/test_mapper_continent.py",
+    "tests/test_mapper_gotoend.py",
     "tests/test_mapper_grid.py",
     "tests/test_mapper_libs.py",
     "tests/test_mapper_mush.py",
