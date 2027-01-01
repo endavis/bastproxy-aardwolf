@@ -336,8 +336,9 @@ def core_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Core
 
     sent: list[str] = []
 
-    def to_mud(data: list[str]) -> MagicMock:
-        sent.extend(data)
+    def to_mud(data: str | list[str]) -> MagicMock:
+        # the core mapper sends each command as one string, the plugin a list of them
+        sent.extend([data] if isinstance(data, str) else data)
         return MagicMock()
 
     for module in (core_module, plugin_module):
