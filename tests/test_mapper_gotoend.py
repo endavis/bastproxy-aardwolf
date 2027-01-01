@@ -268,11 +268,11 @@ def test_waits_hold_the_echo_to_the_end(env: Env, delays: list[float]) -> None:
     assert delays == [2.0]
 
 
-def test_a_wait_dropped_by_a_later_run_still_ends_once(env: Env, delays: list[float]) -> None:
-    """A door after a waiting custom exit drops its rest; the goto still has one echo."""
+def test_a_door_after_a_wait_waits_with_it(env: Env, delays: list[float]) -> None:
+    """A door after a waiting custom exit is opened after the wait; the goto has one echo."""
     send_goto(env, 1, WAIT_STEP, DOOR_N)
     env.run_tasks()
-    assert env.fake.mud == [["open gate", "open n", "n"], echo(1)]
+    assert env.fake.mud == [["open gate"], ["north"], ["open n"], ["n"], echo(1)]
 
 
 def test_a_held_rest_behind_a_portal(env: Env) -> None:

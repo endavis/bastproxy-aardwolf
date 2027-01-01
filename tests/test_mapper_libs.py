@@ -61,6 +61,7 @@ from aardwolf.mapper.libs import (
     route_step,
     serial_arg,
     split_command,
+    step_has_wait,
     step_portal_serial,
     steps_to_commands,
     table_data,
@@ -1067,6 +1068,23 @@ def test_step_portal_serial() -> None:
     assert step_portal_serial({"fromuid": "*", "dir": marker}) == 9
     assert step_portal_serial({"fromuid": "1", "dir": marker}) is None
     assert step_portal_serial({"fromuid": "*", "dir": "n"}) is None
+
+
+@pytest.mark.parametrize(
+    ("command", "waits"),
+    [
+        ("a;wait(2);b", True),
+        ("a;wait(0);b", True),
+        ("enter portal;wait(1.5);say hi", True),
+        ("n", False),
+        ("open n;n", False),
+        (portal_marker(9), False),
+        ("a;wait(x);b", False),
+    ],
+)
+def test_step_has_wait(command: str, waits: bool) -> None:
+    """A `wait(N)` part counts, even one of 0 seconds."""
+    assert step_has_wait({"dir": command}) is waits
 
 
 @pytest.mark.parametrize(

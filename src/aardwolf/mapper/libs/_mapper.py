@@ -617,6 +617,11 @@ def step_portal_serial(step: Mapping[str, Any]) -> int | None:
     return portal_serial(step.get("dir")) if step.get("fromuid") in ANYWHERE else None
 
 
+def step_has_wait(step: Mapping[str, Any]) -> bool:
+    """Return True when the step's command has a `wait(N)` part, even one of 0 seconds."""
+    return any(isinstance(part, float) for part in split_command(str(step.get("dir", ""))))
+
+
 def movement_plan(
     steps: list[dict[str, Any]],
     before: Mapping[tuple[str, str], list[str]] | None = None,
