@@ -28,6 +28,8 @@ from aardwolf.mapper.libs import (
     EVENT_GOTO_STARTED,
     GOTO_END_REGEX,
     GOTO_END_TRIGGER,
+    GOTO_WAIT_REGEX,
+    GOTO_WAIT_TRIGGER,
     STOP_REPLY_REGEX,
     goto_end_command,
 )
@@ -150,6 +152,22 @@ def come_back(env: Env, walk_id: int, *, load: str = LOAD, prefix: str = "") -> 
     env.fake.trigger_regs[GOTO_END_TRIGGER]()
 
 
+def wait_echo(number: int) -> list[str]:
+    """Return the send of the marker echo before a wait."""
+    return [f"echo {{bastproxy wait {LOAD} {number}}}"]
+
+
+def pass_wait(env: Env, number: int = 1) -> None:
+    """Run up to a wait, answer its marker echo, and run the rest."""
+    asyncio.run(env.fake.tasks.pop(0))
+    env.fake.tasks.pop().close()  # the timer of the marker
+    match = re.match(GOTO_WAIT_REGEX, f"{{bastproxy wait {LOAD} {number}}}")
+    assert match is not None
+    env.fake.record = {"trigger_name": GOTO_WAIT_TRIGGER, "matches": match.groupdict()}
+    env.fake.trigger_regs[GOTO_WAIT_TRIGGER]()
+    env.run_tasks()
+
+
 def reply(env: Env, text: str = REPLIES[0]) -> None:
     """The MUD says its queue was cancelled."""
     assert re.match(STOP_REPLY_REGEX, text)
@@ -263,16 +281,16 @@ def test_waits_hold_the_echo_to_the_end(env: Env, delays: list[float]) -> None:
     """No echo goes before the last chunk."""
     send_goto(env, 1, WAIT_STEP)
     assert env.fake.mud == [["open gate"]]
-    env.run_tasks()
-    assert env.fake.mud == [["open gate"], ["north"], echo(1)]
+    pass_wait(env)
+    assert env.fake.mud == [["open gate"], wait_echo(1), ["north"], echo(1)]
     assert delays == [2.0]
 
 
 def test_a_door_after_a_wait_waits_with_it(env: Env, delays: list[float]) -> None:
     """A door after a waiting custom exit is opened after the wait; the goto has one echo."""
     send_goto(env, 1, WAIT_STEP, DOOR_N)
-    env.run_tasks()
-    assert env.fake.mud == [["open gate"], ["north"], ["open n"], ["n"], echo(1)]
+    pass_wait(env)
+    assert env.fake.mud == [["open gate"], wait_echo(1), ["north"], ["open n"], ["n"], echo(1)]
 
 
 def test_a_held_rest_behind_a_portal(env: Env) -> None:

@@ -127,7 +127,9 @@ core `plugins.client.mapper`, so loading it loads them too.
   A run of one step is sent as the bare direction. Any other step, such as `enter aylor` or a custom
   exit, is split on `;` and each part is sent as a command. A `wait(N)` part (N seconds, up to 40,
   fractions allowed) ends the commands sent now: the ones after it are sent N seconds later, with
-  the client told `Mapper: waiting N seconds`. A new movement, a walk that is stopped, cleared or
+  the client told `Mapper: waiting N seconds`. A walk and a `cexit` recording count the seconds
+  from when they send the commands before the wait. A `goto` counts them from when the game has
+  carried those commands out (see **A wait in a goto**). A new movement, a walk that is stopped, cleared or
   fails (`ev_plugins.client.mapper_walk_failed`), a stop (see **Stop** below), a run that stops the
   old one (see **A new run stops the old one**), a disconnect and an
   unload drop the commands still waiting. A `stop` during a `cexit` also ends its recording.
@@ -226,6 +228,31 @@ core `plugins.client.mapper`, so loading it loads them too.
       the goto ends when the wait for it ends.
     - **No level.** When the GMCP level is missing or not a number, no echo is sent, since the
       wrong form could show the marker to others. The goto is reported as ended at once.
+- **A wait in a goto.** As in the original, the seconds of a `wait(N)` start after the game has
+  carried out the commands before it
+  ([#487](https://github.com/endavis/bastproxy-aardwolf/issues/487)). This is not tried in the
+  real game.
+    - **The echo.** The plugin holds the rest of the path and sends
+      `echo {bastproxy wait <load> <number>}`, or `echo self` from level 202, behind the commands
+      before the wait. The seconds, and `Mapper: waiting N seconds`, start when it comes back. The
+      line is hidden as the end marker is. Each wait has its own number, so an old echo starts
+      nothing.
+    - **At once.** The seconds start at once in a walk, in a `cexit` recording, with no known
+      level and for `wait(0)`.
+    - **Dropped.** What drops waiting commands, such as `stop`, a new run, a disconnect or an
+      unload, drops a held wait too.
+    - **Cancelled queue.** While a wait is held, `-- Input Cancelled --` with no `stop` of the
+      mapper unanswered means the echo was cancelled too: the goto ends, the rest is dropped and
+      the client is told `Mapper: the game cancelled its queue; the goto stops`. A late reply to
+      an old `stop` looks the same. `There are no commands in your queue to cancel.` changes
+      nothing here. Once the seconds run, either line ends the goto but the rest is still sent,
+      and a later wait starts at once.
+    - **No answer.** After 30 seconds with no echo and no new room, the goto ends, the rest is
+      dropped and the client is told `Mapper: the game did not answer before a wait; the goto
+      stops`. Each new room with a number starts the 30 seconds again. The next run sends `stop`
+      first, unless a new room came since. On the
+      way to the Aylor recall room for a speedwalk, that way's own limit of 20 seconds ends the
+      speedwalk first.
 - **Disconnect.** Clears the current room and the pending area requests.
 
 ### Map markers and terrain colours
@@ -592,6 +619,8 @@ with `noprompt` on or off.
   It is not known whether the
   live game answers `echo` while you are asleep, fighting, writing a note or in an editor; where it
   takes input as text, the marker lands in that text, as the commands of the goto do.
+- The echo before a wait in a goto has the same limits. When it is not read, the goto ends after
+  30 seconds with no new room.
 - A walk step the MUD refused, with no new room since, still counts as under way: the next goto,
   walk, `cexit` or speedwalk sends one `stop` that has nothing to cancel and waits for its reply.
 - The nine not-ready lines are taken from the original plugin, and their wording on the live MUD is
@@ -991,8 +1020,8 @@ Here the map is the web client's **Local Map** window.
 | `stand` before a run when sleeping or resting | X 2365 | after the MUD refuses the move | [#461](https://github.com/endavis/bastproxy-aardwolf/issues/461) |
 | The lines that say you cannot move, and GMCP `room.wrongdir`, stop the run | X 792, 5523 | the same, only during a run, and some resume it | approved in [#361](https://github.com/endavis/bastproxy-aardwolf/issues/361) |
 | The route with the fewest rooms | X 3001 | the cheapest route; each exit costs 1 unless set | approved in [core #754](https://github.com/endavis/bastproxy/issues/754) |
-| `wait(N)` in a custom exit | X 2471 | the seconds start when the commands before the wait are sent; in the original, when the game has carried them out | [#487](https://github.com/endavis/bastproxy-aardwolf/issues/487) |
-| `stop` while a goto is behind a `wait(N)` | X 2451, 2471 | the commands behind the wait are not sent | approved in [#437](https://github.com/endavis/bastproxy-aardwolf/issues/437) |
+| `wait(N)` in a custom exit | X 2471 | in a `goto` the seconds start when the game has carried out the commands before the wait, as in the original; a `cexit` recording counts from when it sends them, and a `goto` with no echo and no new room for 30 seconds ends, where the original waits on | approved in [#487](https://github.com/endavis/bastproxy-aardwolf/issues/487) |
+| `stop` while a goto is behind a `wait(N)` | X 2451, 2471 | the commands behind the wait are not sent; a `stop` typed to the game drops them while the echo is awaited, and not once the seconds run | approved in [#437](https://github.com/endavis/bastproxy-aardwolf/issues/437) |
 | A run goes on whatever room a portal lands in | none | a `goto` stops in a room that is not the portal's, and can be resumed | approved in [#436](https://github.com/endavis/bastproxy-aardwolf/issues/436) |
 | No time limit for a portal | none | 5 seconds without a new room ends it | approved in [#436](https://github.com/endavis/bastproxy-aardwolf/issues/436) |
 | Portals and exits need your level; portals count 10 levels per tier | X 3075 | the same | same |

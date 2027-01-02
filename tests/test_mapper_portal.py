@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from mapper_core import PORTAL, CoreWorld, _info, core_world
+from test_mapper_gotowait import wait_back
 from test_mapper_plugin import PLUGIN_ID
 
 from aardwolf.mapper.libs import (
@@ -64,7 +65,7 @@ def said(world: CoreWorld) -> list[str]:
 
 def marked(sent: list[str]) -> list[str]:
     """Return what was sent with the goto end marker shortened to ``echo``."""
-    return ["echo" if line.startswith("echo ") else line for line in sent]
+    return ["echo" if "{bastproxy goto " in line else line for line in sent]
 
 
 def assert_dropped(world: CoreWorld, before: list[str]) -> None:
@@ -235,6 +236,8 @@ def test_a_portal_behind_a_wait_counts_from_enter(
     go(world, "goto 22")
     assert timers(world) == 0
     world.move("7")
+    world.run("walk", monkeypatch)
+    wait_back(world)
     world.run("walk", monkeypatch)
     assert world.mud[-1] == "enter"
     assert timers(world) == 1
