@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798892367463,
+  "lastUpdate": 1798901993446,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -8397,6 +8397,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 3.236959794564035e-7",
             "extra": "mean: 3.4651384355449193 usec\nrounds: 148589"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "60bad801931c8d2aec076e845d3354b167510b5e",
+          "message": "chore: synchronize with pyproject-template 7accfe9 (merges PR #497, addresses #496)\n\nMoves the recorded template commit from 30fef38 to 7accfe9. Nothing\nunder src/ changes.\n\nTemplate improvements taken:\n- Coverage gate for the package alone, set to 95 here\n  (endavis/pyproject-template#1552)\n- Pull request check that a mutation run can start, and a memory limit\n  for its processes (endavis/pyproject-template#1556,\n  endavis/pyproject-template#1555)\n- The source distribution holds only the package and its metadata\n  (endavis/pyproject-template#1549)\n- package_wheel_check compares the wheel's version and data files\n  (endavis/pyproject-template#1550)\n- Only v tags count as version tags (endavis/pyproject-template#1544)\n- Time limit on every workflow job, and CI and CodeQL runs grouped by\n  pull request number (endavis/pyproject-template#1545,\n  endavis/pyproject-template#1541)\n- ci-complete accepts a skipped coverage job only on a full-matrix run\n  (endavis/pyproject-template#1540)\n- Fork pull request approval policy in the repository settings file\n  (endavis/pyproject-template#1580)\n- merge-pr merges from the main checkout when run in a worktree\n  (endavis/pyproject-template#1567)\n- griffe as a direct dev dependency, 1.15.0 to 2.5.0\n  (endavis/pyproject-template#1537)\n- Command hook parsing, and doc command and import checks\n\nProject adaptations:\n- The mutation start check runs on changes to tests/ and docs/plugins/\n- The fake setting.add in tests/test_config_plugin.py has a precise\n  signature instead of a suppressed ANN401\n\nRemoves docs/deployment/, which the template dropped.\n\nAddresses #496\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sbiVYr6h2fEM3ZC4gX\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-02T14:59:11Z",
+          "tree_id": "5323968237f989d146d3fabc18b01e6e33d8a213",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/60bad801931c8d2aec076e845d3354b167510b5e"
+        },
+        "date": 1798901992333,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4964767.677046854,
+            "unit": "iter/sec",
+            "range": "stddev: 1.6033389756645393e-8",
+            "extra": "mean: 201.4192939224944 nsec\nrounds: 51779"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 257469.98878802347,
+            "unit": "iter/sec",
+            "range": "stddev: 5.144182088441276e-7",
+            "extra": "mean: 3.8839478135189793 usec\nrounds: 139471"
           }
         ]
       }
