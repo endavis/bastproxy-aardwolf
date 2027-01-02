@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798849674012,
+  "lastUpdate": 1798891064052,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -8321,6 +8321,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.701378967072378e-7",
             "extra": "mean: 3.890205494262411 usec\nrounds: 137325"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "88a6733a99c245c78d4a923402cd8457ea3b5563",
+          "message": "fix(mobk): end a fight that stops without a kill (merges PR #494, addresses #493)\n\nWhen the mob left, or the character died or recalled, the fight stayed\nopen and the next kill got the old mob's name and damage. A fight now\nends at the prompt after GMCP reports no enemy, unless an experience\nline came first. Its damage is kept only for a mob of the same name\nfought next.\n\nAddresses #493\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-02T11:57:06Z",
+          "tree_id": "ce5f3d5d0d97a9f5e5b4fddb4fac885ac65f1347",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/88a6733a99c245c78d4a923402cd8457ea3b5563"
+        },
+        "date": 1798891062738,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5644284.611444578,
+            "unit": "iter/sec",
+            "range": "stddev: 1.4337350563270245e-8",
+            "extra": "mean: 177.1703712410887 nsec\nrounds: 56190"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 272407.7838277443,
+            "unit": "iter/sec",
+            "range": "stddev: 3.999698275769469e-7",
+            "extra": "mean: 3.670967055157076 usec\nrounds: 143042"
           }
         ]
       }
