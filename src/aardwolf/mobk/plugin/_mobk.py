@@ -98,9 +98,9 @@ class MobkPlugin(BasePlugin):
             "mobk_vorpal": self._trigger_vorpal,
             "mobk_assassin": self._trigger_assassinate,
             "mobk_deathblow": self._trigger_deathblow,
-            "mobk_slit": self._trigger_finisher("slit"),
-            "mobk_disintegrate": self._trigger_finisher("disintegrate"),
-            "mobk_banish": self._trigger_finisher("banishment"),
+            "mobk_slit": self._trigger_slit,
+            "mobk_disintegrate": self._trigger_disintegrate,
+            "mobk_banish": self._trigger_banish,
             "mobk_damage": self._trigger_damage,
             "mobk_damage2": self._trigger_damage,
             "mobk_bsincombat": self._trigger_backstab,
@@ -287,19 +287,27 @@ class MobkPlugin(BasePlugin):
         self.kill["name"] = name
         self.kill["deathblow"] = 1
 
-    def _trigger_finisher(self, flag: str) -> Callable[[], None]:
-        """Return the callback of a kill with no corpse, which raises the kill at once."""
+    def _trigger_slit(self) -> None:
+        """A slit throat."""
+        self._finisher("slit")
 
-        def callback() -> None:
-            name = self._matches().get("name", "")
-            if self._finisher_starts_new_kill(flag, name):
-                self._raise_kill()
-            self.kill["name"] = name
-            self.kill[flag] = 1
-            self._mark_pending()
+    def _trigger_disintegrate(self) -> None:
+        """A disintegration."""
+        self._finisher("disintegrate")
+
+    def _trigger_banish(self) -> None:
+        """A banishment."""
+        self._finisher("banishment")
+
+    def _finisher(self, flag: str) -> None:
+        """A kill with no corpse, which is raised at once."""
+        name = self._matches().get("name", "")
+        if self._finisher_starts_new_kill(flag, name):
             self._raise_kill()
-
-        return callback
+        self.kill["name"] = name
+        self.kill[flag] = 1
+        self._mark_pending()
+        self._raise_kill()
 
     # damage
 

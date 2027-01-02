@@ -69,15 +69,17 @@ class NoexpPlugin(BasePlugin):
 
     def _trigger_callbacks(self) -> dict[str, Callable[[], None]]:
         """Return the callback of each trigger, by trigger name."""
-        return {spec.name: self._state_callback(spec.noexp) for spec in TRIGGERS}
+        return {
+            spec.name: self._trigger_on if spec.noexp else self._trigger_off for spec in TRIGGERS
+        }
 
-    def _state_callback(self, noexp: bool) -> Callable[[], None]:
-        """Return a callback that sets the state to ``noexp``."""
+    def _trigger_on(self) -> None:
+        """A line that says noexp is on."""
+        self._set_state(True)
 
-        def callback() -> None:
-            self._set_state(noexp)
-
-        return callback
+    def _trigger_off(self) -> None:
+        """A line that says noexp is off."""
+        self._set_state(False)
 
     def _auto(self) -> bool:
         """Return the auto setting."""

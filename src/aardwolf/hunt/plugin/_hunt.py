@@ -94,20 +94,9 @@ class HuntPlugin(BasePlugin):
         self._state.command = f"{self._prefix()}.{self.plugin_id.removeprefix('plugins.')}"
         for spec in NEXT_TRIGGERS:
             self._add_trigger(spec, self._trigger_next)
-        for spec in DONE_TRIGGERS:
-            self._add_trigger(
-                spec,
-                self._named_callback(
-                    f"_trigger_done_{spec.name}", self._trigger_done, DONE_NAMES[spec.name]
-                ),
-            )
-        for spec in DOOR_TRIGGERS:
-            self._add_trigger(
-                spec,
-                self._named_callback(
-                    f"_trigger_door_{spec.name}", self._trigger_door, DOOR_NAMES[spec.name]
-                ),
-            )
+        callbacks = self._trigger_callbacks()
+        for spec in (*DONE_TRIGGERS, *DOOR_TRIGGERS):
+            self._add_trigger(spec, callbacks[spec.name])
         # aliases may already be loaded, so no later event would add them
         self._add_aliases()
 
@@ -132,22 +121,21 @@ class HuntPlugin(BasePlugin):
         separator = getattr(self.api, "command_separator", "")
         return separator if isinstance(separator, str) else ""
 
-    @staticmethod
-    def _named_callback(
-        name: str, method: Callable[[str], None], argument: str
-    ) -> Callable[[], None]:
-        """Return a plain function that calls ``method(argument)``, named ``name``.
+    def _trigger_callbacks(self) -> dict[str, Callable[[], None]]:
+        """Return the callback of each done and door trigger, by trigger name.
 
-        The core event system keys a callback on its ``__name__``, which a ``functools.partial``
-        does not have (#392).
+        They are bound methods, so core knows their owner and removes them on an unload.
         """
-
-        def callback() -> None:
-            method(argument)
-
-        callback.__name__ = name
-        callback.__qualname__ = name
-        return callback
+        return {
+            "hunt_ishere": self._trigger_ishere,
+            "hunt_nopath": self._trigger_nopath,
+            "hunt_cpmob": self._trigger_cpmob,
+            "hunt_notinarea": self._trigger_notinarea,
+            "hunt_nopass": self._trigger_nopass,
+            "hunt_doorclose": self._trigger_doorclose,
+            "hunt_nokey": self._trigger_nokey,
+            "hunt_dooropen": self._trigger_dooropen,
+        }
 
     def _add_trigger(self, spec: TriggerSpec, func: Callable[[], None]) -> None:
         """Add a trigger in its group and register its callback."""
@@ -314,6 +302,38 @@ class HuntPlugin(BasePlugin):
         """A door line."""
         if self._claim():
             self._apply(self._sync().opendoor(name))
+
+    def _trigger_ishere(self) -> None:
+        """The mob is here."""
+        self._trigger_done(DONE_NAMES["hunt_ishere"])
+
+    def _trigger_nopath(self) -> None:
+        """There is no path to the mob."""
+        self._trigger_done(DONE_NAMES["hunt_nopath"])
+
+    def _trigger_cpmob(self) -> None:
+        """The mob cannot be hunted."""
+        self._trigger_done(DONE_NAMES["hunt_cpmob"])
+
+    def _trigger_notinarea(self) -> None:
+        """The mob is not in the area."""
+        self._trigger_done(DONE_NAMES["hunt_notinarea"])
+
+    def _trigger_nopass(self) -> None:
+        """Magical wards block the way."""
+        self._trigger_door(DOOR_NAMES["hunt_nopass"])
+
+    def _trigger_doorclose(self) -> None:
+        """A door is closed."""
+        self._trigger_door(DOOR_NAMES["hunt_doorclose"])
+
+    def _trigger_nokey(self) -> None:
+        """A door is locked and there is no key."""
+        self._trigger_door(DOOR_NAMES["hunt_nokey"])
+
+    def _trigger_dooropen(self) -> None:
+        """A door was opened."""
+        self._trigger_door(DOOR_NAMES["hunt_dooropen"])
 
     def _where_line(self) -> None:
         """A line while the where reply is awaited."""
