@@ -119,7 +119,8 @@ core `plugins.client.mapper`, so loading it loads them too.
 - **Requirement.** An exit requirement is `{"level": n, "tier": t}`, each key optional. The exit is
   allowed when the character tier, from GMCP `char.base.tier`, is at least `tier` and the level, from
   `char.status.level`, is at least `level`. For an exit from `*` or `**` (a portal or an
-  anywhere command), the level counts as `level + 10 * tier`. An unknown level counts as 201 and an
+  anywhere command), the level counts as `level + 10 * tier`, so a plain exit and a portal with the
+  same level are judged separately. An unknown level counts as 201 and an
   unknown tier as 0. A requirement that is not a dict of ints blocks the exit. Other keys, such as
   `serial`, `door` and `warded`, are ignored by this check.
 - **Movement.** Plain directions (`n s e w u d`) are joined into `run` speedwalks, as in `run 3n2e`.
