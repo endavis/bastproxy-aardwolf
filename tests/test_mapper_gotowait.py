@@ -16,6 +16,8 @@ from aardwolf.mapper.libs import (
     EVENT_GOTO_STARTED,
     GOTO_END_REGEX,
     GOTO_END_TRIGGER,
+    GOTO_WAIT_REGEX,
+    GOTO_WAIT_TRIGGER,
     portal_marker,
 )
 
@@ -42,6 +44,42 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[CoreWorld
 def marker(walk_id: int) -> str:
     """Return the marker echo of a goto."""
     return f"echo {{bastproxy goto {LOAD} {walk_id}}}"
+
+
+def wait_marker(number: int) -> str:
+    """Return the marker echo sent before a wait."""
+    return f"echo {{bastproxy wait {LOAD} {number}}}"
+
+
+def wait_back(world: CoreWorld) -> None:
+    """The MUD answers the marker echo before a wait, the last command sent."""
+    match = re.match(GOTO_WAIT_REGEX, world.mud[-1][world.mud[-1].find("{") :])
+    assert match is not None
+    world.records.append({"trigger_name": GOTO_WAIT_TRIGGER, "matches": match.groupdict()})
+    try:
+        world.fake.trigger_regs[GOTO_WAIT_TRIGGER]()
+    finally:
+        world.records.pop()
+
+
+def with_wait_markers(sent: list[str]) -> list[str]:
+    """Return a list of sends with its wait marker before each wait."""
+    made: list[str] = []
+    number = 0
+    for command in sent:
+        if command.startswith("|"):
+            number += 1
+            made.append(wait_marker(number))
+        made.append(command)
+    return made
+
+
+def run_through_waits(world: CoreWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the walk tasks, answering the marker before each wait."""
+    run_tasks(world, monkeypatch)
+    while world.plugin._wait_held():
+        wait_back(world)
+        run_tasks(world, monkeypatch)
 
 
 def run_tasks(world: CoreWorld, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -158,11 +196,11 @@ def send_path(world: CoreWorld, steps: tuple[Step, ...]) -> int:
 def drain(world: CoreWorld, monkeypatch: pytest.MonkeyPatch) -> None:
     """Run the tasks and land after each portal until nothing is held."""
     landings = iter(LANDINGS)
-    run_tasks(world, monkeypatch)
+    run_through_waits(world, monkeypatch)
     while world.plugin._held_walk is not None:
         world.mud.append("[land]")
         world.move(next(landings))
-        run_tasks(world, monkeypatch)
+        run_through_waits(world, monkeypatch)
 
 
 @pytest.mark.parametrize("name", PATHS)
@@ -177,7 +215,7 @@ def test_the_order_of_a_path(world: CoreWorld, monkeypatch: pytest.MonkeyPatch, 
     assert world.mud[-1] == marker(walk_id)
     sent = world.mud[:-1]
     assert sent[: len(at_once)] == at_once
-    assert sent[len(at_once) :] == later
+    assert sent[len(at_once) :] == with_wait_markers(later)
     assert [c for c in first if c != marker(walk_id)] == at_once
     come_back(world, walk_id)
     assert ended == [walk_id]
@@ -193,9 +231,9 @@ def test_the_goto_of_the_issue(
     ended = goto_ends(world, monkeypatch)
     walk_id = goto(world, "11")
     assert world.mud == ["open door"]
-    run_tasks(world, monkeypatch)
+    run_through_waits(world, monkeypatch)
     moves = ["open e", "e"] if door else ["e"]
-    assert world.mud == ["open door", "|2", "jump", *moves, marker(walk_id)]
+    assert world.mud == ["open door", wait_marker(1), "|2", "jump", *moves, marker(walk_id)]
     come_back(world, walk_id)
     assert ended == [walk_id]
 
@@ -255,11 +293,12 @@ def test_a_new_goto_with_its_own_wait_and_door(
     reply(world)
     world.search()
     walk_id: int = world.core._walk_id
-    run_tasks(world, monkeypatch)
+    run_through_waits(world, monkeypatch)
     assert world.mud == [
         "open door",
         "stop",
         "knock",
+        wait_marker(1),
         "|3",
         "climb",
         "open e",
@@ -271,11 +310,11 @@ def test_a_new_goto_with_its_own_wait_and_door(
 def test_a_refused_portal_after_a_wait(world: CoreWorld, monkeypatch: pytest.MonkeyPatch) -> None:
     """The kept open and the move behind the portal are never sent."""
     walk_id = send_path(world, (W, P, E))
-    run_tasks(world, monkeypatch)
+    run_through_waits(world, monkeypatch)
     world.fake.trigger_regs["noportal"]()
     world.move("3")
     run_tasks(world, monkeypatch)
-    assert world.mud == ["open door", "|2", "jump", "enter", marker(walk_id)]
+    assert world.mud == ["open door", wait_marker(1), "|2", "jump", "enter", marker(walk_id)]
 
 
 def test_a_walk_over_the_same_map(world: CoreWorld, monkeypatch: pytest.MonkeyPatch) -> None:

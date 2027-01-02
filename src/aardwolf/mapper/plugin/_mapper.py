@@ -97,6 +97,9 @@ from ..libs import (
     GMCP_TIER,
     GOTO_END_REGEX,
     GOTO_END_TRIGGER,
+    GOTO_WAIT_REGEX,
+    GOTO_WAIT_TIMEOUT,
+    GOTO_WAIT_TRIGGER,
     GRID_CANCEL_COMMANDS,
     GRID_CANDIDATES,
     GRID_MAX_RESTARTS,
@@ -193,6 +196,7 @@ from ..libs import (
     expand_route,
     filter_entries,
     goto_end_command,
+    goto_wait_command,
     grid_cell,
     is_cexit,
     is_learnable,
@@ -356,6 +360,19 @@ class _PortalWait:
     walking: bool
 
 
+@dataclass
+class _GotoWait:
+    """The rest of a goto held until the marker before a wait comes back (#487).
+
+    ``chunks`` starts with the chunk that waits. The record counts only while ``send_token``
+    is the current one.
+    """
+
+    number: int
+    chunks: Sequence[tuple[float, list[str]] | PortalStep]
+    send_token: int
+
+
 class MapperPlugin(BasePlugin):
     """Give the core mapper the rooms, areas and walking rules of Aardwolf."""
 
@@ -390,6 +407,10 @@ class MapperPlugin(BasePlugin):
         self._goto_unsent: int | None = None
         self._rest_token: int | None = None
         self._goto_load = uuid4().hex[:8]
+        # the rest held before a wait, the token of its timer and the number of its marker
+        self._goto_wait: _GotoWait | None = None
+        self._goto_wait_token = 0
+        self._goto_wait_number = 0
         # (walk_id, opens kept back) from the first item portal or wait(N) of a goto's path
         self._after_portal: tuple[int, dict[tuple[str, str], list[str]]] | None = None
         self._closed: frozenset[str] = frozenset()
@@ -595,9 +616,9 @@ class MapperPlugin(BasePlugin):
 
     @RegisterPluginHook("after_load")
     def _phook_goto_end(self) -> None:
-        """Tell the core mapper that the end of each goto is reported, and hide its marker.
+        """Tell the core mapper that the end of each goto is reported, and hide the markers.
 
-        The trigger is always on, so a late echo is hidden as well. Also register the callback
+        The triggers are always on, so a late echo is hidden as well. Also register the callback
         that holds a new goto or walk until the run under way has stopped.
         """
         self._mapper_api("goto.end.register")(self.plugin_id)
@@ -606,6 +627,14 @@ class MapperPlugin(BasePlugin):
             GOTO_END_TRIGGER,
             GOTO_END_REGEX,
             self._trigger_goto_end,
+            omit=True,
+            priority=1,
+            stopevaluating=True,
+        )
+        self._add_trigger(
+            GOTO_WAIT_TRIGGER,
+            GOTO_WAIT_REGEX,
+            self._trigger_goto_wait,
             omit=True,
             priority=1,
             stopevaluating=True,
@@ -705,6 +734,8 @@ class MapperPlugin(BasePlugin):
             return
         room = self._store_room(uid, info)
         self._step_open = False
+        if self._wait_held():
+            self._goto_wait_listen()  # the character is still on the way
         self._finish_cexit(uid)
         self._learn_arrived(uid)
         self._portal_arrived(uid)
@@ -1542,6 +1573,9 @@ class MapperPlugin(BasePlugin):
     def _trigger_stop_reply(self) -> None:
         """The MUD cancelled its queue: end the goto, then wake or stand and resume if asked."""
         flight = self._stop_end()
+        if flight is None and self._wait_held():
+            self._goto_wait_cancelled()
+            return
         self._answer_run()
         self._end_stopped_goto(flight)
         self._release_waiter()
@@ -1624,11 +1658,92 @@ class MapperPlugin(BasePlugin):
         self._mud([command])
 
     def _rest_waiting(self) -> bool:
-        """Return True when commands are held behind a portal or a task has yet to send them."""
+        """Return True when commands are held, or a task has yet to send them."""
         held = self._held_walk
-        return (held is not None and held[1] == self._send_token) or (
-            self._rest_token == self._send_token
+        return (
+            (held is not None and held[1] == self._send_token)
+            or self._rest_token == self._send_token
+            or self._wait_held()
         )
+
+    # a wait in a goto (#487)
+
+    def _wait_held(self) -> bool:
+        """Return True when the rest of the current goto is held before a wait."""
+        held = self._goto_wait
+        return held is not None and held.send_token == self._send_token
+
+    def _hold_wait(
+        self, chunks: Sequence[tuple[float, list[str]] | PortalStep], token: int
+    ) -> bool:
+        """Hold the rest of an awaited goto and echo a marker behind what was sent.
+
+        False when no marker can be used, so the seconds start at once: no goto is awaited,
+        its end marker is out, or the level is not known.
+        """
+        if self._goto_run is None or self._goto_echoed:
+            return False
+        number = self._goto_wait_number + 1
+        command = goto_wait_command(self._gmcp(GMCP_LEVEL), self._goto_load, number)
+        if command is None:
+            return False
+        self._goto_wait_number = number
+        self._goto_wait = _GotoWait(number, chunks, token)
+        self._mud([command])
+        self._goto_wait_listen()
+        return True
+
+    def _goto_wait_listen(self) -> None:
+        """Start the time the marker has to come back, dropping an older timer."""
+        self._goto_wait_token += 1
+        self.api("libs.asynch:task.add")(
+            self._goto_wait_timeout(self._goto_wait_token), f"{self.plugin_id}:gotowait"
+        )
+
+    def _trigger_goto_wait(self) -> None:
+        """The marker before a wait came back (the line is hidden): start the seconds."""
+        matches = self._record().get("matches", {})
+        held = self._goto_wait
+        if held is None or not self._wait_held():
+            return
+        if matches.get("load") != self._goto_load or int(matches["number"]) != held.number:
+            return
+        self._goto_wait_token += 1  # the wait may be longer than the timer
+        self._goto_wait = None
+        self._send_rest(held.chunks, held.send_token, counted=True)
+
+    async def _goto_wait_timeout(self, token: int) -> None:
+        """Give up on a marker that did not come back and brought no new room."""
+        await asyncio.sleep(GOTO_WAIT_TIMEOUT)
+        if token != self._goto_wait_token or not self._wait_held():
+            return
+        walk_id = self._goto_run
+        self._goto_wait = None
+        self._halt_run("no answer before a wait")
+        self._client(["Mapper: the game did not answer before a wait; the goto stops"])
+        self._restore_portal()
+        # commands may still be queued, so the next run stops them first
+        self._step_open = True
+        if walk_id is not None:
+            self._goto_end(walk_id)
+
+    def _goto_wait_cancelled(self) -> None:
+        """A cancelled-queue line with no ``stop`` of ours, while a goto is held before a wait.
+
+        A cancelled queue took the marker with it, so the goto ends. With nothing to cancel,
+        the goto stays held.
+        """
+        line = self._record().get("line")
+        if str(getattr(line, "noansi", line)) != "-- Input Cancelled --":
+            return
+        walk_id = self._goto_run
+        self._goto_wait = None
+        self._halt_run("stopped")
+        self._answer_run()
+        self._restore_portal()
+        self._client(["Mapper: the game cancelled its queue; the goto stops"])
+        if walk_id is not None:
+            self._goto_end(walk_id)
 
     def _trigger_goto_end(self) -> None:
         """The marker came back (the line is hidden): end its goto if this load sent it."""
@@ -1978,19 +2093,31 @@ class MapperPlugin(BasePlugin):
         SendDataDirectlyToMud(NetworkData(commands, owner_id=f"{self.plugin_id}:walk"))()
 
     def _send_rest(
-        self, chunks: Sequence[tuple[float, list[str]] | PortalStep], token: int
+        self,
+        chunks: Sequence[tuple[float, list[str]] | PortalStep],
+        token: int,
+        *,
+        counted: bool = False,
     ) -> None:
         """Queue the chunks that follow a wait."""
         if chunks:
             self._rest_token = token
             self.api("libs.asynch:task.add")(
-                self._send_later(chunks, token), f"{self.plugin_id}:walk"
+                self._send_later(chunks, token, counted=counted), f"{self.plugin_id}:walk"
             )
 
     async def _send_later(
-        self, chunks: Sequence[tuple[float, list[str]] | PortalStep], token: int
+        self,
+        chunks: Sequence[tuple[float, list[str]] | PortalStep],
+        token: int,
+        *,
+        counted: bool = False,
     ) -> None:
-        """Send each chunk after its delay, unless a newer walk or a cancel came first."""
+        """Send each chunk after its delay, unless a newer walk or a cancel came first.
+
+        In a goto, a chunk with a delay is held until the game has carried out what came
+        before it. ``counted`` is True when that was done for the first chunk.
+        """
         for index, chunk in enumerate(chunks):
             if token != self._send_token:
                 return
@@ -2001,6 +2128,9 @@ class MapperPlugin(BasePlugin):
                 self._goto_sent()
                 return
             delay, commands = chunk
+            if delay and not (counted and index == 0) and self._hold_wait(chunks[index:], token):
+                self._rest_token = None
+                return
             if delay:
                 self._client([f"Mapper: waiting {delay:g} seconds"])
                 await asyncio.sleep(delay)
