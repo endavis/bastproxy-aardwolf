@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798848112648,
+  "lastUpdate": 1798848762904,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -8245,6 +8245,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 5.563145690975124e-7",
             "extra": "mean: 3.894837406556192 usec\nrounds: 136706"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "336cc06d2f83e4210d13f615cfa1f78334f5f897",
+          "message": "fix(mapper): judge a room exit and a portal with the same level separately (merges PR #491, addresses #438)\n\n* chore: update bastproxy to 5b1eb475\n\nIt asks the requirement callback separately for room exits, portals and\nrecalls.\n\nAddresses #438\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n* fix(mapper): judge a room exit and a portal with the same level separately\n\nA portal or recall counts ten levels per tier and a room exit does not,\nbut the core mapper used one answer for both. The locked core now keeps\nthem apart. Add tests through the real core mapper and say so in the\ndocs.\n\nAddresses #438\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\n---------\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-02T00:12:01Z",
+          "tree_id": "d6761b23cc1a3862a9d785769d1254d518896756",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/336cc06d2f83e4210d13f615cfa1f78334f5f897"
+        },
+        "date": 1798848762396,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 3990362.554599277,
+            "unit": "iter/sec",
+            "range": "stddev: 1.587259376154657e-8",
+            "extra": "mean: 250.603795098118 nsec\nrounds: 41161"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 212123.65111245363,
+            "unit": "iter/sec",
+            "range": "stddev: 4.836201323587593e-7",
+            "extra": "mean: 4.714231509573007 usec\nrounds: 110084"
           }
         ]
       }
