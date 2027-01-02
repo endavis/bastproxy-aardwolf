@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798891064052,
+  "lastUpdate": 1798892367463,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -8359,6 +8359,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 3.999698275769469e-7",
             "extra": "mean: 3.670967055157076 usec\nrounds: 143042"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4b867897d8aee24d784af8ad1a4373432f870b03",
+          "message": "feat(mapper): start a wait in a goto when the game has carried out the commands before it (merges PR #495, addresses #487)\n\nThe seconds of a wait(N) started when the commands before it were sent,\nso after a long run the next command could come too soon. A goto now\nsends a hidden echo before the wait and starts the seconds when it comes\nback, as the original does. With no echo and no new room for 30 seconds\nthe goto stops with a message.\n\nAddresses #487\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-02T12:18:50Z",
+          "tree_id": "c23d0ab12ba2d7e31729990aeb881b3cb803242c",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/4b867897d8aee24d784af8ad1a4373432f870b03"
+        },
+        "date": 1798892366260,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5984640.86854048,
+            "unit": "iter/sec",
+            "range": "stddev: 3.935060583981457e-8",
+            "extra": "mean: 167.0944041532567 nsec\nrounds: 62407"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 288588.758746876,
+            "unit": "iter/sec",
+            "range": "stddev: 3.236959794564035e-7",
+            "extra": "mean: 3.4651384355449193 usec\nrounds: 148589"
           }
         ]
       }
