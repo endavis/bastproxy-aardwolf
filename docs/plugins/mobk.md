@@ -45,14 +45,31 @@ which asks the MUD for the GMCP `char` module. Loading the plugin loads `connect
   below). A fight begins with the first of a GMCP enemy, a `mobk_switch` line, a damage line, an
   in-combat backstab, a vorpal or a finisher. Opening a kill, by a fight or by an experience line
   with no fight, drops the name and gold of anything looted before it. A flee, a
-  retreat or a disconnect ends the fight without a kill. A fight that ends in any other way, such as
-  the mob leaving, stays open, and its name, gold and damage go to the next kill.
+  retreat, a disconnect or an empty GMCP enemy ends the fight without a kill (see **A fight with no
+  kill**).
+- **A fight with no kill.** The mob may leave, you may die or recall, or someone else may get the
+  kill. The game then reports no enemy. The fight does not end at once: it ends at the next prompt.
+    - An experience or finisher line before that prompt makes it a normal kill, with its name, gold,
+      flags and damage. Within one prompt the order of the empty enemy and that line does
+      not matter. An experience line after that prompt is a kill with no fight: it gets its name
+      from the corpse.
+    - The same enemy reported again before the prompt keeps the fight open.
+    - Another enemy reported before the prompt is the next fight. It opens at the prompt, with the
+      damage already seen on that mob.
+    - This applies only when GMCP named an enemy in the fight. Other fights stay open. So does a
+      fight whose mob leaves while GMCP goes straight to the name of another enemy.
+
+  The ended fight's gold and flags are dropped. Its damage, immunities and start time are set
+  aside. If the next named mob has the same name, ignoring case, they count for it too, so a mob
+  you chase down keeps its damage. A fight that gets the name of another mob, a raised kill, a flee, a retreat or a
+  disconnect drops them.
 - **The mob.** GMCP `char.status.enemy` sets the name when none is set and the kill is not pending (once the
   mob is dead, the enemy is already the next mob). It replaces a name taken from loot
   between fights. The string carries `@`
   colour codes (the connect plugin turns on `rawcolor`), so the plugin strips them with
   `plugins.core.colors:colorcode.strip`. `mobk_switch` sets the name and resets the damage;
-  `mobk_flee` and `mobk_retreat` clear the name and the damage. A damage line with no name set
+  `mobk_flee` and `mobk_retreat` clear the name and the damage. A fight that GMCP names also gets
+  any cached damage of that mob. A damage line with no name set
   takes the enemy from the line. A gold line that counts (see **Gold**) sets the name from the
   corpse when none is set.
 - **Damage.** `mobk_damage` and `mobk_damage2` parse the line with
@@ -61,7 +78,7 @@ which asks the MUD for the GMCP `char` module. Loading the plugin loads `connect
   the counted form before or after the `[n]`). A live fight gave `*Your stab ERADICATES a lazy pupil.
   [40]` next to `Your stab mars a lazy pupil. [26]`; both add to the `stab` damage. The first damage
   line sets `starttime`. Damage to an enemy other than the current
-  mob goes to a cache; when the plugin switches to that enemy, the cache entry becomes its damage.
+  mob goes to a cache; when the plugin switches to that enemy, the cache entry is added to its damage.
   `mobk_bsincombat` adds `damage["backstab"]` with `incombat` set to true.
 - **Gold.** `mobk_gold` takes the gold from a corpse, `mobk_splitgold` the share of a split. A value
   that is not a number is logged at debug level and the old value stays. Which lines count:
@@ -142,6 +159,12 @@ gold from any such line, and kept the kill across a disconnect.
 - A split share during a fight, before the gold of the kill's own corpse, is ignored. Shares after
   the experience line count.
 - A kill still waiting for the prompt at a disconnect is dropped.
+
+One more difference, from [#493](https://github.com/endavis/bastproxy-aardwolf/issues/493). The old
+plugin kept a fight open when the mob left, so the next kill got its name and damage.
+
+- A fight ends at the prompt after the game reports no enemy. Its gold and flags are dropped.
+- Its damage is kept only for a mob of the same name fought next.
 
 Fixes in the port:
 

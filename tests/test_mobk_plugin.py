@@ -951,3 +951,240 @@ def test_disconnect_handler_is_registered() -> None:
     path = Path(aardwolf.__file__).resolve().parent / "mobk" / "plugin" / "_mobk.py"
     assert "RegisterToEvent(event_name=EVENT_DISCONNECT)" in path.read_text(encoding="utf-8")
     assert EVENT_DISCONNECT == "ev_libs.net.mud_muddisconnect"
+
+
+STAB = "[1] Your stab hits a goblin! [5]"
+VORPAL = "Deep magic stirs within your weapon. It seems to have a life of its own."
+SWITCH_RAT = "You switch targets and direct your attacks at A rat!."
+
+
+def prompt(env: Env) -> None:
+    """A prompt line."""
+    env.fake.feed(PROMPT, prompt=True)
+
+
+def mob_leaves(env: Env, *between: str) -> None:
+    """A fight with A rat, which leaves without a kill."""
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT)
+    env.gmcp_enemy("")
+    prompt(env)
+    env.fake.feed(*between)
+
+
+@pytest.mark.parametrize("between", [(), (gold_line("A rat", 12),), ("You die.",)])
+def test_a_mob_that_left_is_not_on_the_next_kill(env: Env, between: tuple[str, ...]) -> None:
+    """The next mob is killed with its own name and damage, and no old gold (#493)."""
+    mob_leaves(env, *between)
+    env.gmcp_enemy("a goblin")
+    env.fake.feed(STAB, XP)
+    prompt(env)
+    assert [summary(k) for k in env.fake.kills()] == [("a goblin", 0, 100, ["stab"])]
+    assert env.plugin.mobdamcache == {}
+
+
+@pytest.mark.parametrize("empty_first", [True, False])
+def test_empty_enemy_around_the_experience_keeps_the_kill(env: Env, empty_first: bool) -> None:
+    """The order of the empty enemy and the experience line does not matter for a kill."""
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT, VORPAL)
+    if empty_first:
+        env.gmcp_enemy("")
+        env.fake.feed(XP, gold_line("A rat", 5))
+    else:
+        env.fake.feed(XP, gold_line("A rat", 5))
+        env.gmcp_enemy("")
+    prompt(env)
+    prompt(env)
+    (kill,) = env.fake.kills()
+    assert summary(kill) == ("A rat", 5, 100, ["slash"])
+    assert (kill["vorpal"], kill["damage"]["slash"]["damage"]) == (1, 30)
+
+
+@pytest.mark.parametrize("stab_first", [False, True])
+def test_another_enemy_before_the_prompt_is_the_next_kill(env: Env, stab_first: bool) -> None:
+    """The old fight ends at the prompt and the new mob keeps the damage seen before it."""
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT)
+    env.gmcp_enemy("")
+    if stab_first:
+        env.fake.feed(STAB)
+        env.gmcp_enemy("a goblin")
+    else:
+        env.gmcp_enemy("a goblin")
+        env.fake.feed(STAB)
+    prompt(env)
+    assert env.plugin.mobdamcache == {}
+    env.fake.feed(XP)
+    prompt(env)
+    (kill,) = env.fake.kills()
+    assert summary(kill) == ("a goblin", 0, 100, ["stab"])
+    assert (kill["damage"]["stab"]["damage"], kill["starttime"]) == (5, 1000.0)
+
+
+def test_damage_before_the_prompt_waits_for_the_enemy_name(env: Env) -> None:
+    """Damage on the next mob counts when GMCP names it only after the prompt."""
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT)
+    env.gmcp_enemy("")
+    env.fake.feed(STAB)
+    prompt(env)
+    env.gmcp_enemy("a goblin")
+    env.fake.feed(XP)
+    prompt(env)
+    assert summary(env.fake.kills()[0]) == ("a goblin", 0, 100, ["stab"])
+    assert env.plugin.mobdamcache == {}
+
+
+def test_first_kill_keeps_its_data_with_another_enemy_before_the_prompt(env: Env) -> None:
+    """An experience line after the next enemy still belongs to the first mob."""
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT)
+    env.gmcp_enemy("")
+    env.gmcp_enemy("a goblin")
+    env.fake.feed(STAB, XP)
+    prompt(env)
+    assert [summary(k) for k in env.fake.kills()] == [("A rat", 0, 100, ["slash"])]
+    env.gmcp_enemy("a goblin")
+    env.fake.feed(STAB, XP)
+    prompt(env)
+    assert env.fake.kills()[1]["damage"]["stab"]["damage"] == 10
+
+
+@pytest.mark.parametrize("opener", ["gmcp", "damage", "switch"])
+def test_the_same_mob_again_keeps_its_damage(env: Env, opener: str) -> None:
+    """A mob of the same name, in any case, adds to the damage and keeps the start time."""
+    mob_leaves(env)
+    env.clock["now"] = 1050.0
+    if opener == "gmcp":
+        env.gmcp_enemy("a rat")
+    elif opener == "switch":
+        env.fake.feed(SWITCH_RAT)
+    # the damage lines of a fight use the case of its GMCP name
+    env.fake.feed(HIT.replace("A rat", "a rat") if opener == "gmcp" else HIT, XP)
+    prompt(env)
+    (kill,) = env.fake.kills()
+    assert (kill["name"].casefold(), kill["damage"]["slash"]["damage"]) == ("a rat", 60)
+    assert (kill["damage"]["slash"]["hits"], kill["starttime"]) == (4, 1000.0)
+
+
+def test_the_same_mob_by_a_finisher_keeps_its_damage(env: Env) -> None:
+    """A finisher on the mob that left carries its earlier damage."""
+    mob_leaves(env)
+    env.fake.feed("You have disintegrated A rat!")
+    assert env.fake.kills()[0]["damage"]["slash"]["damage"] == 30
+
+
+def test_another_mob_in_between_drops_the_damage_set_aside(env: Env) -> None:
+    """After a fight with another mob, the same name starts clean."""
+    mob_leaves(env)
+    env.gmcp_enemy("a goblin")
+    env.gmcp_enemy("")
+    prompt(env)
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT, XP)
+    prompt(env)
+    assert env.fake.kills()[0]["damage"]["slash"]["damage"] == 30
+
+
+def test_the_same_enemy_again_before_the_prompt_goes_on(env: Env) -> None:
+    """An empty enemy followed by the same enemy does not end the fight."""
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT, VORPAL)
+    env.gmcp_enemy("")
+    env.gmcp_enemy("a rat")
+    prompt(env)
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+    assert (env.plugin.kill["name"], env.plugin.kill["vorpal"]) == ("A rat", 1)
+
+
+def test_empty_enemy_without_a_gmcp_name_keeps_the_fight(env: Env) -> None:
+    """A fight GMCP never named stays open on an empty enemy."""
+    env.fake.feed(HIT)
+    env.gmcp_enemy("")
+    prompt(env)
+    assert env.plugin.kill["name"] == "A rat"
+    assert env.plugin.kill["damage"]["slash"]["damage"] == 30
+
+
+@pytest.mark.parametrize("line", ["You flee from combat!", "You retreat from the combat!", None])
+def test_flee_retreat_and_disconnect_drop_what_was_set_aside(env: Env, line: str | None) -> None:
+    """The same mob starts clean after a flee, a retreat or a disconnect."""
+    mob_leaves(env)
+    if line is None:
+        env.plugin._eventcb_disconnect()
+    else:
+        env.fake.feed(line)
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT, XP)
+    prompt(env)
+    assert env.fake.kills()[0]["damage"]["slash"]["damage"] == 30
+
+
+@pytest.mark.parametrize("line", ["You flee from combat!", "You retreat from the combat!"])
+def test_flee_after_an_empty_enemy_sets_nothing_aside(env: Env, line: str) -> None:
+    """A flee before the prompt drops the fight, and the prompt stops the callback."""
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT)
+    env.gmcp_enemy("")
+    env.fake.feed(line)
+    prompt(env)
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+    env.fake.feed(HIT, XP)
+    prompt(env)
+    assert env.fake.kills()[0]["damage"]["slash"]["damage"] == 30
+
+
+def test_empty_enemy_registers_the_prompt_callback_once(env: Env) -> None:
+    """The every-line callback is registered once and removed at the prompt."""
+    env.gmcp_enemy("A rat")
+    env.gmcp_enemy("")
+    env.gmcp_enemy("")
+    assert len(env.fake.trigger_cbs[ALL_LINES_ID]) == 1
+    env.fake.feed(HIT)
+    assert len(env.fake.trigger_cbs[ALL_LINES_ID]) == 1
+    prompt(env)
+    assert env.fake.trigger_cbs[ALL_LINES_ID] == []
+
+
+def test_flags_and_gold_of_an_ended_fight_are_dropped(env: Env) -> None:
+    """The next kill of the same mob has no gold or flag of the fight that ended."""
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT, VORPAL, gold_line("A rat", 9))
+    env.gmcp_enemy("")
+    prompt(env)
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT, XP)
+    prompt(env)
+    (kill,) = env.fake.kills()
+    assert (kill["gold"], kill["vorpal"]) == (0, 0)
+
+
+@pytest.mark.parametrize("last", [gold_line("A rat", 7), sac_line("A rat")])
+def test_a_corpse_gives_the_damage_set_aside_back(env: Env, last: str) -> None:
+    """An experience line after the fight ended is named by the corpse, with the damage."""
+    mob_leaves(env)
+    env.fake.feed(XP, last)
+    prompt(env)
+    (kill,) = env.fake.kills()
+    assert (kill["name"], list(kill["damage"])) == ("A rat", ["slash"])
+    assert kill["damage"]["slash"]["damage"] == 30
+
+
+def test_loot_between_fights_leaves_the_damage_set_aside(env: Env) -> None:
+    """Loot with no kill open does not put the old damage on the next mob."""
+    mob_leaves(env, gold_line("A rat", 12))
+    assert env.plugin.kill["damage"] == {}
+    env.fake.feed("[1] Your stab hits A bat! [5]", XP)
+    prompt(env)
+    (kill,) = env.fake.kills()
+    assert summary(kill) == ("A bat", 0, 100, ["stab"])
+
+
+def test_a_finisher_does_not_take_cached_damage(env: Env) -> None:
+    """Damage cached for a mob of this name in an older fight is not on a finisher kill."""
+    env.gmcp_enemy("A rat")
+    env.fake.feed(HIT, "[1] Your stab hits A bat! [5]", XP)
+    prompt(env)
+    env.fake.feed("You have disintegrated A bat!")
+    assert summary(env.fake.kills()[1]) == ("A bat", 0, 0, [])
