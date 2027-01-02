@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798848762904,
+  "lastUpdate": 1798849674012,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -8283,6 +8283,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 4.836201323587593e-7",
             "extra": "mean: 4.714231509573007 usec\nrounds: 110084"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "70861803091d938da2631781a0a1db35a95cfbc8",
+          "message": "fix(mobk): count only the gold lines that belong to the kill (merges PR #492, addresses #439)\n\nGold looted after the prompt, or from another mob's corpse during a\nfight, gave the next kill the wrong name and gold. A gold line now\ncounts only when it belongs to the open kill. A kill still waiting for\nthe prompt at a disconnect is dropped.\n\nBREAKING CHANGE: EVENTS of aardwolf.mobk.libs has a new description text\nfor the kill event. The event's name and payload keys did not change.\n\nAddresses #439\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-02T00:26:52Z",
+          "tree_id": "dd9c00dc19eeffa854070fa62476ce18d73726b3",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/70861803091d938da2631781a0a1db35a95cfbc8"
+        },
+        "date": 1798849673547,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 4986635.772887267,
+            "unit": "iter/sec",
+            "range": "stddev: 1.5679368469503533e-8",
+            "extra": "mean: 200.53600173429126 nsec\nrounds: 51900"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 257055.82943494388,
+            "unit": "iter/sec",
+            "range": "stddev: 4.701378967072378e-7",
+            "extra": "mean: 3.890205494262411 usec\nrounds: 137325"
           }
         ]
       }
