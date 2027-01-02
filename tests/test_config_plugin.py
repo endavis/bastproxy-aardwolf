@@ -51,9 +51,11 @@ class FakeApi:
         }
         return table[name]
 
-    def _setting_add(self, *args: Any, **kwargs: object) -> None:  # noqa: ANN401  # mirrors setting.add, which takes Any
-        self.settings_added.append((args, kwargs))
-        self.values[args[1]] = list(args[2])
+    def _setting_add(
+        self, plugin_id: str, name: str, default: list[str], *rest: object, **kwargs: object
+    ) -> None:
+        self.settings_added.append(((plugin_id, name, default, *rest), kwargs))
+        self.values[name] = list(default)
 
     def _setting_set(self, _plugin: str, key: str, value: list[str]) -> None:
         """Store the value, then notify like the core settings plugin does."""
