@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798847023359,
+  "lastUpdate": 1798848112648,
   "repoUrl": "https://github.com/endavis/bastproxy-aardwolf",
   "entries": {
     "Benchmark": [
@@ -8207,6 +8207,44 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 8.058192658061708e-7",
             "extra": "mean: 6.065504331497598 usec\nrounds: 171881"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6662995+endavis@users.noreply.github.com",
+            "name": "Eric Davis",
+            "username": "endavis"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "2702bc092f6bf82bcdbaae3f7fdca6b71578015d",
+          "message": "fix: remove the old trigger callbacks when mobk, noexp or hunt is reloaded (merges PR #490, addresses #435)\n\nThe three plugins registered closures as trigger callbacks. Core finds the\ncallbacks to remove on an unload by their owner, and a closure has none,\nso the old ones stayed and acted again on each line: a kill by slit,\ndisintegrate or banish was raised once more after every reload. They now\nregister bound methods.\n\nAddresses #435\n\n\nClaude-Session: https://claude.ai/code/session_01NXu1sf2ohc5LRQxtkWRPke\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2027-01-02T00:01:00Z",
+          "tree_id": "a8d199c968dfda79b7ef3389c5a6fd761fb4c32d",
+          "url": "https://github.com/endavis/bastproxy-aardwolf/commit/2702bc092f6bf82bcdbaae3f7fdca6b71578015d"
+        },
+        "date": 1798848112025,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_convert_level",
+            "value": 5034088.443497471,
+            "unit": "iter/sec",
+            "range": "stddev: 1.6488922469259487e-8",
+            "extra": "mean: 198.6456954866773 nsec\nrounds: 51978"
+          },
+          {
+            "name": "tests/benchmarks/test_bench_aardu.py::test_bench_parse_damage_line",
+            "value": 256750.12731383776,
+            "unit": "iter/sec",
+            "range": "stddev: 5.563145690975124e-7",
+            "extra": "mean: 3.894837406556192 usec\nrounds: 136706"
           }
         ]
       }
