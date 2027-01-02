@@ -61,6 +61,12 @@ class MobkPlugin(BasePlugin):
         self._fighting = False
         # True while the prompt callback is registered on every line
         self._waiting_prompt = False
+        # True once GMCP named an enemy in the open fight
+        self._enemy_seen = False
+        # True when GMCP then reported no enemy: the fight ends at the prompt, unless xp came
+        self._enemy_gone = False
+        # the name, damage, immunities and starttime of a fight that ended without a kill
+        self._left: dict[str, Any] | None = None
         # a copy of the last raised kill, kept in memory only
         self.last_kill: dict[str, Any] | None = None
         self.mobdamcache: dict[str, dict[str, Any]] = {}
@@ -152,11 +158,17 @@ class MobkPlugin(BasePlugin):
         self.kill = new_kill()
         self._pending = False
         self._fighting = False
+        self._enemy_seen = False
+        self._enemy_gone = False
         self._stop_waiting_prompt()
 
     def _mark_pending(self) -> None:
         """The kill is worth raising: wait for the prompt, once, to raise it."""
         self._pending = True
+        self._wait_for_prompt()
+
+    def _wait_for_prompt(self) -> None:
+        """Look at every line for the prompt, registering the callback once."""
         if self._waiting_prompt:
             return
         registered = self.api("plugins.core.triggers:trigger.register")(
@@ -173,14 +185,25 @@ class MobkPlugin(BasePlugin):
             self._waiting_prompt = False
 
     def _after_kill_line(self) -> None:
-        """Raise the pending kill at the prompt, when no sacrifice or consume came first."""
+        """At the prompt, raise the pending kill, or end a fight whose enemy is gone."""
         line = self._record().get("line")
         if not getattr(line, "is_prompt", False):
             return
         if self._pending:
             self._raise_kill()
+        elif self._enemy_gone:
+            self._end_fight()
+            # a new enemy may have been named before this prompt
+            self._eventcb_char_status()
         else:
             self._stop_waiting_prompt()
+
+    def _end_fight(self) -> None:
+        """End a fight without a kill: set the damage of its mob aside and drop the rest."""
+        if self.kill["name"]:
+            keys = ("name", "damage", "immunities", "starttime")
+            self._left = {key: self.kill[key] for key in keys}
+        self._reset_kill()
 
     def _raise_pending(self) -> None:
         """Raise the kill that is pending, before the lines of the next kill touch it."""
@@ -214,6 +237,32 @@ class MobkPlugin(BasePlugin):
             return False
         known = self.kill["name"]
         return bool((known and known != name) or self.kill[flag])
+
+    def _name_mob(self, name: str) -> None:
+        """Set the mob of the kill; one with no name yet gets the damage of a mob that got away."""
+        unnamed = not self.kill["name"]
+        self.kill["name"] = name
+        if not unnamed or not name:
+            return
+        left, self._left = self._left, None
+        if left is not None and left["name"].casefold() == name.casefold():
+            self._add_damage(left["damage"])
+            self.kill["immunities"].update(left["immunities"])
+            self.kill["starttime"] = left["starttime"] or self.kill["starttime"]
+
+    def _take_cached(self, name: str) -> None:
+        """Move the cached damage of a mob to the kill."""
+        if name in self.mobdamcache:
+            self._add_damage(self.mobdamcache.pop(name))
+            self.kill["starttime"] = self.kill["starttime"] or self._now()
+
+    def _add_damage(self, damage: Mapping[str, Mapping[str, Any]]) -> None:
+        """Add a damage table to the damage of the kill."""
+        for damtype, counts in damage.items():
+            entry = self.kill["damage"].setdefault(damtype, damage_default())
+            for key, value in counts.items():
+                # incombat of a backstab is a flag, not a count
+                entry[key] = value if isinstance(value, bool) else entry.get(key, 0) + value
 
     def _reset_damage(self) -> None:
         """Forget the damage and the times of the kill."""
@@ -258,13 +307,17 @@ class MobkPlugin(BasePlugin):
     def _trigger_switch(self) -> None:
         """The character switched targets."""
         self._start_fight()
-        self.kill["name"] = self._matches().get("name", "")
+        self._enemy_gone = False
         self._reset_damage()
+        self._name_mob(self._matches().get("name", ""))
 
     def _trigger_none(self) -> None:
         """The character fled or retreated: forget the mob."""
         self.kill["name"] = ""
         self._fighting = False
+        self._enemy_seen = False
+        self._enemy_gone = False
+        self._left = None
         self._reset_damage()
 
     def _trigger_gold(self) -> None:
@@ -278,8 +331,14 @@ class MobkPlugin(BasePlugin):
             log_to([self.plugin_id], logging.DEBUG, "invalid gold in mobk_gold: %s", matches)
         else:
             self.kill["gold"] = gold
-        if not self.kill["name"]:
-            self.kill["name"] = matches.get("name", "")
+        if self.kill["name"]:
+            return
+        name = matches.get("name", "")
+        if self._fighting or self._pending:
+            self._name_mob(name)
+        else:
+            # loot with no kill open: the next kill drops the name
+            self.kill["name"] = name
 
     def _trigger_corpseget(self) -> None:
         """Something was taken from a corpse; only the sacrifice or consume ends the kill."""
@@ -292,7 +351,7 @@ class MobkPlugin(BasePlugin):
         if not self._pending:
             return
         if not self.kill["name"]:
-            self.kill["name"] = self._matches().get("name", "")
+            self._name_mob(self._matches().get("name", ""))
         self._raise_kill()
 
     def _trigger_trivia(self) -> None:
@@ -310,7 +369,7 @@ class MobkPlugin(BasePlugin):
         if self._finisher_starts_new_kill("assassinate", name):
             self._raise_kill()
         self._start_fight()
-        self.kill["name"] = name
+        self._name_mob(name)
         self.kill["assassinate"] = 1
 
     def _trigger_deathblow(self) -> None:
@@ -319,7 +378,7 @@ class MobkPlugin(BasePlugin):
         if self._finisher_starts_new_kill("deathblow", name):
             self._raise_kill()
         self._start_fight()
-        self.kill["name"] = name
+        self._name_mob(name)
         self.kill["deathblow"] = 1
 
     def _trigger_slit(self) -> None:
@@ -340,7 +399,7 @@ class MobkPlugin(BasePlugin):
         if self._finisher_starts_new_kill(flag, name):
             self._raise_kill()
         self._start_fight()
-        self.kill["name"] = name
+        self._name_mob(name)
         self.kill[flag] = 1
         self._mark_pending()
         self._raise_kill()
@@ -357,11 +416,10 @@ class MobkPlugin(BasePlugin):
         if enemy and self.kill["name"] and enemy != self.kill["name"]:
             add_to_damage(tdam, self.mobdamcache.setdefault(enemy, {}))
             return
-        if enemy in self.mobdamcache:
-            self.kill["damage"] = self.mobdamcache.pop(enemy)
+        self._take_cached(enemy)
         add_to_damage(tdam, self.kill["damage"])
         if not self.kill["name"]:
-            self.kill["name"] = enemy
+            self._name_mob(enemy)
 
     def _trigger_backstab(self) -> None:
         """A backstab in combat."""
@@ -371,22 +429,34 @@ class MobkPlugin(BasePlugin):
 
     @RegisterToEvent(event_name=EVENT_GMCP_STATUS)
     def _eventcb_char_status(self) -> None:
-        """Open a fight for the enemy of GMCP char.status and name the mob, when not named.
+        """Follow the enemy of GMCP char.status: open and name a fight, or see the enemy gone.
 
         A pending kill is never named here: its mob is dead, so the enemy is the next mob.
+        An empty enemy does not end the fight at once, as the xp line may still come.
         """
         enemy = self._gmcp_value("char.status.enemy")
-        if not enemy or not isinstance(enemy, str) or self._pending:
+        if not isinstance(enemy, str) or self._pending:
+            return
+        if not enemy:
+            if self._fighting and self._enemy_seen:
+                self._enemy_gone = True
+                self._wait_for_prompt()
             return
         self._start_fight()
+        self._enemy_seen = True
+        name = self._strip_colour(enemy)
         if not self.kill["name"]:
-            self.kill["name"] = self._strip_colour(enemy)
             self._reset_damage()
+            self._name_mob(name)
+            self._take_cached(name)
+        elif name.casefold() == self.kill["name"].casefold():
+            self._enemy_gone = False
 
     @RegisterToEvent(event_name=EVENT_DISCONNECT)
     def _eventcb_disconnect(self) -> None:
         """Drop the open or pending kill and the cached damage; the last kill is kept."""
         self._reset_kill()
+        self._left = None
         self.mobdamcache = {}
 
     # the kill
@@ -419,6 +489,7 @@ class MobkPlugin(BasePlugin):
         self.kill["wielded_weapon"] = wielded
         self.kill["second_weapon"] = second
         if self._pending:
+            self._left = None
             if not self.kill["name"]:
                 self.kill["name"] = "Unknown"
             self.kill["totalxp"] = total_xp(self.kill)
