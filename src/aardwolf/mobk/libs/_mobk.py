@@ -11,6 +11,7 @@ SUFFIX_KILL = "kill"
 ALL_LINES_ID = "t_plugins.core.triggers_all"
 
 EVENT_GMCP_STATUS = "ev_libs.net.mud_gmcp_char.status"
+EVENT_DISCONNECT = "ev_libs.net.mud_muddisconnect"
 
 # the API of an eq plugin, which does not exist yet: it returns the item worn in a slot
 EQ_WORN_API = "plugins.aardwolf.eq:eq.worn.get"
@@ -49,7 +50,8 @@ EVENTS: dict[str, dict[str, Any]] = {
     SUFFIX_KILL: {
         "description": [
             "raised once for each kill, at the sacrifice or consume of its corpse, at the start",
-            "of the next kill or at the next prompt, with a copy",
+            "of the next kill or at the next prompt, with a copy; a slit, disintegrate or banish",
+            "line raises it at once",
         ],
         "arg_descriptions": dict(_KILL_KEYS),
     },
